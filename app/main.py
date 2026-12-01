@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import random
+import re
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -281,6 +282,7 @@ def build_daily_note(now: datetime) -> dict[str, Any]:
         "days_to_next": days_to_next,
         "quote": current_term[2],
         "year": year,
+        "week_of_year": today.isocalendar().week,
         "day_of_year": passed_days,
         "year_progress": year_progress,
     }
@@ -511,11 +513,18 @@ def compute_countdowns(
 # =============================================================================
 # 1. UptimeRobot 只读 API（支持全显 10 项含暂停态）+ 可选内网 HTTP 探测
 # =============================================================================
+_DEFAULT_SERVICE_SHORT: dict[str, str] = {
+    "Home Assistant": "HA",
+    "UniFi Controller": "UniFi",
+}
+
+
 async def fetch_services(client: httpx.AsyncClient) -> None:
     cfg = state.config.get("monitoring", {}) or {}
     items: list[dict[str, Any]] = []
     errors: list[str] = []
     show_paused = bool(cfg.get("show_paused", True))
+    svc_aliases: dict[str, str] = {**_DEFAULT_SERVICE_SHORT, **(cfg.get("aliases") or {})}
 
     ur_key = str(cfg.get("uptimerobot_api_key", "")).strip()
     if ur_key:
@@ -534,7 +543,8 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
             data = resp.json()
             if data.get("stat") == "ok":
                 for m in data.get("monitors", []):
-                    name = str(m.get("friendly_name", "未命名"))
+                    raw_name = str(m.get("friendly_name", "未命名"))
+                    name = str(svc_aliases.get(raw_name, raw_name))
                     status_code = int(m.get("status", 0))
                     is_paused = status_code == 0
                     if is_paused and not show_paused:
@@ -547,11 +557,12 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                     hist = (
                         [2] * 8
                         if is_paused
-                        else _record_heartbeat(f"ur:{m.get('id', name)}", is_up)
+                        else _record_heartbeat(f"ur:{m.get('id', raw_name)}", is_up)
                     )
                     items.append(
                         {
                             "name": name,
+                            "full_name": raw_name,
                             "up": is_up,
                             "paused": is_paused,
                             "ping_ms": ping_ms,
@@ -567,9 +578,10 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
 
     local_monitors = cfg.get("local_monitors", []) or []
     for lm in local_monitors:
-        name = str(lm.get("name", "")).strip()
+        raw_name = str(lm.get("name", "")).strip()
+        name = str(svc_aliases.get(raw_name, raw_name))
         url = str(lm.get("url", "")).strip()
-        if not name or not url:
+        if not raw_name or not url:
             continue
         t0 = time.perf_counter()
         is_up = False
@@ -580,10 +592,11 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
             ping_ms = int((time.perf_counter() - t0) * 1000)
         except Exception:
             is_up = False
-        hist = _record_heartbeat(f"local:{name}", is_up)
+        hist = _record_heartbeat(f"local:{raw_name}", is_up)
         items.append(
             {
                 "name": name,
+                "full_name": raw_name,
                 "up": is_up,
                 "paused": False,
                 "ping_ms": ping_ms,
@@ -606,8 +619,10 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
 
 
 # =============================================================================
-# 1B. Docker Engine 只读监控（/var/run/docker.sock:ro 全量容器状态矩阵）
+# 1B. Docker Engine 只读监控（/var/run/docker.sock:ro 智能区分手动停止 vs 异常故障）
 # =============================================================================
+_EXIT_CODE_RE = re.compile(r"exited\s*\((-?\d+)\)", re.IGNORECASE)
+
 _DEFAULT_CONTAINER_SHORT: dict[str, str] = {
     "immich_server": "immich",
     "immich_machine_learning": "immich-ml",
@@ -672,47 +687,85 @@ async def fetch_docker_containers() -> None:
                 return
             raw_list = r.json() or []
 
-        items_out: list[dict[str, Any]] = []
-        running_cnt = 0
-        down_cnt = 0
+            items_out: list[dict[str, Any]] = []
+            running_cnt = 0
+            stopped_cnt = 0
+            down_cnt = 0
 
-        for c in raw_list:
-            names = c.get("Names") or []
-            raw_name = str(names[0] if names else c.get("Id", "")[:8]).lstrip("/")
-            if raw_name.lower() in hide_set:
-                continue
-            c_state = str(c.get("State", "")).lower()
-            c_status_txt = str(c.get("Status", ""))
-            is_unhealthy = "(unhealthy)" in c_status_txt.lower()
-            is_ignored = raw_name.lower() in ignore_set
+            for c in raw_list:
+                names = c.get("Names") or []
+                cid = str(c.get("Id", ""))
+                raw_name = str(names[0] if names else cid[:8]).lstrip("/")
+                if raw_name.lower() in hide_set:
+                    continue
+                c_state = str(c.get("State", "")).lower()
+                c_status_txt = str(c.get("Status", ""))
+                is_unhealthy = "(unhealthy)" in c_status_txt.lower()
+                is_ignored = raw_name.lower() in ignore_set
+                exit_code: int | None = None
+                oom_killed = False
+                state_error = ""
 
-            if c_state == "running" and not is_unhealthy:
-                level = "ok"
-                running_cnt += 1
-            elif is_ignored and c_state in ("exited", "created", "paused"):
-                level = "muted"
-            else:
-                level = "down"
-                down_cnt += 1
+                if c_state == "running" and not is_unhealthy:
+                    level = "ok"
+                    running_cnt += 1
+                elif c_state in ("restarting", "dead") or is_unhealthy:
+                    level = "down"
+                    down_cnt += 1
+                elif c_state in ("exited", "created", "paused"):
+                    m_ec = _EXIT_CODE_RE.search(c_status_txt)
+                    if m_ec:
+                        exit_code = int(m_ec.group(1))
+                    # 仅对少数非运行态容器补一次 inspect，精确拿到 ExitCode / OOMKilled / Error
+                    if cid:
+                        try:
+                            ir = await dclient.get(f"/containers/{cid}/json", timeout=2.0)
+                            if ir.status_code == 200:
+                                st_obj = (ir.json() or {}).get("State") or {}
+                                if st_obj.get("ExitCode") is not None:
+                                    exit_code = int(st_obj["ExitCode"])
+                                oom_killed = bool(st_obj.get("OOMKilled", False))
+                                state_error = str(st_obj.get("Error", "") or "").strip()
+                        except Exception:
+                            pass
 
-            items_out.append(
-                {
-                    "name": raw_name,
-                    "label": _shorten_container_name(raw_name, aliases),
-                    "state": "unhealthy" if is_unhealthy else c_state,
-                    "status_text": c_status_txt,
-                    "level": level,
-                }
-            )
+                    # 0 = 正常退出；143 = 收到 docker stop SIGTERM 优雅停止；created/paused 为人工未启动
+                    graceful_stop = (
+                        is_ignored
+                        or c_state in ("created", "paused")
+                        or (exit_code in (0, 143) and not oom_killed and not state_error)
+                    )
+                    if graceful_stop:
+                        level = "stopped"
+                        stopped_cnt += 1
+                    else:
+                        level = "down"
+                        down_cnt += 1
+                else:
+                    level = "down"
+                    down_cnt += 1
 
-        # 异常项排最前，其余按精简名稳定排序，页面绝不跳动
-        level_rank = {"down": 0, "ok": 1, "muted": 2}
+                items_out.append(
+                    {
+                        "name": raw_name,
+                        "label": _shorten_container_name(raw_name, aliases),
+                        "state": "unhealthy" if is_unhealthy else c_state,
+                        "exit_code": exit_code,
+                        "oom_killed": oom_killed,
+                        "status_text": c_status_txt,
+                        "level": level,
+                    }
+                )
+
+        # 真故障红标置顶 -> 正常绿标居中 -> 手动停用灰标收尾（不抢眼）
+        level_rank = {"down": 0, "ok": 1, "stopped": 2}
         items_out.sort(key=lambda x: (level_rank.get(x["level"], 9), x["label"].lower()))
 
         state.cache["containers"] = {
             "status": "ok",
             "total": len(items_out),
             "running": running_cnt,
+            "stopped": stopped_cnt,
             "down_count": down_cnt,
             "items": items_out[:36],
         }
@@ -1099,18 +1152,35 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 mode_badge = str(mode_data["state"]).strip()
 
             sub_parts: list[str] = []
+            sub_items: list[dict[str, Any]] = []
             if _valid(sub_data):
                 sub_prefix = str(dc.get("sub_prefix", ""))
                 sub_unit = dc.get("sub_unit") or (sub_data.get("attributes") or {}).get(
                     "unit_of_measurement", ""
                 )
                 sub_parts.append(f"{sub_prefix}{sub_data['state']}{sub_unit}".strip())
+                sub_items.append(
+                    {
+                        "label": sub_prefix.strip() or "指标",
+                        "raw": str(sub_data["state"]),
+                        "unit": sub_unit,
+                        "text": f"{sub_prefix}{sub_data['state']}{sub_unit}".strip(),
+                    }
+                )
             if _valid(extra_data):
                 ex_prefix = str(dc.get("extra_sub_prefix", ""))
                 ex_unit = dc.get("extra_sub_unit") or (extra_data.get("attributes") or {}).get(
                     "unit_of_measurement", ""
                 )
                 sub_parts.append(f"{ex_prefix}{extra_data['state']}{ex_unit}".strip())
+                sub_items.append(
+                    {
+                        "label": ex_prefix.strip() or "指标",
+                        "raw": str(extra_data["state"]),
+                        "unit": ex_unit,
+                        "text": f"{ex_prefix}{extra_data['state']}{ex_unit}".strip(),
+                    }
+                )
 
             sub_text = " · ".join(sub_parts) if sub_parts else str(dc.get("static_sub", ""))
 
@@ -1126,6 +1196,42 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             except (TypeError, ValueError):
                 pass
 
+            # 自动提取：1) 双滤芯百分比进度条；2) 室内空气质量等级；3) 净水器实时脱盐率
+            filters_out: list[dict[str, Any]] = []
+            for si in sub_items:
+                if si["unit"] == "%":
+                    try:
+                        pv = max(0, min(100, int(round(float(si["raw"])))))
+                        f_warn = (warn_below is not None and pv <= float(warn_below))
+                        filters_out.append({"label": si["label"], "pct": pv, "warn": f_warn})
+                    except ValueError:
+                        pass
+
+            air_grade = ""
+            if any("co2" in si["label"].lower() for si in sub_items):
+                try:
+                    co2_v = float(sub_items[0]["raw"])
+                    pm_v = float(sub_items[1]["raw"]) if len(sub_items) > 1 else 0.0
+                    if co2_v <= 800 and pm_v <= 35:
+                        air_grade = "空气优"
+                    elif co2_v <= 1000 and pm_v <= 75:
+                        air_grade = "空气良"
+                    else:
+                        air_grade = "宜通风"
+                except ValueError:
+                    pass
+
+            purify_rate = ""
+            if "tds" in str(dc.get("prefix", "")).lower() and _valid(st_data) and _valid(sub_data):
+                try:
+                    tds_out_v = float(st_data["state"])
+                    tds_in_v = float(sub_data["state"])
+                    if tds_in_v > 0 and tds_out_v >= 0:
+                        rate = max(0.0, min(100.0, (1.0 - tds_out_v / tds_in_v) * 100.0))
+                        purify_rate = f"脱盐 {int(round(rate))}%"
+                except ValueError:
+                    pass
+
             devices_out.append(
                 {
                     "type": "standard",
@@ -1133,11 +1239,23 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     "name": name,
                     "main": main_text,
                     "mode_badge": mode_badge,
+                    "air_grade": air_grade,
+                    "purify_rate": purify_rate,
+                    "filters": filters_out,
+                    "sub_items": sub_items,
                     "sub": sub_text or "状态正常",
                     "active": active,
                     "warn": is_warn,
                 }
             )
+
+        month_short = month_charge.replace("上月 ", "月 ") if month_charge else ""
+        year_charge_short = ""
+        if _valid(year_c_raw):
+            try:
+                year_charge_short = f"年 ¥{int(round(float(year_c_raw['state'])))}"
+            except ValueError:
+                pass
 
         state.cache["home_assistant"] = {
             "status": "ok",
@@ -1149,7 +1267,9 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "energy_label": energy_label,
             "energy_today_kwh": energy_val,
             "month_charge": month_charge,
+            "month_short": month_short,
             "year_summary": year_summary,
+            "year_charge_short": year_charge_short,
             "devices": devices_out,
         }
 
@@ -1520,6 +1640,9 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "mem": round(mem, 1),
                     "disk": round(disk, 1),
                     "temp": f"{temp_val}°C" if temp_val is not None else "",
+                    "temp_warn": bool(temp_val is not None and temp_val >= 75),
+                    "disk_warn": bool(disk >= 85.0),
+                    "mem_warn": bool(mem >= 90.0),
                     "uptime": uptime_str,
                     "load": load_str,
                     "net": net_str,
@@ -1820,29 +1943,40 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
 
             cpu_tag = f"CPU {int(round(float(cpu)))}%" if cpu is not None else ""
             mem_tag = f"RAM {int(round(float(mem)))}%" if mem is not None else ""
+            up_tag = _format_uptime(uptime)
 
             if not online:
                 metric = "离线"
                 sub = ip
+                hero_val = "离线"
+                hero_label = ""
+                right_lines = [ip]
             elif dtype in ("ugw", "udm", "uxg"):
                 metric = " · ".join(x for x in (cpu_tag, mem_tag) if x) or "在线"
-                sub = _format_uptime(uptime) or ip
+                sub = up_tag or ip
+                hero_val = f"{int(round(float(cpu)))}%" if cpu is not None else "在线"
+                hero_label = "CPU" if cpu is not None else ""
+                right_lines = [x for x in (mem_tag, up_tag or ip) if x]
             elif dtype == "usw":
                 metric = f"PoE {dev_poe:.1f}W" if dev_poe > 0 else "在线"
-                sub_parts = []
-                if temp:
-                    sub_parts.append(f"{int(round(float(temp)))}°C")
-                if active_ports > 0:
-                    sub_parts.append(f"{active_ports}口活跃")
-                if uptime:
-                    sub_parts.append(_format_uptime(uptime))
-                sub = " · ".join(sub_parts[:2]) or ip
+                t_str = f"{int(round(float(temp)))}°C" if temp else ""
+                p_str = f"{active_ports}口活跃" if active_ports > 0 else ""
+                sub = " · ".join(x for x in (t_str, p_str) if x) or (up_tag or ip)
+                hero_val = f"{dev_poe:.1f}W" if dev_poe > 0 else "在线"
+                hero_label = "PoE" if dev_poe > 0 else ""
+                right_lines = [x for x in (t_str, p_str) if x] or [up_tag or ip]
             elif dtype == "uap":
                 metric = f"{num_sta} 台连网"
-                sub = " · ".join(x for x in (cpu_tag, mem_tag) if x) or (_format_uptime(uptime) or ip)
+                sub = " · ".join(x for x in (cpu_tag, mem_tag) if x) or (up_tag or ip)
+                hero_val = f"{num_sta}"
+                hero_label = "台连网"
+                right_lines = [x for x in (cpu_tag, mem_tag) if x] or [up_tag or ip]
             else:
                 metric = "在线"
                 sub = ip
+                hero_val = "在线"
+                hero_label = ""
+                right_lines = [ip]
 
             devices_out.append(
                 {
@@ -1852,6 +1986,9 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
                     "order": type_order.get(dtype, 9),
                     "online": online,
                     "upgradable": upgradable,
+                    "hero_val": hero_val,
+                    "hero_label": hero_label,
+                    "right_lines": right_lines[:2],
                     "metric": metric,
                     "sub": sub,
                 }
@@ -2097,7 +2234,7 @@ async def background_poller() -> None:
 async def lifespan(_: FastAPI):
     state.cache["reminders"]["countdowns"] = compute_countdowns(state.config)
     task = asyncio.create_task(background_poller())
-    logger.info("BOE Dashboard V3.1 后端启动完成，配置文件: %s", CONFIG_PATH)
+    logger.info("BOE Dashboard V3.2 后端启动完成，配置文件: %s", CONFIG_PATH)
     try:
         yield
     finally:
