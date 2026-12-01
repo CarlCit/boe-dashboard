@@ -12,11 +12,11 @@
       --bg-canvas: #f2eee6;
       --bg-card: #faf7f1;
       --bg-card-subtle: #efeae0;
-      --bg-pill: #eae4d8;
+      --bg-pill: #e7e1d4;
       --border-hairline: #dfd8ca;
       --text-primary: #211f1c;
-      --text-secondary: #686258;
-      --text-muted: #989083;
+      --text-secondary: #625c52;
+      --text-muted: #938b7e;
       --status-ok: #2f7a53;
       --status-ok-soft: #4e8c6b;
       --status-ok-bg: rgba(47, 122, 83, 0.09);
@@ -24,30 +24,33 @@
       --status-warn-bg: rgba(184, 111, 29, 0.12);
       --status-err: #c23b2b;
       --status-err-bg: rgba(194, 59, 43, 0.11);
-      --bar-track: #e4ddd0;
+      --bar-track: #e2dbcd;
       --bar-fill-cpu: #3f6e59;
       --bar-fill-mem: #556c85;
       --bar-fill-disk: #8d7458;
       --bar-fill-year: #7a6a58;
+      --spark-power: #a6693a;
+      --spark-power-fill: rgba(166, 105, 58, 0.14);
+      --spark-cpu: #3f6e59;
       --photo-dim: 0;
-      --card-shadow: 0 2px 10px rgba(33, 31, 28, 0.035);
+      --card-shadow: 0 2px 10px rgba(33, 31, 28, 0.032);
       --frame-shadow: 0 10px 30px rgba(33, 31, 28, 0.08);
     }
 
     [data-theme="night-oled"] {
       --bg-canvas: #070707;
       --bg-card: #111111;
-      --bg-card-subtle: #181818;
-      --bg-pill: #1b1b1b;
+      --bg-card-subtle: #171717;
+      --bg-pill: #1d1d1d;
       --border-hairline: #232323;
       --text-primary: #b8b1a5;
-      --text-secondary: #7c766c;
-      --text-muted: #524d46;
+      --text-secondary: #7e786e;
+      --text-muted: #565149;
       --status-ok: #3c8a62;
       --status-ok-soft: #3b7657;
       --status-ok-bg: rgba(60, 138, 98, 0.13);
-      --status-warn: #b5772e;
-      --status-warn-bg: rgba(181, 119, 46, 0.14);
+      --status-warn: #b87a30;
+      --status-warn-bg: rgba(184, 122, 48, 0.14);
       --status-err: #c94c3d;
       --status-err-bg: rgba(201, 76, 61, 0.18);
       --bar-track: #222222;
@@ -55,6 +58,9 @@
       --bar-fill-mem: #4b6580;
       --bar-fill-disk: #7a644c;
       --bar-fill-year: #6b5e50;
+      --spark-power: #b57b4a;
+      --spark-power-fill: rgba(181, 123, 74, 0.16);
+      --spark-cpu: #4a8c6c;
       --photo-dim: 0.54;
       --card-shadow: none;
       --frame-shadow: none;
@@ -79,22 +85,22 @@
       position: fixed;
       inset: 0;
       pointer-events: none;
-      opacity: 0.032;
+      opacity: 0.03;
       background-image: radial-gradient(#000 0.6px, transparent 0.6px);
       background-size: 6px 6px;
       z-index: 900;
     }
 
     /* ==========================================================================
-       主网格：左 42% (3:4 竖图画框) + 右 58% 舒展信息区（上下留白充足）
+       主网格 V3.0：左 40% 艺术画框 + 右 60% 精密高密极客杂志信息区
        ========================================================================== */
     .board {
       display: grid;
-      grid-template-columns: 42fr 58fr;
-      gap: 24px;
+      grid-template-columns: 40fr 60fr;
+      gap: 20px;
       width: 100vw;
       height: 100vh;
-      padding: 26px;
+      padding: 20px 22px;
       transition: transform 2s ease, opacity 1s ease;
     }
 
@@ -103,12 +109,12 @@
       pointer-events: none;
     }
 
-    /* ==================== 左侧 42%：3:4 竖版 Immich 画框 ==================== */
+    /* ==================== 左侧 40%：Immich 画框 + 极薄气象细带 ==================== */
     .photo-stage {
       position: relative;
       width: 100%;
       height: 100%;
-      border-radius: 20px;
+      border-radius: 18px;
       overflow: hidden;
       background: #1a1917;
       box-shadow: var(--frame-shadow);
@@ -150,13 +156,13 @@
       height: 100%;
       object-fit: cover;
       object-position: center 35%;
-      transform: scale(1.025);
+      transform: scale(1.02);
       transition: transform 14s ease-out;
     }
 
     .photo-slide.active .photo-fg-img { transform: scale(1); }
 
-    .photo-slide.landscape .photo-fg-wrap { padding: 64px 28px 200px 28px; }
+    .photo-slide.landscape .photo-fg-wrap { padding: 58px 24px 235px 24px; }
 
     .photo-slide.landscape .photo-fg-img {
       width: auto;
@@ -164,7 +170,7 @@
       max-width: 100%;
       max-height: 100%;
       object-fit: contain;
-      border-radius: 14px;
+      border-radius: 12px;
       box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45);
       transform: none;
     }
@@ -184,10 +190,10 @@
       inset: 0;
       background: linear-gradient(
         180deg,
-        rgba(15, 14, 12, 0.14) 0%,
-        rgba(15, 14, 12, 0.0) 30%,
-        rgba(15, 14, 12, 0.22) 70%,
-        rgba(12, 11, 10, 0.84) 100%
+        rgba(15, 14, 12, 0.16) 0%,
+        rgba(15, 14, 12, 0.0) 28%,
+        rgba(15, 14, 12, 0.16) 62%,
+        rgba(12, 11, 10, 0.88) 100%
       );
       pointer-events: none;
       z-index: 3;
@@ -195,9 +201,9 @@
 
     .photo-top-bar {
       position: absolute;
-      top: 22px;
-      left: 22px;
-      right: 22px;
+      top: 18px;
+      left: 18px;
+      right: 18px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -207,72 +213,186 @@
     .photo-tag {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 5px 13px;
+      gap: 6px;
+      padding: 4.5px 12px;
       border-radius: 999px;
       background: rgba(18, 17, 15, 0.42);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
-      color: rgba(250, 247, 241, 0.90);
-      font-size: 12.5px;
+      color: rgba(250, 247, 241, 0.92);
+      font-size: 12px;
       letter-spacing: 0.3px;
       border: 1px solid rgba(255, 255, 255, 0.12);
     }
 
-    .photo-overlay {
+    .photo-bottom-stack {
       position: absolute;
-      left: 26px;
-      right: 26px;
-      bottom: 26px;
+      left: 20px;
+      right: 20px;
+      bottom: 20px;
       display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      gap: 14px;
+      flex-direction: column;
+      gap: 12px;
       z-index: 4;
       color: #faf7f1;
     }
 
-    [data-theme="night-oled"] .photo-overlay { color: #b8b1a5; }
+    [data-theme="night-oled"] .photo-bottom-stack { color: #b8b1a5; }
+
+    .clock-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      padding: 0 2px;
+    }
 
     .clock-time {
       font-family: "SF Pro Display", "Georgia", -apple-system, serif;
-      font-size: 84px;
+      font-size: 76px;
       font-weight: 300;
-      line-height: 0.92;
+      line-height: 0.9;
       letter-spacing: -2.5px;
       font-variant-numeric: tabular-nums;
-      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.38);
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
     }
 
     .clock-date {
-      margin-top: 10px;
-      font-size: 17px;
+      margin-top: 8px;
+      font-size: 15px;
       font-weight: 400;
-      letter-spacing: 0.8px;
-      opacity: 0.90;
+      letter-spacing: 0.5px;
+      opacity: 0.92;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
 
-    .weather-box {
+    .clock-lunar {
+      opacity: 0.78;
+      font-size: 13.5px;
+    }
+
+    .sun-box {
       text-align: right;
-      padding: 12px 16px;
-      border-radius: 14px;
-      background: rgba(20, 19, 17, 0.38);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+      font-variant-numeric: tabular-nums;
+      padding-bottom: 2px;
+    }
+
+    .sun-times {
+      font-size: 12.5px;
+      opacity: 0.84;
+      letter-spacing: 0.3px;
+    }
+
+    .today-range {
+      font-size: 12.5px;
+      opacity: 0.72;
+    }
+
+    /* 极薄磨砂气象细带：今日实况 + 未来3天趋势 */
+    .weather-strip {
+      display: grid;
+      grid-template-columns: auto 1px 1fr;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 14px;
+      border-radius: 13px;
+      background: rgba(18, 17, 15, 0.44);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
       border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .w-now {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
       flex-shrink: 0;
     }
 
-    .weather-main { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
-    .weather-temp { font-size: 38px; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
-    .weather-cond { font-size: 16px; opacity: 0.92; }
-    .weather-sub { margin-top: 6px; font-size: 12.5px; opacity: 0.78; letter-spacing: 0.2px; }
+    .w-now-top {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+    }
 
-    /* ==================== 右侧 58%：4卡黄金比例 + 底部充裕留白 ==================== */
+    .w-temp {
+      font-size: 28px;
+      font-weight: 300;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .w-cond {
+      font-size: 13.5px;
+      opacity: 0.92;
+    }
+
+    .w-sub {
+      font-size: 11.5px;
+      opacity: 0.74;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .w-divider {
+      width: 1px;
+      height: 36px;
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .w-forecast {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .wf-day {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+
+    .wf-head {
+      font-size: 11.5px;
+      opacity: 0.76;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .wf-cond {
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0.94;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    .wf-range {
+      font-size: 11.5px;
+      opacity: 0.82;
+    }
+
+    .wf-rain {
+      color: #8cc4f2;
+      font-size: 10.5px;
+    }
+
+    /* ==================== 右侧 60%：四大精密卡片 ==================== */
     .info-column {
       display: grid;
-      grid-template-rows: auto 1.02fr 1.32fr 0.92fr;
-      gap: 18px;
+      grid-template-rows: auto 1.22fr 1.14fr 0.94fr;
+      gap: 14px;
       height: 100%;
       min-height: 0;
     }
@@ -280,8 +400,8 @@
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border-hairline);
-      border-radius: 18px;
-      padding: 18px 24px 22px 24px;
+      border-radius: 16px;
+      padding: 14px 18px 16px 18px;
       display: flex;
       flex-direction: column;
       box-shadow: var(--card-shadow);
@@ -291,7 +411,7 @@
     }
 
     .card.compact-card {
-      padding: 16px 24px 18px 24px;
+      padding: 12px 18px 14px 18px;
     }
 
     .card.alert-mode {
@@ -303,31 +423,42 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 13px;
+      margin-bottom: 10px;
       flex-shrink: 0;
+      gap: 10px;
     }
 
     .card-title {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 14px;
+      gap: 7px;
+      font-size: 13.5px;
       font-weight: 600;
       letter-spacing: 0.6px;
       color: var(--text-secondary);
+      flex-shrink: 0;
     }
 
-    .dot-accent { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
+    .dot-accent { width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--text-muted); }
+
+    .header-badges {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex-wrap: nowrap;
+    }
 
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 3.5px 11px;
+      gap: 5px;
+      padding: 3px 10px;
       border-radius: 999px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
 
     .badge-ok { color: var(--status-ok); background: var(--status-ok-bg); }
@@ -336,13 +467,13 @@
 
     @keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.56; } }
 
-    .empty-hint { font-size: 13px; color: var(--text-muted); text-align: center; padding: 10px 0; }
+    .empty-hint { font-size: 12.5px; color: var(--text-muted); text-align: center; padding: 8px 0; }
 
-    /* ---------- 卡片 1：线上服务（4列 × 2行 极简胶囊，省出高度给下方呼吸） ---------- */
+    /* ---------- 卡片 1：线上服务（4×2 极客胶囊 + 8格心跳微柱） ---------- */
     .services-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 8px 10px;
+      gap: 7px 9px;
     }
 
     .svc-item {
@@ -350,8 +481,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      padding: 8px 11px;
-      border-radius: 10px;
+      padding: 7px 10px;
+      border-radius: 9px;
       background: var(--bg-card-subtle);
       border: 1px solid transparent;
       min-width: 0;
@@ -362,121 +493,231 @@
       border-color: rgba(194, 59, 43, 0.42);
     }
 
-    .svc-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
-    .svc-led { width: 7px; height: 7px; border-radius: 50%; background: var(--status-ok-soft); flex-shrink: 0; }
+    .svc-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .svc-led { width: 6.5px; height: 6.5px; border-radius: 50%; background: var(--status-ok-soft); flex-shrink: 0; }
     .svc-led.off { background: var(--status-err); }
     .svc-item.down .svc-led { background: var(--status-err); box-shadow: 0 0 8px var(--status-err); animation: pulse-soft 1.2s infinite; }
-    .svc-name { font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .svc-ping { font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .svc-name { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .svc-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .hb-bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 11px; }
+    .hb-bar { width: 2.2px; height: 10px; border-radius: 1px; background: var(--status-ok-soft); opacity: 0.72; }
+    .hb-bar.fail { height: 5px; background: var(--status-err); opacity: 1; }
+    .svc-ping { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
     .svc-item.down .svc-ping { color: var(--status-err); font-weight: 600; }
 
-    /* ---------- 卡片 2：家居环境 ---------- */
+    /* ---------- 卡片 2：家居环境（左电表波形 + 右 3×2 精密六格） ---------- */
     .ha-layout {
       display: grid;
-      grid-template-columns: 0.82fr 1.38fr;
-      gap: 14px;
-      flex: 1;
-      min-height: 0;
-    }
-
-    .power-hero {
-      padding: 14px 18px;
-      border-radius: 14px;
-      background: var(--bg-card-subtle);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 0;
-    }
-    .power-label { font-size: 12px; color: var(--text-secondary); letter-spacing: 0.4px; }
-    .power-value-row { display: flex; align-items: baseline; gap: 5px; }
-    .power-num { font-size: 46px; font-weight: 600; line-height: 1; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
-    .power-unit { font-size: 15px; color: var(--text-secondary); font-weight: 500; }
-    .power-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      font-size: 13px;
-      color: var(--text-secondary);
-      padding-top: 8px;
-      border-top: 1px solid var(--border-hairline);
-      font-variant-numeric: tabular-nums;
-      gap: 8px;
-    }
-    .power-month {
-      font-size: 11.5px;
-      color: var(--text-muted);
-      margin-top: 3px;
-      display: flex;
-      justify-content: space-between;
-    }
-
-    .ha-devices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-height: 0; }
-    .dev-pill {
-      padding: 10px 14px;
-      border-radius: 12px;
-      background: var(--bg-card-subtle);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      border: 1px solid transparent;
-      min-height: 0;
-    }
-    .dev-pill.warn { background: var(--status-warn-bg); border-color: rgba(184, 111, 29, 0.30); }
-    .dev-top { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--text-secondary); }
-    .dev-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
-    .dev-pill.active .dev-status-dot { background: var(--status-ok); }
-    .dev-pill.warn .dev-status-dot { background: var(--status-warn); }
-    .dev-main { font-size: 16.5px; font-weight: 600; }
-    .dev-pill.warn .dev-main { color: var(--status-warn); }
-    .dev-sub { font-size: 12px; color: var(--text-muted); }
-
-    /* ---------- 卡片 3：服务器与网络（上排主机进度条 + 下排 4 枚 UniFi 胶囊） ---------- */
-    .infra-wrap {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
+      grid-template-columns: 0.78fr 1.52fr;
       gap: 12px;
       flex: 1;
       min-height: 0;
     }
 
-    .servers-list { display: flex; flex-direction: column; gap: 9px; }
-    .srv-row {
-      padding: 10px 15px;
+    .power-hero {
+      padding: 12px 14px;
       border-radius: 12px;
       background: var(--bg-card-subtle);
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      justify-content: space-between;
+      min-height: 0;
     }
-    .srv-head { display: flex; justify-content: space-between; align-items: center; }
-    .srv-name-wrap { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; }
-    .srv-meta { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; display: flex; gap: 14px; }
-    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-    .metric-col { display: flex; flex-direction: column; gap: 4px; }
-    .metric-labels { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+    .power-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .power-label { font-size: 11.5px; color: var(--text-secondary); letter-spacing: 0.3px; }
+    .power-elec { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+    .power-value-row { display: flex; align-items: baseline; gap: 4px; margin-top: 2px; }
+    .power-num { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
+    .power-unit { font-size: 14px; color: var(--text-secondary); font-weight: 500; }
+
+    .power-spark-wrap {
+      width: 100%;
+      height: 44px;
+      margin: 4px 0;
+      display: flex;
+      align-items: center;
+    }
+    .power-spark-wrap svg { width: 100%; height: 100%; overflow: visible; }
+
+    .power-stats {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding-top: 7px;
+      border-top: 1px solid var(--border-hairline);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .power-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      gap: 6px;
+    }
+
+    .power-meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 11px;
+      color: var(--text-muted);
+      gap: 6px;
+    }
+
+    .ha-devices {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+      min-height: 0;
+    }
+
+    .dev-pill {
+      padding: 9px 11px;
+      border-radius: 11px;
+      background: var(--bg-card-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid transparent;
+      min-height: 0;
+      min-width: 0;
+    }
+
+    .dev-pill.warn { background: var(--status-warn-bg); border-color: rgba(184, 111, 29, 0.30); }
+    .dev-pill.climate-on { background: var(--status-ok-bg); border-color: rgba(47, 122, 83, 0.28); }
+
+    .dev-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      gap: 6px;
+    }
+    .dev-top-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dev-status-dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+    .dev-pill.active .dev-status-dot { background: var(--status-ok); }
+    .dev-pill.warn .dev-status-dot { background: var(--status-warn); }
+
+    .dev-main {
+      font-size: 15.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
+    .dev-pill.warn .dev-main { color: var(--status-warn); }
+    .dev-pill.climate-on .dev-main { color: var(--status-ok); }
+    .dev-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 房间双行温湿度格 */
+    .rooms-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 2px;
+    }
+    .room-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      font-variant-numeric: tabular-nums;
+      gap: 4px;
+    }
+    .room-name { font-size: 11.5px; color: var(--text-secondary); }
+    .room-vals { display: flex; align-items: baseline; gap: 6px; }
+    .room-temp { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+    .room-row.warn .room-temp { color: var(--status-warn); }
+    .room-hum { font-size: 11px; color: var(--text-muted); min-width: 26px; text-align: right; }
+
+    /* 4台空调微点指示灯 */
+    .climate-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 3.5px;
+    }
+    .c-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      opacity: 0.45;
+    }
+    .c-dot.on {
+      background: var(--status-ok);
+      opacity: 1;
+      box-shadow: 0 0 5px var(--status-ok);
+    }
+
+    /* ---------- 卡片 3：服务器与网络（主机微波形 + 4枚双行 UniFi 胶囊） ---------- */
+    .infra-wrap {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 9px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .servers-list { display: flex; flex-direction: column; gap: 8px; }
+    .srv-row {
+      padding: 9px 13px;
+      border-radius: 11px;
+      background: var(--bg-card-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .srv-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .srv-name-wrap { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; }
+    .srv-right-meta { display: flex; align-items: center; gap: 12px; }
+    .srv-spark { width: 64px; height: 18px; display: inline-flex; align-items: center; }
+    .srv-spark svg { width: 100%; height: 100%; overflow: visible; }
+    .srv-meta { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; display: flex; gap: 11px; }
+
+    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .metric-col { display: flex; flex-direction: column; gap: 3.5px; }
+    .metric-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
     .metric-val { font-weight: 600; color: var(--text-primary); }
-    .progress-track { width: 100%; height: 4.5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
+    .progress-track { width: 100%; height: 4px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
     .progress-fill { height: 100%; border-radius: 999px; transition: width 0.6s ease; }
     .fill-cpu { background: var(--bar-fill-cpu); }
     .fill-mem { background: var(--bar-fill-mem); }
     .fill-disk { background: var(--bar-fill-disk); }
 
-    /* 4 枚 UniFi 核心网络设备胶囊 */
     .net-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
+      gap: 9px;
     }
 
     .net-pill {
-      padding: 9px 12px;
-      border-radius: 11px;
+      padding: 10px 12px;
+      border-radius: 10px;
       background: var(--bg-card-subtle);
       border: 1px solid transparent;
       display: flex;
       flex-direction: column;
+      justify-content: center;
       gap: 3px;
       min-width: 0;
     }
@@ -490,7 +731,7 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--text-primary);
       white-space: nowrap;
@@ -499,82 +740,112 @@
     }
 
     .net-metric {
-      font-size: 13.5px;
+      font-size: 12.5px;
       font-weight: 600;
       color: var(--text-secondary);
       font-variant-numeric: tabular-nums;
-      margin-top: 2px;
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .net-pill.down .net-metric { color: var(--status-err); }
 
     .net-sub {
-      font-size: 11.5px;
+      font-size: 11px;
       color: var(--text-muted);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .net-unconfigured {
-      padding: 9px 14px;
-      border-radius: 11px;
+      padding: 8px 12px;
+      border-radius: 10px;
       background: var(--bg-card-subtle);
-      font-size: 12.5px;
+      font-size: 12px;
       color: var(--text-muted);
       text-align: center;
     }
 
-    /* ---------- 卡片 4：日程与提醒 ---------- */
+    /* ---------- 卡片 4：日程与提醒（三列精密底栏） ---------- */
     .reminders-layout {
       display: grid;
-      grid-template-columns: 1.25fr 0.75fr;
-      gap: 18px;
+      grid-template-columns: 1.15fr 0.88fr 0.97fr;
+      gap: 14px;
       flex: 1;
       min-height: 0;
       align-items: stretch;
     }
-    .todo-list { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 0; }
-    .todo-item { display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
-    .todo-box { width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--text-muted); flex-shrink: 0; }
-    .todo-due { margin-left: auto; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+    .todo-list { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-height: 0; min-width: 0; }
+    .todo-item { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .todo-box { width: 13px; height: 13px; border-radius: 3.5px; border: 1.5px solid var(--text-muted); flex-shrink: 0; }
+    .todo-due { margin-left: auto; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
     .solar-card {
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 12px 16px;
-      border-radius: 13px;
+      padding: 10px 13px;
+      border-radius: 11px;
       background: var(--bg-card-subtle);
       height: 100%;
+      min-height: 0;
     }
-    .solar-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-    .solar-term-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
-    .solar-term-pill { padding: 2px 8px; border-radius: 6px; background: var(--bg-pill); font-size: 12px; letter-spacing: 1px; }
-    .solar-next { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .solar-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .solar-term-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; }
+    .solar-term-pill { padding: 1.5px 7px; border-radius: 5px; background: var(--bg-pill); font-size: 11.5px; letter-spacing: 0.8px; }
+    .solar-next { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
     .solar-quote {
       font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
-      font-size: 16.5px;
-      line-height: 1.4;
-      letter-spacing: 0.6px;
+      font-size: 15px;
+      line-height: 1.36;
+      letter-spacing: 0.4px;
     }
-    .year-progress-wrap { display: flex; flex-direction: column; gap: 4px; }
-    .year-progress-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .year-progress-wrap { display: flex; flex-direction: column; gap: 3px; }
+    .year-progress-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
     .fill-year { background: var(--bar-fill-year); }
 
-    .countdown-list {
+    .sub-col {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding-left: 14px;
+      border-left: 1px solid var(--border-hairline);
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .sub-col-head {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      letter-spacing: 0.6px;
+      margin-bottom: 5px;
+      flex-shrink: 0;
+    }
+
+    .sub-col-list {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 9px;
-      padding-left: 18px;
-      border-left: 1px solid var(--border-hairline);
+      gap: 6px;
+      flex: 1;
+      min-height: 0;
     }
-    .cd-item { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; gap: 8px; }
+
+    .cd-item { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; gap: 6px; min-width: 0; }
+    .cd-left { display: flex; align-items: baseline; gap: 5px; min-width: 0; overflow: hidden; }
     .cd-title { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cd-sub { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
     .cd-days {
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 6px;
+      padding: 1.5px 7px;
+      border-radius: 5px;
       font-variant-numeric: tabular-nums;
       background: var(--bg-pill);
       color: var(--text-primary);
@@ -660,8 +931,8 @@
     /* 隐藏轻触控制条（鼠标移至右上角浮现） */
     .ctrl-dock {
       position: fixed;
-      top: 12px;
-      right: 16px;
+      top: 10px;
+      right: 14px;
       z-index: 1000;
       display: flex;
       gap: 6px;
@@ -711,7 +982,7 @@
 
   <!-- 日间 / 20:00 暗夜双栏主界面 -->
   <main class="board" id="board">
-    <!-- 左 42%：3:4 竖版 Immich 画框 -->
+    <!-- 左 40%：Immich 画框 + 极薄磨砂气象细带 -->
     <section class="photo-stage">
       <div class="photo-slide active" id="slideA">
         <div class="photo-bg-blur"></div>
@@ -729,55 +1000,81 @@
         <div class="photo-tag" id="photoMeta">📷 相册同步中…</div>
       </div>
 
-      <div class="photo-overlay">
-        <div>
-          <div class="clock-time" id="clockTime">--:--</div>
-          <div class="clock-date" id="clockDate">--月--日</div>
-        </div>
-        <div class="weather-box">
-          <div class="weather-main">
-            <span class="weather-cond" id="weatherCond">武汉 · --</span>
-            <span class="weather-temp" id="weatherTemp">--°</span>
+      <div class="photo-bottom-stack">
+        <div class="clock-row">
+          <div>
+            <div class="clock-time" id="clockTime">--:--</div>
+            <div class="clock-date">
+              <span id="clockDate">--月--日 · 星期-</span>
+              <span class="clock-lunar" id="clockLunar"></span>
+            </div>
           </div>
-          <div class="weather-sub" id="weatherSub">湿度 --% &nbsp;·&nbsp; PM2.5 --</div>
+          <div class="sun-box">
+            <div class="sun-times" id="sunTimes">☀ --:-- &nbsp;☾ --:--</div>
+            <div class="today-range" id="todayRange">今日 --° ~ --°</div>
+          </div>
+        </div>
+
+        <div class="weather-strip">
+          <div class="w-now">
+            <div class="w-now-top">
+              <span class="w-temp" id="weatherTemp">--°</span>
+              <span class="w-cond" id="weatherCond">武汉 · --</span>
+            </div>
+            <div class="w-sub" id="weatherSub">湿度 --% · PM2.5 --</div>
+          </div>
+          <div class="w-divider"></div>
+          <div class="w-forecast" id="weatherForecast">
+            <div class="wf-day"><span class="wf-head">明</span><span class="wf-cond">--</span><span class="wf-range">--°</span></div>
+            <div class="wf-day"><span class="wf-head">后</span><span class="wf-cond">--</span><span class="wf-range">--°</span></div>
+            <div class="wf-day"><span class="wf-head">大后</span><span class="wf-cond">--</span><span class="wf-range">--°</span></div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 右 58%：纯粹中文语义四大卡片 -->
+    <!-- 右 60%：高密极客杂志风四大卡片 -->
     <section class="info-column">
-      <!-- 卡片 1：线上服务（4×2 极简胶囊） -->
+      <!-- 卡片 1：线上服务（4×2 极客胶囊 + 8格心跳微柱） -->
       <article class="card compact-card" id="servicesCard">
         <div class="card-header">
           <div class="card-title"><span class="dot-accent"></span>线上服务</div>
-          <div class="badge badge-muted" id="servicesBadge">检测中…</div>
+          <div class="header-badges">
+            <div class="badge badge-muted" id="servicesBadge">检测中…</div>
+          </div>
         </div>
         <div class="services-grid" id="servicesGrid">
           <div class="empty-hint" style="grid-column:1/-1;">正在检测服务状态…</div>
         </div>
       </article>
 
-      <!-- 卡片 2：家居环境 -->
+      <!-- 卡片 2：家居环境（电表波形 + 3×2 精密六格） -->
       <article class="card">
         <div class="card-header">
           <div class="card-title"><span class="dot-accent"></span>家居环境</div>
-          <div class="badge badge-muted">实时监测</div>
+          <div class="header-badges">
+            <div class="badge badge-muted" id="haSummaryBadge">实时监测</div>
+          </div>
         </div>
         <div class="ha-layout">
           <div class="power-hero">
-            <div class="power-label">当前全屋总功率</div>
+            <div class="power-top">
+              <span class="power-label">全屋实时功率</span>
+              <span class="power-elec" id="powerElec"></span>
+            </div>
             <div class="power-value-row">
               <span class="power-num" id="powerW">--</span>
               <span class="power-unit">W</span>
             </div>
-            <div>
+            <div class="power-spark-wrap" id="powerSpark"></div>
+            <div class="power-stats">
               <div class="power-footer">
                 <span id="energyLabel">昨日用电</span>
                 <strong id="energyToday">-- kWh</strong>
               </div>
-              <div class="power-month" id="monthChargeRow" style="display:none;">
-                <span>结算参考</span>
+              <div class="power-meta-row" id="monthChargeRow" style="display:none;">
                 <span id="monthCharge"></span>
+                <span id="yearSummary"></span>
               </div>
             </div>
           </div>
@@ -787,11 +1084,15 @@
         </div>
       </article>
 
-      <!-- 卡片 3：服务器与网络（NAS + VPS + 4台 UniFi 核心设备） -->
+      <!-- 卡片 3：服务器与网络（主机微波形 + WAN 实时吞吐 + 4台 UniFi 胶囊） -->
       <article class="card" id="infraCard">
         <div class="card-header">
           <div class="card-title"><span class="dot-accent"></span>服务器与网络</div>
-          <div class="badge badge-muted" id="infraBadge">连接中…</div>
+          <div class="header-badges">
+            <div class="badge badge-muted" id="wanBadge" style="display:none;"></div>
+            <div class="badge badge-muted" id="clientsBadge" style="display:none;"></div>
+            <div class="badge badge-muted" id="infraBadge">连接中…</div>
+          </div>
         </div>
         <div class="infra-wrap">
           <div class="servers-list" id="serversList">
@@ -801,18 +1102,29 @@
         </div>
       </article>
 
-      <!-- 卡片 4：日程与提醒 -->
+      <!-- 卡片 4：日程与提醒（三列精密底栏） -->
       <article class="card">
         <div class="card-header">
           <div class="card-title"><span class="dot-accent"></span>日程与提醒</div>
-          <div class="badge badge-muted" id="todoBadge">节气物候</div>
+          <div class="header-badges">
+            <div class="badge badge-muted" id="todoBadge">节气物候</div>
+          </div>
         </div>
         <div class="reminders-layout">
           <div class="todo-list" id="todoList">
             <div class="empty-hint">加载中…</div>
           </div>
-          <div class="countdown-list" id="countdownList">
-            <div class="empty-hint">暂无倒计时</div>
+          <div class="sub-col">
+            <div class="sub-col-head">本月节奏</div>
+            <div class="sub-col-list" id="rhythmList">
+              <div class="empty-hint">计算中…</div>
+            </div>
+          </div>
+          <div class="sub-col">
+            <div class="sub-col-head">周期提醒</div>
+            <div class="sub-col-list" id="countdownList">
+              <div class="empty-hint">暂无提醒</div>
+            </div>
           </div>
         </div>
       </article>
@@ -866,6 +1178,42 @@
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;");
+    }
+
+    function buildSparklineSVG(values, opts = {}) {
+      const w = opts.width || 220;
+      const h = opts.height || 44;
+      const stroke = opts.stroke || "var(--spark-power)";
+      const fill = opts.fill || "";
+      const padY = 4;
+      const pts = Array.isArray(values) && values.length >= 2 ? values : (values && values.length === 1 ? [values[0], values[0]] : []);
+      if (!pts.length) {
+        return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><line x1="0" y1="${h - 6}" x2="${w}" y2="${h - 6}" stroke="${stroke}" stroke-opacity="0.25" stroke-width="1.2" stroke-dasharray="3 3"/></svg>`;
+      }
+      const minV = opts.min != null ? opts.min : Math.min(...pts);
+      const maxV = opts.max != null ? opts.max : Math.max(...pts);
+      const span = Math.max(1, maxV - minV);
+      const stepX = w / Math.max(1, pts.length - 1);
+      const coords = pts.map((v, i) => {
+        const x = +(i * stepX).toFixed(1);
+        const norm = (v - minV) / span;
+        const y = +(h - padY - norm * (h - padY * 2)).toFixed(1);
+        return [x, y];
+      });
+      const polyPoints = coords.map(c => `${c[0]},${c[1]}`).join(" ");
+      const last = coords[coords.length - 1];
+      let areaHtml = "";
+      if (fill) {
+        const areaPath = `M0,${h} L${polyPoints.replace(/ /g, " L")} L${w},${h} Z`;
+        areaHtml = `<path d="${areaPath}" fill="${fill}"/>`;
+      }
+      return `
+        <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+          ${areaHtml}
+          <polyline points="${polyPoints}" fill="none" stroke="${stroke}" stroke-width="${opts.strokeWidth || 1.7}" stroke-linecap="round" stroke-linejoin="round"/>
+          ${opts.dot ? `<circle cx="${last[0]}" cy="${last[1]}" r="2.6" fill="${stroke}"/>` : ""}
+        </svg>
+      `;
     }
 
     function parseHHMM(s, fallback) {
@@ -948,15 +1296,74 @@
       img.src = item.url;
     }
 
+    function renderDeviceCard(d) {
+      if (d.type === "rooms") {
+        const rows = (d.rooms || []).map(r => `
+          <div class="room-row ${r.warn ? "warn" : ""}">
+            <span class="room-name">${esc(r.name)}</span>
+            <span class="room-vals">
+              <span class="room-temp">${esc(r.temp)}</span>
+              <span class="room-hum">${esc(r.humidity)}</span>
+            </span>
+          </div>
+        `).join("");
+        return `
+          <div class="dev-pill ${d.warn ? "warn" : "active"}">
+            <div class="dev-top"><span class="dev-top-name">${esc(d.name)}</span><span class="dev-status-dot"></span></div>
+            <div class="rooms-list">${rows}</div>
+          </div>
+        `;
+      }
+
+      if (d.type === "climates") {
+        const dots = (d.dots || []).map(c => `<span class="c-dot ${c.on ? "on" : ""}" title="${esc(c.name)}"></span>`).join("");
+        return `
+          <div class="dev-pill ${d.active ? "climate-on" : ""}">
+            <div class="dev-top"><span class="dev-top-name">${esc(d.name)}</span><span class="climate-dots">${dots}</span></div>
+            <div class="dev-main">${esc(d.main)}</div>
+            <div class="dev-sub">${esc(d.sub)}</div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="dev-pill ${d.warn ? "warn" : (d.active ? "active" : "")}">
+          <div class="dev-top"><span class="dev-top-name">${esc(d.name)}</span><span class="dev-status-dot"></span></div>
+          <div class="dev-main">${esc(d.main)}</div>
+          <div class="dev-sub">${esc(d.sub)}</div>
+        </div>
+      `;
+    }
+
     function renderAll(data) {
       if (data.ui) uiConfig = { ...uiConfig, ...data.ui };
+      const dn = data.daily_note || {};
 
-      // 1. 今日天气 + 23:00 明日天气
+      // 0. 农历
+      document.getElementById("clockLunar").textContent = dn.lunar ? `· 农历${dn.lunar}` : "";
+
+      // 1. 今日天气 + 日出日落 + 未来3天预报 + 23:00 明日天气
       const w = data.weather || {};
       const city = w.city || "武汉";
       document.getElementById("weatherCond").textContent = `${city} · ${w.condition || "--"}`;
       document.getElementById("weatherTemp").textContent = `${w.temp ?? "--"}°`;
-      document.getElementById("weatherSub").textContent = `湿度 ${w.humidity ?? "--"}%  ·  PM2.5 ${w.pm25 ?? "--"}`;
+      document.getElementById("weatherSub").textContent = `湿度 ${w.humidity ?? "--"}% · PM2.5 ${w.pm25 ?? "--"}`;
+      document.getElementById("sunTimes").textContent = `☀ ${w.sunrise || "--:--"}   ☾ ${w.sunset || "--:--"}`;
+      document.getElementById("todayRange").textContent = `今日 ${w.today_min ?? "--"}° ~ ${w.today_max ?? "--"}°`;
+
+      const fc = w.forecast || [];
+      if (fc.length) {
+        document.getElementById("weatherForecast").innerHTML = fc.slice(0, 3).map(f => `
+          <div class="wf-day">
+            <span class="wf-head">
+              <span>${esc(f.label)}</span>
+              ${f.precip_prob >= 30 ? `<span class="wf-rain">${f.precip_prob}%</span>` : ""}
+            </span>
+            <span class="wf-cond">${esc(f.condition)}</span>
+            <span class="wf-range">${esc(f.temp_min)}~${esc(f.temp_max)}°</span>
+          </div>
+        `).join("");
+      }
 
       const tm = w.tomorrow || {};
       document.getElementById("sleepTomorrowLabel").textContent = `明日天气 · ${city}`;
@@ -965,7 +1372,7 @@
       document.getElementById("sleepTomorrowPrecip").textContent = `降水 ${tm.precip_prob ?? "--"}%`;
       document.getElementById("sleepTomorrowTip").textContent = tm.tip || "祝你今夜好梦";
 
-      // 2. 线上服务 (4x2 胶囊)
+      // 2. 线上服务 (4x2 胶囊 + 8格极细心跳微柱)
       const svc = data.services || {};
       const svcList = svc.items || [];
       const svcCard = document.getElementById("servicesCard");
@@ -994,42 +1401,69 @@
           svcBadge.className = "badge badge-ok";
           svcBadge.textContent = `● ${svcList.length}/${svcList.length} 全部在线`;
         }
-        document.getElementById("servicesGrid").innerHTML = svcList.map(s => `
-          <div class="svc-item ${s.up ? "" : "down"}">
-            <div class="svc-left">
-              <span class="svc-led"></span>
-              <span class="svc-name">${esc(s.name)}</span>
+        document.getElementById("servicesGrid").innerHTML = svcList.map(s => {
+          const hist = (s.history && s.history.length ? s.history : [1,1,1,1,1,1,1,1]).slice(-8);
+          const bars = hist.map(v => `<span class="hb-bar ${v ? "" : "fail"}"></span>`).join("");
+          return `
+            <div class="svc-item ${s.up ? "" : "down"}">
+              <div class="svc-left">
+                <span class="svc-led"></span>
+                <span class="svc-name">${esc(s.name)}</span>
+              </div>
+              <div class="svc-right">
+                <span class="hb-bars">${bars}</span>
+                <span class="svc-ping">${s.up ? (s.ping_ms != null ? s.ping_ms + "ms" : "在线") : "中断"}</span>
+              </div>
             </div>
-            <span class="svc-ping">${s.up ? (s.ping_ms != null ? s.ping_ms + "ms" : "在线") : "中断"}</span>
-          </div>
-        `).join("");
+          `;
+        }).join("");
       }
 
-      // 3. 家居环境
+      // 3. 家居环境（左电表波形 + 右 3×2 六格）
       const ha = data.home_assistant || {};
       document.getElementById("powerW").textContent = ha.power_w ?? "--";
+      const elecParts = [ha.voltage_v, ha.current_a].filter(Boolean);
+      document.getElementById("powerElec").textContent = elecParts.join(" · ");
+      document.getElementById("powerSpark").innerHTML = buildSparklineSVG(ha.power_history || [], {
+        width: 220,
+        height: 44,
+        stroke: "var(--spark-power)",
+        fill: "var(--spark-power-fill)",
+        strokeWidth: 1.8,
+        dot: true,
+      });
+
       document.getElementById("energyLabel").textContent = ha.energy_label || "昨日用电";
       document.getElementById("energyToday").textContent = `${ha.energy_today_kwh ?? "--"} kWh`;
       const monthRow = document.getElementById("monthChargeRow");
-      if (ha.month_charge) {
+      if (ha.month_charge || ha.year_summary) {
         monthRow.style.display = "flex";
-        document.getElementById("monthCharge").textContent = ha.month_charge;
+        document.getElementById("monthCharge").textContent = ha.month_charge || "";
+        document.getElementById("yearSummary").textContent = ha.year_summary ? `年累 ${ha.year_summary}` : "";
       } else {
         monthRow.style.display = "none";
       }
 
       const devs = ha.devices || [];
-      if (devs.length) {
-        document.getElementById("haDevices").innerHTML = devs.map(d => `
-          <div class="dev-pill ${d.warn ? "warn" : (d.active ? "active" : "")}">
-            <div class="dev-top"><span>${esc(d.name)}</span><span class="dev-status-dot"></span></div>
-            <div class="dev-main">${esc(d.main)}</div>
-            <div class="dev-sub">${esc(d.sub)}</div>
-          </div>
-        `).join("");
+      const warnCount = devs.filter(d => d.warn).length;
+      const haBadge = document.getElementById("haSummaryBadge");
+      if (warnCount > 0) {
+        haBadge.className = "badge badge-muted";
+        haBadge.style.color = "var(--status-warn)";
+        haBadge.style.background = "var(--status-warn-bg)";
+        haBadge.textContent = `● ${warnCount} 项需关注`;
+      } else {
+        haBadge.className = "badge badge-muted";
+        haBadge.style.color = "";
+        haBadge.style.background = "";
+        haBadge.textContent = "实时监测";
       }
 
-      // 4. 服务器与网络 (Beszel 主机 + UniFi 4台核心设备)
+      if (devs.length) {
+        document.getElementById("haDevices").innerHTML = devs.slice(0, 6).map(renderDeviceCard).join("");
+      }
+
+      // 4. 服务器与网络 (Beszel 主机微波形 + WAN 吞吐 + UniFi 4胶囊)
       const srv = data.servers || {};
       const srvList = srv.items || [];
       const net = data.network || {};
@@ -1039,6 +1473,29 @@
       const upNodes = srvList.filter(x => x.online).length + netList.filter(x => x.online).length;
       const infraBadge = document.getElementById("infraBadge");
       const infraCard = document.getElementById("infraCard");
+      const wanBadge = document.getElementById("wanBadge");
+      const clientsBadge = document.getElementById("clientsBadge");
+
+      if (net.wan_rx || net.wan_tx) {
+        const latPart = net.wan_latency_ms != null ? ` · ${net.wan_latency_ms}ms` : "";
+        wanBadge.textContent = `↓${net.wan_rx || "0M"} ↑${net.wan_tx || "0M"}${latPart}`;
+        wanBadge.style.display = "inline-flex";
+      } else {
+        wanBadge.style.display = "none";
+      }
+
+      if (net.wifi_clients > 0 || net.lan_clients > 0) {
+        const parts = [];
+        if (net.wifi_clients > 0) parts.push(`${net.wifi_clients}无线`);
+        if (net.lan_clients > 0) parts.push(`${net.lan_clients}有线`);
+        clientsBadge.textContent = parts.join(" · ");
+        clientsBadge.style.display = "inline-flex";
+      } else if (net.total_clients > 0) {
+        clientsBadge.textContent = `${net.total_clients} 设备连网`;
+        clientsBadge.style.display = "inline-flex";
+      } else {
+        clientsBadge.style.display = "none";
+      }
 
       if (!totalNodes) {
         infraBadge.className = "badge badge-muted";
@@ -1048,10 +1505,7 @@
         const allUp = upNodes === totalNodes;
         infraCard.classList.toggle("alert-mode", !allUp);
         infraBadge.className = allUp ? "badge badge-ok" : "badge badge-err";
-        const clientTag = net.total_clients > 0 ? ` · ${net.total_clients} 设备连网` : "";
-        infraBadge.textContent = allUp
-          ? `● ${upNodes}/${totalNodes} 在线${clientTag}`
-          : `▲ ${totalNodes - upNodes} 台离线`;
+        infraBadge.textContent = allUp ? `● ${upNodes}/${totalNodes} 在线` : `▲ ${totalNodes - upNodes} 台离线`;
       }
 
       document.getElementById("serversList").innerHTML = srvList.length
@@ -1061,10 +1515,13 @@
                 <div class="srv-name-wrap">
                   <span class="svc-led ${n.online ? "" : "off"}"></span>${esc(n.name)}
                 </div>
-                <div class="srv-meta">
-                  ${n.load ? `<span>${esc(n.load)}</span>` : ""}
-                  ${n.temp ? `<span>${esc(n.temp)}</span>` : ""}
-                  ${n.net ? `<span>${esc(n.net)}</span>` : ""}
+                <div class="srv-right-meta">
+                  <span class="srv-spark">${buildSparklineSVG(n.cpu_history || [n.cpu, n.cpu], { width: 64, height: 18, min: 0, max: Math.max(50, ...(n.cpu_history || [50])), stroke: "var(--spark-cpu)", strokeWidth: 1.5 })}</span>
+                  <div class="srv-meta">
+                    ${n.load ? `<span>${esc(n.load)}</span>` : ""}
+                    ${n.temp ? `<span>${esc(n.temp)}</span>` : ""}
+                    ${n.net ? `<span>${esc(n.net)}</span>` : ""}
+                  </div>
                 </div>
               </div>
               <div class="metrics-grid">
@@ -1105,11 +1562,11 @@
         netArea.innerHTML = `<div class="net-unconfigured">在 config.yaml 填入 UniFi Controller 账号后自动显示 4 台核心网络设备</div>`;
       }
 
-      // 5. 日程与提醒（待办 / 二十四节气物候卡 + 倒计时）
+      // 5. 日程与提醒（三列精密底栏：左 待办/节气 ｜ 中 本月节奏 ｜ 右 周期提醒）
       const rem = data.reminders || {};
       const todos = rem.todos || [];
       const cds = rem.countdowns || [];
-      const dn = data.daily_note || {};
+      const rhythm = data.rhythm || [];
 
       if (todos.length) {
         document.getElementById("todoBadge").textContent = `${todos.length} 项待办`;
@@ -1129,13 +1586,13 @@
                 <span class="solar-term-pill">${esc(dn.term || "节气")}</span>
                 <span>第 ${dn.term_day ?? "--"} 天</span>
               </div>
-              <div class="solar-next">距${esc(dn.next_term || "下节气")}还有 ${dn.days_to_next ?? "--"} 天</div>
+              <div class="solar-next">距${esc(dn.next_term || "下节气")} ${dn.days_to_next ?? "--"} 天</div>
             </div>
             <div class="solar-quote">“${esc(dn.quote || "日日是好日，顺时安好")}”</div>
             <div class="year-progress-wrap">
               <div class="year-progress-meta">
                 <span>${dn.year || ""} 年第 ${dn.day_of_year || "--"} 天</span>
-                <span>年度进度 ${dn.year_progress ?? "--"}%</span>
+                <span>年度 ${dn.year_progress ?? "--"}%</span>
               </div>
               <div class="progress-track">
                 <div class="progress-fill fill-year" style="width:${Math.min(100, dn.year_progress || 0)}%"></div>
@@ -1145,8 +1602,20 @@
         `;
       }
 
+      document.getElementById("rhythmList").innerHTML = rhythm.length
+        ? rhythm.map(r => `
+            <div class="cd-item">
+              <div class="cd-left">
+                <span class="cd-title">${esc(r.title)}</span>
+                <span class="cd-sub">${esc(r.sub)}</span>
+              </div>
+              <span class="cd-days ${r.urgent ? "urgent" : ""}">${esc(r.label)}</span>
+            </div>
+          `).join("")
+        : `<div class="empty-hint">暂无节奏节点</div>`;
+
       document.getElementById("countdownList").innerHTML = cds.length
-        ? cds.map(c => `
+        ? cds.slice(0, 5).map(c => `
             <div class="cd-item">
               <span class="cd-title">${esc(c.title)}</span>
               <span class="cd-days ${c.urgent ? "urgent" : ""}">${esc(c.label)}</span>
