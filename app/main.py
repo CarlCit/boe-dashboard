@@ -1,0 +1,806 @@
+import asyncio
+import logging
+import os
+import random
+import time
+from collections import deque
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timezone, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import yaml
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+)
+logger = logging.getLogger("boe-dashboard")
+
+TZ_CN = timezone(timedelta(hours=8))
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+CONFIG_PATH = Path(os.getenv("CONFIG_PATH", str(BASE_DIR.parent / "config.yaml")))
+
+# WMO 天气代码转简洁中文
+WMO_WEATHER_MAP = {
+    0: "晴",
+    1: "晴间多云",
+    2: "多云",
+    3: "阴",
+    45: "有雾",
+    48: "冻雾",
+    51: "毛毛雨",
+    53: "小雨",
+    55: "中雨",
+    61: "小雨",
+    63: "中雨",
+    65: "大雨",
+    71: "小雪",
+    73: "中雪",
+    75: "大雪",
+    80: "阵雨",
+    81: "中阵雨",
+    82: "强阵雨",
+    95: "雷阵雨",
+    96: "雷雨冰雹",
+    99: "强雷阵雨",
+}
+
+
+def load_config() -> dict[str, Any]:
+    if not CONFIG_PATH.exists():
+        logger.warning("配置文件不存在: %s，将以空配置启动", CONFIG_PATH)
+        return {}
+    try:
+        with CONFIG_PATH.open("r", encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except Exception as exc:
+        logger.error("读取 config.yaml 失败: %s", exc)
+        return {}
+
+
+class DashboardState:
+    def __init__(self) -> None:
+        self.config: dict[str, Any] = load_config()
+        self.updated_at: str = ""
+        self.service_history: dict[str, deque[int]] = {}
+        self.beszel_token: str = ""
+        self.beszel_token_ts: float = 0.0
+        self.cache: dict[str, Any] = {
+            "weather": {
+                "status": "pending",
+                "city": "武汉",
+                "temp": "--",
+                "condition": "加载中",
+                "humidity": "--",
+                "pm25": "--",
+            },
+            "services": {"status": "pending", "down_count": 0, "items": []},
+            "home_assistant": {
+                "status": "pending",
+                "power_w": "--",
+                "energy_today_kwh": "--",
+                "devices": [],
+            },
+            "servers": {"status": "pending", "items": []},
+            "photos": {"status": "pending", "interval_sec": 45, "items": []},
+            "reminders": {"todos": [], "countdowns": []},
+        }
+
+
+state = DashboardState()
+
+
+def _record_heartbeat(key: str, is_up: bool) -> list[int]:
+    if key not in state.service_history:
+        # 首次初始化以当前状态填满 8 格，随后按每次轮询真实记录
+        state.service_history[key] = deque([1 if is_up else 0] * 8, maxlen=8)
+    else:
+        state.service_history[key].append(1 if is_up else 0)
+    return list(state.service_history[key])
+
+
+def compute_countdowns(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    today = datetime.now(TZ_CN).date()
+    result: list[dict[str, Any]] = []
+    for item in cfg.get("countdowns", []) or []:
+        title = str(item.get("title", "")).strip()
+        if not title:
+            continue
+        if item.get("badge"):
+            result.append(
+                {
+                    "title": title,
+                    "label": str(item["badge"]),
+                    "urgent": bool(item.get("urgent", False)),
+                }
+            )
+            continue
+        raw_date = str(item.get("date", "")).strip()
+        if not raw_date:
+            continue
+        try:
+            target = date.fromisoformat(raw_date)
+            days_left = (target - today).days
+            urgent_days = int(item.get("urgent_days", 30))
+            if days_left < 0:
+                label = f"已超期 {abs(days_left)} 天"
+                urgent = True
+            elif days_left == 0:
+                label = "就是今天"
+                urgent = True
+            else:
+                label = f"{days_left} 天"
+                urgent = days_left <= urgent_days
+            result.append({"title": title, "label": label, "urgent": urgent})
+        except ValueError:
+            continue
+    return result[:5]
+
+
+# =============================================================================
+# 1. UptimeRobot 只读 API + 可选内网 HTTP 探测
+# =============================================================================
+async def fetch_services(client: httpx.AsyncClient) -> None:
+    cfg = state.config.get("monitoring", {}) or {}
+    items: list[dict[str, Any]] = []
+    errors: list[str] = []
+
+    # 1A. UptimeRobot v2 只读 API
+    ur_key = str(cfg.get("uptimerobot_api_key", "")).strip()
+    if ur_key:
+        try:
+            resp = await client.post(
+                "https://api.uptimerobot.com/v2/getMonitors",
+                data={
+                    "api_key": ur_key,
+                    "format": "json",
+                    "response_times": "1",
+                    "response_times_limit": "1",
+                    "custom_uptime_ratios": "1",
+                },
+                timeout=10.0,
+            )
+            data = resp.json()
+            if data.get("stat") == "ok":
+                for m in data.get("monitors", []):
+                    name = str(m.get("friendly_name", "未命名"))
+                    status_code = int(m.get("status", 0))
+                    # 2=Up, 0=Paused, 8=Seems Down, 9=Down
+                    if status_code == 0:
+                        continue
+                    is_up = status_code == 2
+                    rt_list = m.get("response_times") or []
+                    ping_ms = int(rt_list[0].get("value", 0)) if rt_list else None
+                    hist = _record_heartbeat(f"ur:{m.get('id', name)}", is_up)
+                    items.append(
+                        {
+                            "name": name,
+                            "up": is_up,
+                            "ping_ms": ping_ms,
+                            "history": hist,
+                            "source": "uptimerobot",
+                        }
+                    )
+            else:
+                errors.append(f"UptimeRobot 返回异常: {data.get('error')}")
+        except Exception as exc:
+            errors.append(f"UptimeRobot 请求失败: {exc}")
+
+    # 1B. 可选：本地内网 HTTP 探测（补充监控不暴露公网的内部服务）
+    local_monitors = cfg.get("local_monitors", []) or []
+    for lm in local_monitors:
+        name = str(lm.get("name", "")).strip()
+        url = str(lm.get("url", "")).strip()
+        if not name or not url:
+            continue
+        t0 = time.perf_counter()
+        is_up = False
+        ping_ms = None
+        try:
+            r = await client.get(url, timeout=3.5, follow_redirects=True)
+            is_up = r.status_code < 500
+            ping_ms = int((time.perf_counter() - t0) * 1000)
+        except Exception:
+            is_up = False
+        hist = _record_heartbeat(f"local:{name}", is_up)
+        items.append(
+            {
+                "name": name,
+                "up": is_up,
+                "ping_ms": ping_ms,
+                "history": hist,
+                "source": "local",
+            }
+        )
+
+    if items:
+        down_count = sum(1 for x in items if not x["up"])
+        state.cache["services"] = {
+            "status": "ok" if not errors else "partial",
+            "down_count": down_count,
+            "items": items[:8],
+        }
+    elif errors:
+        logger.warning("服务监控拉取失败: %s", "; ".join(errors))
+        state.cache["services"]["status"] = "error"
+
+
+# =============================================================================
+# 2. Home Assistant：电表、全屋设备、天气(可选)与本地待办
+# =============================================================================
+async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
+    ha_cfg = state.config.get("home_assistant", {}) or {}
+    base_url = str(ha_cfg.get("url", "")).rstrip("/")
+    token = str(ha_cfg.get("token", "")).strip()
+    if not base_url or not token:
+        state.cache["reminders"]["countdowns"] = compute_countdowns(state.config)
+        return
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+
+    async def get_state(entity_id: str) -> dict[str, Any] | None:
+        if not entity_id:
+            return None
+        try:
+            r = await client.get(
+                f"{base_url}/api/states/{entity_id}", headers=headers, timeout=4.0
+            )
+            if r.status_code == 200:
+                return r.json()
+        except Exception as exc:
+            logger.debug("HA 实体 %s 拉取失败: %s", entity_id, exc)
+        return None
+
+    try:
+        # 电表实时功率 & 今日电量
+        power_ent = str(ha_cfg.get("power_entity", "")).strip()
+        energy_ent = str(ha_cfg.get("energy_today_entity", "")).strip()
+        power_raw, energy_raw = await asyncio.gather(
+            get_state(power_ent), get_state(energy_ent)
+        )
+
+        power_val = "--"
+        if power_raw and power_raw.get("state") not in ("unavailable", "unknown", None):
+            try:
+                power_val = str(int(round(float(power_raw["state"]))))
+            except ValueError:
+                power_val = str(power_raw["state"])
+
+        energy_val = "--"
+        if energy_raw and energy_raw.get("state") not in ("unavailable", "unknown", None):
+            try:
+                energy_val = f"{float(energy_raw['state']):.1f}"
+            except ValueError:
+                energy_val = str(energy_raw["state"])
+
+        # 设备列表（最多展示 4 张胶囊）
+        devices_out: list[dict[str, Any]] = []
+        dev_cfgs = (ha_cfg.get("devices", []) or [])[:4]
+        for dc in dev_cfgs:
+            name = str(dc.get("name", "设备"))
+            ent_id = str(dc.get("entity", "")).strip()
+            sub_ent_id = str(dc.get("sub_entity", "")).strip()
+            st_data, sub_data = await asyncio.gather(
+                get_state(ent_id), get_state(sub_ent_id)
+            )
+
+            raw_s = st_data.get("state") if st_data else None
+            attrs = (st_data or {}).get("attributes", {}) or {}
+            unit = dc.get("unit") or attrs.get("unit_of_measurement", "")
+
+            if raw_s in (None, "unavailable", "unknown"):
+                main_text = "离线"
+                active = False
+            else:
+                state_map = dc.get("state_map") or {
+                    "on": "运行中",
+                    "off": "待机",
+                    "heat": "制热中",
+                    "cool": "制冷中",
+                    "idle": "待机",
+                    "drying": "烘干中",
+                    "washing": "洗涤中",
+                }
+                mapped = state_map.get(str(raw_s).lower())
+                if mapped:
+                    main_text = mapped
+                else:
+                    prefix = str(dc.get("prefix", ""))
+                    main_text = f"{prefix}{raw_s}{unit}".strip()
+                active = str(raw_s).lower() not in ("off", "idle", "standby", "unavailable")
+
+            sub_text = str(dc.get("static_sub", ""))
+            if sub_data and sub_data.get("state") not in (None, "unavailable", "unknown"):
+                sub_prefix = str(dc.get("sub_prefix", ""))
+                sub_unit = dc.get("sub_unit") or (sub_data.get("attributes") or {}).get(
+                    "unit_of_measurement", ""
+                )
+                sub_text = f"{sub_prefix}{sub_data['state']}{sub_unit}".strip()
+
+            warn_below = dc.get("warn_below")
+            warn_above = dc.get("warn_above")
+            is_warn = bool(dc.get("warn", False))
+            try:
+                num_check = float(sub_data["state"]) if sub_data else float(raw_s)
+                if warn_below is not None and num_check <= float(warn_below):
+                    is_warn = True
+                if warn_above is not None and num_check >= float(warn_above):
+                    is_warn = True
+            except (TypeError, ValueError):
+                pass
+
+            devices_out.append(
+                {
+                    "name": name,
+                    "main": main_text,
+                    "sub": sub_text or "状态正常",
+                    "active": active,
+                    "warn": is_warn,
+                }
+            )
+
+        state.cache["home_assistant"] = {
+            "status": "ok",
+            "power_w": power_val,
+            "energy_today_kwh": energy_val,
+            "devices": devices_out,
+        }
+
+        # 本地待办 Local To-do
+        todo_ent = str(ha_cfg.get("todo_entity", "")).strip()
+        todos_out: list[dict[str, Any]] = []
+        if todo_ent:
+            try:
+                tr = await client.post(
+                    f"{base_url}/api/services/todo/get_items?return_response=true",
+                    headers=headers,
+                    json={"entity_id": todo_ent, "status": "needs_action"},
+                    timeout=4.0,
+                )
+                if tr.status_code == 200:
+                    tdata = tr.json()
+                    svc_resp = tdata.get("service_response", tdata)
+                    raw_items = (svc_resp.get(todo_ent) or {}).get("items", [])
+                    for it in raw_items[:4]:
+                        due = str(it.get("due", "") or "")
+                        if len(due) >= 10:
+                            due = due[5:10]
+                        todos_out.append(
+                            {
+                                "summary": str(it.get("summary", "")),
+                                "due": due,
+                            }
+                        )
+            except Exception as exc:
+                logger.warning("HA 待办拉取失败: %s", exc)
+
+        state.cache["reminders"] = {
+            "todos": todos_out,
+            "countdowns": compute_countdowns(state.config),
+        }
+
+        # 如果配置了 HA 天气实体，优先更新天气
+        weather_ent = str(ha_cfg.get("weather_entity", "")).strip()
+        if weather_ent:
+            w_data = await get_state(weather_ent)
+            if w_data and w_data.get("state") not in (None, "unavailable", "unknown"):
+                w_attrs = w_data.get("attributes") or {}
+                city = str((state.config.get("weather") or {}).get("city", "武汉"))
+                state.cache["weather"] = {
+                    "status": "ok",
+                    "city": city,
+                    "temp": str(int(round(float(w_attrs.get("temperature", 0)))))
+                    if w_attrs.get("temperature") is not None
+                    else "--",
+                    "condition": str(w_data.get("state")),
+                    "humidity": str(w_attrs.get("humidity", "--")),
+                    "pm25": state.cache["weather"].get("pm25", "--"),
+                }
+    except Exception as exc:
+        logger.warning("Home Assistant 聚合失败: %s", exc)
+        state.cache["home_assistant"]["status"] = "error"
+
+
+# =============================================================================
+# 3. 天气兜底：Open-Meteo 免费免 Key（武汉实时天气 + PM2.5）
+# =============================================================================
+async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
+    w_cfg = state.config.get("weather", {}) or {}
+    city = str(w_cfg.get("city", "武汉"))
+    lat = float(w_cfg.get("lat", 30.5928))
+    lon = float(w_cfg.get("lon", 114.3055))
+    try:
+        r_meteo, r_aqi = await asyncio.gather(
+            client.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={
+                    "latitude": lat,
+                    "longitude": lon,
+                    "current": "temperature_2m,relative_humidity_2m,weather_code",
+                    "timezone": "Asia/Shanghai",
+                },
+                timeout=6.0,
+            ),
+            client.get(
+                "https://air-quality-api.open-meteo.com/v1/air-quality",
+                params={
+                    "latitude": lat,
+                    "longitude": lon,
+                    "current": "pm2_5",
+                    "timezone": "Asia/Shanghai",
+                },
+                timeout=6.0,
+            ),
+            return_exceptions=True,
+        )
+
+        temp = "--"
+        hum = "--"
+        cond = "--"
+        if isinstance(r_meteo, httpx.Response) and r_meteo.status_code == 200:
+            cur = (r_meteo.json() or {}).get("current", {})
+            if cur.get("temperature_2m") is not None:
+                temp = str(int(round(float(cur["temperature_2m"]))))
+            if cur.get("relative_humidity_2m") is not None:
+                hum = str(int(round(float(cur["relative_humidity_2m"]))))
+            code = int(cur.get("weather_code", -1))
+            cond = WMO_WEATHER_MAP.get(code, "多云")
+
+        pm25 = "--"
+        if isinstance(r_aqi, httpx.Response) and r_aqi.status_code == 200:
+            cur_a = (r_aqi.json() or {}).get("current", {})
+            if cur_a.get("pm2_5") is not None:
+                pm25 = str(int(round(float(cur_a["pm2_5"]))))
+
+        # 若未配置 HA 天气实体，则完全使用 Open-Meteo
+        if not (state.config.get("home_assistant") or {}).get("weather_entity"):
+            state.cache["weather"] = {
+                "status": "ok",
+                "city": city,
+                "temp": temp,
+                "condition": cond,
+                "humidity": hum,
+                "pm25": pm25,
+            }
+        else:
+            state.cache["weather"]["pm25"] = pm25
+    except Exception as exc:
+        logger.warning("Open-Meteo 天气拉取失败: %s", exc)
+
+
+# =============================================================================
+# 4. Beszel Hub (PocketBase REST API)：QNAP NAS + RackNerd VPS
+# =============================================================================
+async def _ensure_beszel_token(client: httpx.AsyncClient, base_url: str, email: str, password: str) -> str:
+    if state.beszel_token and (time.time() - state.beszel_token_ts) < 3600:
+        return state.beszel_token
+
+    for collection in ("users", "_superusers"):
+        try:
+            r = await client.post(
+                f"{base_url}/api/collections/{collection}/auth-with-password",
+                json={"identity": email, "password": password},
+                timeout=5.0,
+            )
+            if r.status_code == 200:
+                token = r.json().get("token", "")
+                if token:
+                    state.beszel_token = token
+                    state.beszel_token_ts = time.time()
+                    return token
+        except Exception:
+            continue
+    return ""
+
+
+async def fetch_beszel(client: httpx.AsyncClient) -> None:
+    bz_cfg = state.config.get("beszel", {}) or {}
+    base_url = str(bz_cfg.get("url", "")).rstrip("/")
+    email = str(bz_cfg.get("email", "")).strip()
+    password = str(bz_cfg.get("password", "")).strip()
+    if not base_url or not email or not password:
+        return
+
+    try:
+        token = await _ensure_beszel_token(client, base_url, email, password)
+        if not token:
+            state.cache["servers"]["status"] = "auth_error"
+            return
+
+        r = await client.get(
+            f"{base_url}/api/collections/systems/records",
+            params={"perPage": 10, "sort": "name"},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=5.0,
+        )
+        if r.status_code == 401:
+            state.beszel_token = ""
+            token = await _ensure_beszel_token(client, base_url, email, password)
+            r = await client.get(
+                f"{base_url}/api/collections/systems/records",
+                params={"perPage": 10, "sort": "name"},
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=5.0,
+            )
+        if r.status_code != 200:
+            state.cache["servers"]["status"] = "error"
+            return
+
+        records = (r.json() or {}).get("items", [])
+        servers_out: list[dict[str, Any]] = []
+        for rec in records:
+            info = rec.get("info") or {}
+            # 兼容 Beszel 各版本 info 字段命名
+            cpu = float(info.get("cpu", 0) or 0)
+            mem = float(info.get("mp", 0) or 0)
+            disk = float(info.get("dp", 0) or 0)
+            temp = info.get("t") or info.get("dt")
+            # 带宽字段 b 通常为 MB/s
+            bw_mb = float(info.get("b", 0) or 0)
+            if bw_mb >= 1.0:
+                net_str = f"{bw_mb:.1f} MB/s"
+            else:
+                net_str = f"{bw_mb * 1024:.1f} KB/s"
+
+            load_arr = info.get("la") or []
+            load_str = ""
+            if isinstance(load_arr, list) and load_arr:
+                load_str = f"负载 {float(load_arr[0]):.2f}"
+            elif info.get("l1") is not None:
+                load_str = f"负载 {float(info['l1']):.2f}"
+
+            servers_out.append(
+                {
+                    "name": str(rec.get("name", "节点")),
+                    "online": str(rec.get("status", "")).lower() == "up",
+                    "cpu": round(cpu, 1),
+                    "mem": round(mem, 1),
+                    "disk": round(disk, 1),
+                    "temp": f"{int(round(float(temp)))}°C" if temp else "",
+                    "load": load_str,
+                    "net": net_str,
+                }
+            )
+
+        state.cache["servers"] = {"status": "ok", "items": servers_out[:3]}
+    except Exception as exc:
+        logger.warning("Beszel 拉取失败: %s", exc)
+        state.cache["servers"]["status"] = "error"
+
+
+# =============================================================================
+# 5. Immich 相册照片清单 + 预览图代理
+# =============================================================================
+async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
+    im_cfg = state.config.get("immich", {}) or {}
+    base_url = str(im_cfg.get("url", "")).rstrip("/")
+    api_key = str(im_cfg.get("api_key", "")).strip()
+    if not base_url or not api_key:
+        return
+
+    headers = {"x-api-key": api_key, "Accept": "application/json"}
+    album_id = str(im_cfg.get("album_id", "")).strip()
+    album_name = str(im_cfg.get("album_name", "画屏精选")).strip()
+    landscape_only = bool(im_cfg.get("landscape_only", False))
+    interval_sec = int(im_cfg.get("interval_sec", 45))
+
+    try:
+        # 若未填 album_id，自动按相册名查找
+        if not album_id and album_name:
+            ar = await client.get(f"{base_url}/api/albums", headers=headers, timeout=6.0)
+            if ar.status_code == 200:
+                for alb in ar.json() or []:
+                    if str(alb.get("albumName", "")).strip() == album_name:
+                        album_id = str(alb.get("id", ""))
+                        break
+
+        assets: list[dict[str, Any]] = []
+        if album_id:
+            r = await client.get(
+                f"{base_url}/api/albums/{album_id}", headers=headers, timeout=8.0
+            )
+            if r.status_code == 200:
+                assets = (r.json() or {}).get("assets", [])
+
+        # 如果还没建相册或相册为空，优雅回退拉取「收藏照片」
+        if not assets:
+            sr = await client.post(
+                f"{base_url}/api/search/metadata",
+                headers=headers,
+                json={"isFavorite": True, "type": "IMAGE", "size": 40},
+                timeout=8.0,
+            )
+            if sr.status_code == 200:
+                assets = ((sr.json() or {}).get("assets") or {}).get("items", [])
+
+        photos_out: list[dict[str, Any]] = []
+        for a in assets:
+            if str(a.get("type", "")).upper() != "IMAGE":
+                continue
+            exif = a.get("exifInfo") or {}
+            w = exif.get("exifImageWidth") or 0
+            h = exif.get("exifImageHeight") or 0
+            if landscape_only and w and h and h > w:
+                continue
+
+            raw_dt = str(exif.get("dateTimeOriginal") or a.get("fileCreatedAt") or "")
+            date_label = raw_dt[:7].replace("-", ".") if len(raw_dt) >= 7 else ""
+            city = str(exif.get("city") or exif.get("state") or "").strip()
+            meta_parts = ["Immich"]
+            if date_label:
+                meta_parts.append(date_label)
+            if city:
+                meta_parts.append(city)
+
+            aid = str(a.get("id", ""))
+            if aid:
+                photos_out.append(
+                    {
+                        "id": aid,
+                        "url": f"/api/photo/{aid}",
+                        "meta": " · ".join(meta_parts),
+                    }
+                )
+
+        if photos_out:
+            random.shuffle(photos_out)
+            state.cache["photos"] = {
+                "status": "ok",
+                "interval_sec": interval_sec,
+                "items": photos_out[:60],
+            }
+        else:
+            state.cache["photos"]["status"] = "empty"
+    except Exception as exc:
+        logger.warning("Immich 相册拉取失败: %s", exc)
+        state.cache["photos"]["status"] = "error"
+
+
+# =============================================================================
+# 后台调度循环
+# =============================================================================
+async def background_poller() -> None:
+    refresh_cfg = state.config.get("refresh", {}) or {}
+    fast_sec = max(10, int(refresh_cfg.get("fast_seconds", 15)))
+    svc_sec = max(30, int(refresh_cfg.get("services_seconds", 60)))
+    slow_sec = max(120, int(refresh_cfg.get("slow_seconds", 300)))
+
+    last_svc = 0.0
+    last_slow = 0.0
+
+    async with httpx.AsyncClient(verify=False) as client:
+        while True:
+            now = time.time()
+            tasks = [
+                fetch_home_assistant(client),
+                fetch_beszel(client),
+            ]
+            if now - last_svc >= svc_sec:
+                tasks.append(fetch_services(client))
+                last_svc = now
+            if now - last_slow >= slow_sec:
+                tasks.append(fetch_immich_photos(client))
+                tasks.append(fetch_weather_fallback(client))
+                last_slow = now
+
+            await asyncio.gather(*tasks, return_exceptions=True)
+            state.updated_at = datetime.now(TZ_CN).isoformat(timespec="seconds")
+            await asyncio.sleep(fast_sec)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    state.cache["reminders"]["countdowns"] = compute_countdowns(state.config)
+    task = asyncio.create_task(background_poller())
+    logger.info("BOE Dashboard 后端启动完成，配置文件: %s", CONFIG_PATH)
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="BOE E1s Dashboard", lifespan=lifespan)
+
+
+@app.get("/api/dashboard")
+async def get_dashboard() -> dict[str, Any]:
+    return {
+        "updated_at": state.updated_at,
+        "ui": state.config.get("ui", {"night_start": "22:30", "night_end": "07:00"}),
+        **state.cache,
+    }
+
+
+@app.get("/api/photo/{asset_id}")
+async def proxy_immich_photo(asset_id: str) -> Response:
+    im_cfg = state.config.get("immich", {}) or {}
+    base_url = str(im_cfg.get("url", "")).rstrip("/")
+    api_key = str(im_cfg.get("api_key", "")).strip()
+    if not base_url or not api_key:
+        raise HTTPException(status_code=404, detail="Immich 未配置")
+
+    try:
+        async with httpx.AsyncClient(verify=False) as client:
+            r = await client.get(
+                f"{base_url}/api/assets/{asset_id}/thumbnail",
+                params={"size": "preview"},
+                headers={"x-api-key": api_key},
+                timeout=10.0,
+            )
+            if r.status_code != 200:
+                raise HTTPException(status_code=r.status_code, detail="图片获取失败")
+            return Response(
+                content=r.content,
+                media_type=r.headers.get("content-type", "image/jpeg"),
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"代理错误: {exc}")
+
+
+@app.get("/api/discover/ha")
+async def discover_ha_entities() -> dict[str, Any]:
+    """辅助排查接口：快速列出你家 HA 中的电表/设备/天气/待办实体 ID，方便填写 config.yaml"""
+    ha_cfg = state.config.get("home_assistant", {}) or {}
+    base_url = str(ha_cfg.get("url", "")).rstrip("/")
+    token = str(ha_cfg.get("token", "")).strip()
+    if not base_url or not token:
+        return {"error": "请先在 config.yaml 中配置 home_assistant.url 和 token"}
+
+    keywords = (
+        "power", "energy", "electric", "meter", "电", "功率",
+        "tds", "water", "净水", "filter", "滤芯",
+        "air", "fresh", "pm25", "pm2_5", "新风",
+        "wash", "dry", "洗衣", "烘干", "climate", "temperature", "humidity",
+    )
+    async with httpx.AsyncClient(verify=False) as client:
+        r = await client.get(
+            f"{base_url}/api/states",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=6.0,
+        )
+        if r.status_code != 200:
+            return {"error": f"HA 请求失败 HTTP {r.status_code}"}
+
+        todos, weathers, matched = [], [], []
+        for s in r.json():
+            eid = str(s.get("entity_id", ""))
+            fname = str((s.get("attributes") or {}).get("friendly_name", ""))
+            item = {
+                "entity_id": eid,
+                "name": fname,
+                "state": s.get("state"),
+                "unit": (s.get("attributes") or {}).get("unit_of_measurement", ""),
+            }
+            if eid.startswith("todo."):
+                todos.append(item)
+            elif eid.startswith("weather."):
+                weathers.append(item)
+            elif any(k in (eid + fname).lower() for k in keywords):
+                matched.append(item)
+
+        return {
+            "tip": "复制下方需要的 entity_id 填入 config.yaml 后重启容器即可",
+            "todos": todos,
+            "weathers": weathers,
+            "recommended_entities": matched[:80],
+        }
+
+
+@app.get("/")
+async def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

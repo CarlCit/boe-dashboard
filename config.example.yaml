@@ -1,0 +1,82 @@
+# =============================================================================
+# BOE E1s Home Dashboard 配置文件示例（脱敏模板）
+# 部署时请复制为 config.yaml 存放在本地（例如 /share/Container/boe-dashboard/config.yaml）
+# =============================================================================
+
+ui:
+  night_start: "22:30"   # 自动切换纯黑暗夜护眼模式时间
+  night_end: "07:00"     # 自动恢复日间暖白类纸风时间
+
+refresh:
+  fast_seconds: 15       # Home Assistant & Beszel 轮询间隔（秒）
+  services_seconds: 60   # UptimeRobot & 内网探测间隔（秒，免费版限 10次/分）
+  slow_seconds: 300      # Immich 相册清单 & 天气轮询间隔（秒）
+
+weather:
+  city: "武汉"
+  lat: 30.5928
+  lon: 114.3055
+
+# 1. 服务与域名监控（UptimeRobot 免费只读 API + 可选内网直测）
+monitoring:
+  uptimerobot_api_key: "YOUR_UPTIMEROBOT_READ_ONLY_KEY"
+  # 可选：补充监控仅内网开放的服务（不需要可留空 []）
+  local_monitors:
+    - name: "Home Assistant"
+      url: "http://127.0.0.1:8123"
+    - name: "Immich 相册"
+      url: "http://127.0.0.1:2283/api/server/ping"
+
+# 2. Home Assistant（启动后访问 /api/discover/ha 可一键列出实体 ID）
+home_assistant:
+  url: "http://127.0.0.1:8123"
+  token: "YOUR_HA_LONG_LIVED_TOKEN"
+  power_entity: "sensor.home_power"               # 电表实时功率 (W)
+  energy_today_entity: "sensor.home_energy_day"   # 今日用电量 (kWh)
+  todo_entity: "todo.home_board"                  # HA 本地待办实体
+  weather_entity: ""                              # 留空则自动使用 Open-Meteo 免费天气
+  devices:
+    - name: "新风机"
+      entity: "fan.fresh_air"
+      sub_entity: "sensor.fresh_air_pm25"
+      sub_prefix: "PM2.5 · "
+    - name: "净水器"
+      entity: "sensor.water_purifier_tds"
+      prefix: "TDS "
+      sub_entity: "sensor.water_purifier_ro_life"
+      sub_prefix: "RO 滤芯 "
+      warn_below: 15
+    - name: "洗衣机"
+      entity: "sensor.washer_status"
+      static_sub: "阳台洗烘"
+    - name: "客厅环境"
+      entity: "sensor.living_room_temperature"
+      sub_entity: "sensor.living_room_humidity"
+      sub_prefix: "湿度 "
+
+# 3. Beszel 监控中心
+beszel:
+  url: "http://127.0.0.1:8090"
+  email: "your-email@example.com"
+  password: "YOUR_BESZEL_PASSWORD"
+
+# 4. Immich 精选相册（填相册名即可自动匹配，也可直接填 album_id）
+immich:
+  url: "http://127.0.0.1:2283"
+  api_key: "YOUR_IMMICH_API_KEY"
+  album_name: "画屏精选"
+  album_id: ""
+  landscape_only: true   # 仅轮播横图，适配 16:9 横屏不裁切
+  interval_sec: 45
+
+# 5. 周期维保与续费倒计时提醒
+countdowns:
+  - title: "净水 / 新风滤芯"
+    badge: "待更换"
+    urgent: true
+  - title: "车辆年检"
+    date: "2027-09-01"
+    urgent_days: 30
+  - title: "个人域名续费"
+    date: "2027-10-01"
+    urgent_days: 30

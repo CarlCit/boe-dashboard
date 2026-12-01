@@ -1,0 +1,7 @@
+# 严禁将包含真实 Token / 密钥的本地配置上传至 GitHub！
+config.yaml
+.env
+__pycache__/
+*.pyc
+.DS_Store
+.venv/

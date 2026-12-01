@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="paper-day">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BOE 画屏 E1s · 家庭信息面板</title>
+  <style>
+    :root,
+    [data-theme="paper-day"] {
+      --bg-canvas: #f2eee6;
+      --bg-card: #faf7f1;
+      --bg-card-subtle: #efeae0;
+      --bg-pill: #eae4d8;
+      --border-hairline: #dfd8ca;
+      --text-primary: #211f1c;
+      --text-secondary: #686258;
+      --text-muted: #989083;
+      --status-ok: #2f7a53;
+      --status-ok-bg: rgba(47, 122, 83, 0.10);
+      --status-warn: #b86f1d;
+      --status-warn-bg: rgba(184, 111, 29, 0.12);
+      --status-err: #c23b2b;
+      --status-err-bg: rgba(194, 59, 43, 0.11);
+      --bar-track: #e4ddd0;
+      --bar-fill-cpu: #3f6e59;
+      --bar-fill-mem: #556c85;
+      --bar-fill-disk: #8d7458;
+      --photo-dim: 0;
+      --card-shadow: 0 2px 10px rgba(33, 31, 28, 0.035);
+      --frame-shadow: 0 10px 30px rgba(33, 31, 28, 0.08);
+    }
+
+    [data-theme="night-oled"] {
+      --bg-canvas: #070707;
+      --bg-card: #111111;
+      --bg-card-subtle: #181818;
+      --bg-pill: #1b1b1b;
+      --border-hairline: #232323;
+      --text-primary: #b8b1a5;
+      --text-secondary: #7c766c;
+      --text-muted: #524d46;
+      --status-ok: #3c8a62;
+      --status-ok-bg: rgba(60, 138, 98, 0.14);
+      --status-warn: #b5772e;
+      --status-warn-bg: rgba(181, 119, 46, 0.14);
+      --status-err: #c94c3d;
+      --status-err-bg: rgba(201, 76, 61, 0.18);
+      --bar-track: #222222;
+      --bar-fill-cpu: #3f7a5e;
+      --bar-fill-mem: #4b6580;
+      --bar-fill-disk: #7a644c;
+      --photo-dim: 0.56;
+      --card-shadow: none;
+      --frame-shadow: none;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.8s ease, color 0.8s ease;
+      user-select: none;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.035;
+      background-image: radial-gradient(#000 0.6px, transparent 0.6px);
+      background-size: 6px 6px;
+      z-index: 999;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: 55fr 45fr;
+      gap: 24px;
+      width: 100vw;
+      height: 100vh;
+      padding: 24px;
+      transition: transform 2s ease;
+    }
+
+    /* ==================== 左侧：Immich 照片画框 ==================== */
+    .photo-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 20px;
+      overflow: hidden;
+      background: #1c1b19;
+      box-shadow: var(--frame-shadow);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .photo-layer {
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      opacity: 0;
+      transform: scale(1.03);
+      transition: opacity 1.6s ease-in-out, transform 12s ease-out;
+    }
+
+    .photo-layer.active {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .photo-night-dim {
+      position: absolute;
+      inset: 0;
+      background: #000;
+      opacity: var(--photo-dim);
+      pointer-events: none;
+      transition: opacity 0.8s ease;
+    }
+
+    .photo-vignette {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        180deg,
+        rgba(15, 14, 12, 0.12) 0%,
+        rgba(15, 14, 12, 0.0) 35%,
+        rgba(15, 14, 12, 0.25) 68%,
+        rgba(12, 11, 10, 0.82) 100%
+      );
+      pointer-events: none;
+    }
+
+    .photo-top-bar {
+      position: absolute;
+      top: 24px;
+      left: 28px;
+      right: 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      z-index: 3;
+    }
+
+    .photo-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(18, 17, 15, 0.42);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      color: rgba(250, 247, 241, 0.90);
+      font-size: 13px;
+      letter-spacing: 0.4px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .photo-overlay {
+      position: absolute;
+      left: 36px;
+      right: 36px;
+      bottom: 34px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      z-index: 3;
+      color: #faf7f1;
+    }
+
+    [data-theme="night-oled"] .photo-overlay { color: #b8b1a5; }
+
+    .clock-time {
+      font-family: "SF Pro Display", "Georgia", -apple-system, serif;
+      font-size: 104px;
+      font-weight: 300;
+      line-height: 0.94;
+      letter-spacing: -3px;
+      font-variant-numeric: tabular-nums;
+      text-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .clock-date {
+      margin-top: 12px;
+      font-size: 20px;
+      font-weight: 400;
+      letter-spacing: 1px;
+      opacity: 0.9;
+    }
+
+    .weather-box {
+      text-align: right;
+      padding: 14px 20px;
+      border-radius: 16px;
+      background: rgba(20, 19, 17, 0.36);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .weather-main {
+      display: flex;
+      align-items: baseline;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .weather-temp {
+      font-size: 46px;
+      font-weight: 300;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .weather-cond { font-size: 19px; opacity: 0.92; }
+    .weather-sub { margin-top: 8px; font-size: 14px; opacity: 0.78; letter-spacing: 0.3px; }
+
+    /* ==================== 右侧：四大卡片 ==================== */
+    .info-column {
+      display: grid;
+      grid-template-rows: 1.08fr 1.05fr 0.95fr 0.92fr;
+      gap: 16px;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 18px;
+      padding: 18px 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: var(--card-shadow);
+      min-height: 0;
+      transition: background-color 0.8s ease, border-color 0.4s ease;
+    }
+
+    .card.alert-mode {
+      border-color: var(--status-err);
+      box-shadow: 0 0 0 1px var(--status-err), 0 8px 24px rgba(194, 59, 43, 0.12);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      flex-shrink: 0;
+    }
+
+    .card-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+
+    .dot-accent { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .badge-ok { color: var(--status-ok); background: var(--status-ok-bg); }
+    .badge-err { color: var(--status-err); background: var(--status-err-bg); animation: pulse-soft 1.8s infinite; }
+    .badge-muted { color: var(--text-secondary); background: var(--bg-pill); }
+
+    @keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.58; } }
+
+    .empty-hint {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      text-align: center;
+      padding: 12px 0;
+    }
+
+    /* 卡片 1：服务监控 */
+    .services-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px 14px;
+      flex: 1;
+      align-content: center;
+    }
+
+    .svc-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 13px;
+      border-radius: 12px;
+      background: var(--bg-card-subtle);
+      border: 1px solid transparent;
+    }
+
+    .svc-item.down {
+      background: var(--status-err-bg);
+      border-color: rgba(194, 59, 43, 0.38);
+    }
+
+    .svc-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .svc-led { width: 8px; height: 8px; border-radius: 50%; background: var(--status-ok); flex-shrink: 0; }
+    .svc-led.off { background: var(--status-err); }
+    .svc-item.down .svc-led { background: var(--status-err); box-shadow: 0 0 8px var(--status-err); animation: pulse-soft 1.2s infinite; }
+    .svc-name { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .svc-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .svc-ping { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .svc-item.down .svc-ping { color: var(--status-err); font-weight: 600; }
+    .heartbeat-bars { display: flex; gap: 2.5px; align-items: center; }
+    .hb-bar { width: 3px; height: 12px; border-radius: 2px; background: var(--status-ok); opacity: 0.72; }
+    .hb-bar.fail { background: var(--status-err); opacity: 1; }
+
+    /* 卡片 2：HA 能源与设备 */
+    .ha-layout { display: grid; grid-template-columns: 0.92fr 1.28fr; gap: 16px; flex: 1; align-items: center; }
+    .power-hero {
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: var(--bg-card-subtle);
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .power-label { font-size: 12px; color: var(--text-secondary); letter-spacing: 0.4px; }
+    .power-value-row { display: flex; align-items: baseline; gap: 5px; margin: 4px 0; }
+    .power-num { font-size: 46px; font-weight: 600; line-height: 1; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
+    .power-unit { font-size: 16px; color: var(--text-secondary); font-weight: 500; }
+    .power-footer {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--text-secondary);
+      padding-top: 8px;
+      border-top: 1px solid var(--border-hairline);
+      font-variant-numeric: tabular-nums;
+    }
+    .ha-devices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; height: 100%; }
+    .dev-pill {
+      padding: 10px 13px;
+      border-radius: 12px;
+      background: var(--bg-card-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border: 1px solid transparent;
+    }
+    .dev-pill.warn { background: var(--status-warn-bg); border-color: rgba(184, 111, 29, 0.28); }
+    .dev-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--text-secondary); }
+    .dev-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
+    .dev-pill.active .dev-status-dot { background: var(--status-ok); }
+    .dev-pill.warn .dev-status-dot { background: var(--status-warn); }
+    .dev-main { font-size: 16px; font-weight: 600; margin-top: 4px; }
+    .dev-pill.warn .dev-main { color: var(--status-warn); }
+    .dev-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    /* 卡片 3：Beszel 节点 */
+    .servers-list { display: flex; flex-direction: column; gap: 12px; flex: 1; justify-content: center; }
+    .srv-row { padding: 12px 15px; border-radius: 13px; background: var(--bg-card-subtle); display: flex; flex-direction: column; gap: 9px; }
+    .srv-head { display: flex; justify-content: space-between; align-items: center; }
+    .srv-name-wrap { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+    .srv-meta { font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; display: flex; gap: 14px; }
+    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .metric-col { display: flex; flex-direction: column; gap: 5px; }
+    .metric-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .metric-val { font-weight: 600; color: var(--text-primary); }
+    .progress-track { width: 100%; height: 5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
+    .progress-fill { height: 100%; border-radius: 999px; transition: width 0.6s ease; }
+    .fill-cpu { background: var(--bar-fill-cpu); }
+    .fill-mem { background: var(--bar-fill-mem); }
+    .fill-disk { background: var(--bar-fill-disk); }
+
+    /* 卡片 4：待办与提醒 */
+    .reminders-layout { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; flex: 1; align-items: stretch; }
+    .todo-list { display: flex; flex-direction: column; justify-content: center; gap: 9px; }
+    .todo-item { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+    .todo-box { width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--text-muted); flex-shrink: 0; }
+    .todo-due { margin-left: auto; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .countdown-list {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 8px;
+      padding-left: 16px;
+      border-left: 1px solid var(--border-hairline);
+    }
+    .cd-item { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; }
+    .cd-title { color: var(--text-secondary); }
+    .cd-days {
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-variant-numeric: tabular-nums;
+      background: var(--bg-pill);
+      color: var(--text-primary);
+    }
+    .cd-days.urgent { background: var(--status-warn-bg); color: var(--status-warn); }
+
+    /* 隐藏轻触控制条（平时透明，仅鼠标移到右上角浮现） */
+    .ctrl-dock {
+      position: fixed;
+      top: 12px;
+      right: 16px;
+      z-index: 1000;
+      display: flex;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 999px;
+      background: rgba(28, 26, 23, 0.82);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+    .ctrl-dock:hover { opacity: 1; }
+    .ctrl-btn {
+      border: none;
+      background: rgba(255, 255, 255, 0.14);
+      color: #f5f2eb;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="ctrl-dock">
+    <button class="ctrl-btn" id="btnTheme" onclick="toggleTheme()">🌙 暗夜</button>
+    <button class="ctrl-btn" onclick="nextPhoto()">🖼️ 换图</button>
+    <button class="ctrl-btn" onclick="fetchData()">↻ 刷新</button>
+  </div>
+
+  <main class="board" id="board">
+    <!-- 左 55%：Immich 照片画框 -->
+    <section class="photo-stage">
+      <div class="photo-layer active" id="photoA"></div>
+      <div class="photo-layer" id="photoB"></div>
+      <div class="photo-night-dim"></div>
+      <div class="photo-vignette"></div>
+
+      <div class="photo-top-bar">
+        <div class="photo-tag" id="photoMeta">📷 Immich 相册同步中…</div>
+      </div>
+
+      <div class="photo-overlay">
+        <div>
+          <div class="clock-time" id="clockTime">--:--</div>
+          <div class="clock-date" id="clockDate">--月--日</div>
+        </div>
+        <div class="weather-box">
+          <div class="weather-main">
+            <span class="weather-cond" id="weatherCond">武汉 · --</span>
+            <span class="weather-temp" id="weatherTemp">--°</span>
+          </div>
+          <div class="weather-sub" id="weatherSub">湿度 --% &nbsp;·&nbsp; PM2.5 --</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右 45%：四大信息卡片 -->
+    <section class="info-column">
+      <article class="card" id="servicesCard">
+        <div class="card-header">
+          <div class="card-title"><span class="dot-accent"></span>服务与域名监控</div>
+          <div class="badge badge-muted" id="servicesBadge">检测中…</div>
+        </div>
+        <div class="services-grid" id="servicesGrid">
+          <div class="empty-hint" style="grid-column:1/-1;">正在连接 UptimeRobot…</div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <div class="card-title"><span class="dot-accent"></span>全屋能源与设备 · Home Assistant</div>
+          <div class="badge badge-muted" id="haBadge">实时监测</div>
+        </div>
+        <div class="ha-layout">
+          <div class="power-hero">
+            <div class="power-label">当前全屋总功率</div>
+            <div class="power-value-row">
+              <span class="power-num" id="powerW">--</span>
+              <span class="power-unit">W</span>
+            </div>
+            <div class="power-footer">
+              <span>今日用电</span>
+              <strong id="energyToday">-- kWh</strong>
+            </div>
+          </div>
+          <div class="ha-devices" id="haDevices">
+            <div class="empty-hint" style="grid-column:1/-1;">等待配置 HA 实体…</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <div class="card-title"><span class="dot-accent"></span>节点状态 · Beszel</div>
+          <div class="badge badge-muted" id="serversBadge">连接中…</div>
+        </div>
+        <div class="servers-list" id="serversList">
+          <div class="empty-hint">等待连接 Beszel Hub…</div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <div class="card-title"><span class="dot-accent"></span>待办与提醒</div>
+          <div class="badge badge-muted" id="todoBadge">待办清单</div>
+        </div>
+        <div class="reminders-layout">
+          <div class="todo-list" id="todoList">
+            <div class="empty-hint">暂无待办事项</div>
+          </div>
+          <div class="countdown-list" id="countdownList">
+            <div class="empty-hint">暂无倒计时</div>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const FALLBACK_BG = `data:image/svg+xml;utf8,${encodeURIComponent(`
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#3a4d62"/>
+            <stop offset="48%" stop-color="#b87c66"/>
+            <stop offset="76%" stop-color="#e5b88a"/>
+            <stop offset="100%" stop-color="#23282f"/>
+          </linearGradient>
+        </defs>
+        <rect width="1200" height="1200" fill="url(#g)"/>
+        <path d="M0 730 Q300 660 600 710 T1200 690 L1200 1200 L0 1200 Z" fill="#23282f" opacity="0.88"/>
+      </svg>
+    `)}`;
+
+    let photos = [];
+    let photoIdx = -1;
+    let showingA = true;
+    let photoTimer = null;
+    let photoIntervalMs = 45000;
+    let manualTheme = false;
+    let uiConfig = { night_start: "22:30", night_end: "07:00" };
+
+    const photoA = document.getElementById("photoA");
+    const photoB = document.getElementById("photoB");
+    photoA.style.backgroundImage = `url("${FALLBACK_BG}")`;
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function parseHHMM(s) {
+      const [h, m] = String(s || "22:30").split(":").map(Number);
+      return (h || 0) * 60 + (m || 0);
+    }
+
+    function updateClock() {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      const weeks = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+      document.getElementById("clockTime").textContent = `${hh}:${mm}`;
+      document.getElementById("clockDate").textContent =
+        `${now.getMonth() + 1}月${now.getDate()}日 · ${weeks[now.getDay()]}`;
+
+      // 每日凌晨 04:00 自动重载，防长期挂机浏览器内存泄漏
+      if (now.getHours() === 4 && now.getMinutes() === 0 && now.getSeconds() < 3) {
+        location.reload();
+      }
+
+      if (!manualTheme) {
+        const cur = now.getHours() * 60 + now.getMinutes();
+        const start = parseHHMM(uiConfig.night_start);
+        const end = parseHHMM(uiConfig.night_end);
+        const isNight = start > end ? (cur >= start || cur < end) : (cur >= start && cur < end);
+        applyTheme(isNight ? "night-oled" : "paper-day");
+      }
+    }
+
+    function applyTheme(t) {
+      document.documentElement.setAttribute("data-theme", t);
+      document.getElementById("btnTheme").textContent = t === "night-oled" ? "☀️ 类纸" : "🌙 暗夜";
+    }
+
+    function toggleTheme() {
+      manualTheme = true;
+      const cur = document.documentElement.getAttribute("data-theme");
+      applyTheme(cur === "night-oled" ? "paper-day" : "night-oled");
+    }
+
+    function nextPhoto() {
+      if (!photos.length) return;
+      photoIdx = (photoIdx + 1) % photos.length;
+      const item = photos[photoIdx];
+      const img = new Image();
+      img.onload = () => {
+        const nextEl = showingA ? photoB : photoA;
+        const currEl = showingA ? photoA : photoB;
+        nextEl.style.backgroundImage = `url("${item.url}")`;
+        nextEl.classList.add("active");
+        currEl.classList.remove("active");
+        showingA = !showingA;
+        document.getElementById("photoMeta").textContent = `📷 ${item.meta || "Immich 精选"}`;
+      };
+      img.src = item.url;
+    }
+
+    function renderAll(data) {
+      if (data.ui) uiConfig = data.ui;
+
+      // 1. 天气
+      const w = data.weather || {};
+      document.getElementById("weatherCond").textContent = `${w.city || "武汉"} · ${w.condition || "--"}`;
+      document.getElementById("weatherTemp").textContent = `${w.temp ?? "--"}°`;
+      document.getElementById("weatherSub").textContent = `湿度 ${w.humidity ?? "--"}%  ·  PM2.5 ${w.pm25 ?? "--"}`;
+
+      // 2. 服务监控
+      const svc = data.services || {};
+      const svcList = svc.items || [];
+      const svcCard = document.getElementById("servicesCard");
+      const svcBadge = document.getElementById("servicesBadge");
+      const downCount = svc.down_count || 0;
+
+      svcCard.classList.toggle("alert-mode", downCount > 0);
+      if (!svcList.length) {
+        svcBadge.className = "badge badge-muted";
+        svcBadge.textContent = "待接入";
+        document.getElementById("servicesGrid").innerHTML =
+          `<div class="empty-hint" style="grid-column:1/-1;">暂无监控项，请检查 config.yaml</div>`;
+      } else {
+        if (downCount > 0) {
+          svcBadge.className = "badge badge-err";
+          svcBadge.textContent = `▲ ${downCount} 项中断`;
+        } else {
+          svcBadge.className = "badge badge-ok";
+          svcBadge.textContent = `● ${svcList.length}/${svcList.length} 全部在线`;
+        }
+        document.getElementById("servicesGrid").innerHTML = svcList.map(s => `
+          <div class="svc-item ${s.up ? "" : "down"}">
+            <div class="svc-left">
+              <span class="svc-led"></span>
+              <span class="svc-name">${esc(s.name)}</span>
+            </div>
+            <div class="svc-right">
+              <span class="svc-ping">${s.up ? (s.ping_ms != null ? s.ping_ms + "ms" : "在线") : "中断"}</span>
+              <div class="heartbeat-bars">
+                ${(s.history || [1,1,1,1,1,1,1,1]).map(h => `<span class="hb-bar ${h ? "" : "fail"}"></span>`).join("")}
+              </div>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      // 3. Home Assistant
+      const ha = data.home_assistant || {};
+      document.getElementById("powerW").textContent = ha.power_w ?? "--";
+      document.getElementById("energyToday").textContent = `${ha.energy_today_kwh ?? "--"} kWh`;
+      const devs = ha.devices || [];
+      if (devs.length) {
+        document.getElementById("haDevices").innerHTML = devs.map(d => `
+          <div class="dev-pill ${d.warn ? "warn" : (d.active ? "active" : "")}">
+            <div class="dev-top"><span>${esc(d.name)}</span><span class="dev-status-dot"></span></div>
+            <div class="dev-main">${esc(d.main)}</div>
+            <div class="dev-sub">${esc(d.sub)}</div>
+          </div>
+        `).join("");
+      }
+
+      // 4. Beszel 节点
+      const srv = data.servers || {};
+      const srvList = srv.items || [];
+      const srvBadge = document.getElementById("serversBadge");
+      if (!srvList.length) {
+        srvBadge.className = "badge badge-muted";
+        srvBadge.textContent = srv.status === "auth_error" ? "鉴权失败" : "待配置";
+        document.getElementById("serversList").innerHTML =
+          `<div class="empty-hint">请在 config.yaml 填入 Beszel 账号密码</div>`;
+      } else {
+        const upSrv = srvList.filter(x => x.online).length;
+        srvBadge.className = upSrv === srvList.length ? "badge badge-ok" : "badge badge-err";
+        srvBadge.textContent = `● ${upSrv}/${srvList.length} 节点在线`;
+        document.getElementById("serversList").innerHTML = srvList.map(n => `
+          <div class="srv-row">
+            <div class="srv-head">
+              <div class="srv-name-wrap">
+                <span class="svc-led ${n.online ? "" : "off"}"></span>${esc(n.name)}
+              </div>
+              <div class="srv-meta">
+                ${n.load ? `<span>${esc(n.load)}</span>` : ""}
+                ${n.temp ? `<span>${esc(n.temp)}</span>` : ""}
+                <span>${esc(n.net)}</span>
+              </div>
+            </div>
+            <div class="metrics-grid">
+              <div class="metric-col">
+                <div class="metric-labels"><span>CPU</span><span class="metric-val">${n.cpu}%</span></div>
+                <div class="progress-track"><div class="progress-fill fill-cpu" style="width:${Math.min(100, n.cpu)}%"></div></div>
+              </div>
+              <div class="metric-col">
+                <div class="metric-labels"><span>内存</span><span class="metric-val">${n.mem}%</span></div>
+                <div class="progress-track"><div class="progress-fill fill-mem" style="width:${Math.min(100, n.mem)}%"></div></div>
+              </div>
+              <div class="metric-col">
+                <div class="metric-labels"><span>磁盘</span><span class="metric-val">${n.disk}%</span></div>
+                <div class="progress-track"><div class="progress-fill fill-disk" style="width:${Math.min(100, n.disk)}%"></div></div>
+              </div>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      // 5. 待办与倒计时
+      const rem = data.reminders || {};
+      const todos = rem.todos || [];
+      const cds = rem.countdowns || [];
+      document.getElementById("todoBadge").textContent = todos.length ? `${todos.length} 项待办` : "全部清空";
+      document.getElementById("todoList").innerHTML = todos.length
+        ? todos.map(t => `
+            <div class="todo-item">
+              <span class="todo-box"></span>
+              <span>${esc(t.summary)}</span>
+              ${t.due ? `<span class="todo-due">${esc(t.due)}</span>` : ""}
+            </div>
+          `).join("")
+        : `<div class="empty-hint">🎉 今日暂无未完成待办</div>`;
+
+      document.getElementById("countdownList").innerHTML = cds.length
+        ? cds.map(c => `
+            <div class="cd-item">
+              <span class="cd-title">${esc(c.title)}</span>
+              <span class="cd-days ${c.urgent ? "urgent" : ""}">${esc(c.label)}</span>
+            </div>
+          `).join("")
+        : `<div class="empty-hint">未配置周期提醒</div>`;
+
+      // 6. Immich 照片列表初始化与热更新
+      const ph = data.photos || {};
+      if (ph.items && ph.items.length) {
+        const changed = !photos.length || photos.length !== ph.items.length;
+        photos = ph.items;
+        const newMs = Math.max(15, ph.interval_sec || 45) * 1000;
+        if (changed || newMs !== photoIntervalMs) {
+          photoIntervalMs = newMs;
+          if (photoIdx === -1) nextPhoto();
+          if (photoTimer) clearInterval(photoTimer);
+          photoTimer = setInterval(nextPhoto, photoIntervalMs);
+        }
+      } else if (!photos.length) {
+        document.getElementById("photoMeta").textContent = "📷 请在 Immich 创建「画屏精选」相册";
+      }
+    }
+
+    async function fetchData() {
+      try {
+        const r = await fetch("/api/dashboard", { cache: "no-store" });
+        if (r.ok) renderAll(await r.json());
+      } catch (e) {
+        console.warn("拉取看板数据失败:", e);
+      }
+    }
+
+    // 防 LCD 残影：每 10 分钟极轻微位移 ±2px
+    const offsets = [[0,0], [2,1], [-1,2], [-2,-1], [1,-2]];
+    let offIdx = 0;
+    setInterval(() => {
+      offIdx = (offIdx + 1) % offsets.length;
+      const [x, y] = offsets[offIdx];
+      document.getElementById("board").style.transform = `translate(${x}px, ${y}px)`;
+    }, 600000);
+
+    updateClock();
+    fetchData();
+    setInterval(updateClock, 1000);
+    setInterval(fetchData, 15000);
+  </script>
+</body>
+</html>

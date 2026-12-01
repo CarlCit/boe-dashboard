@@ -1,0 +1,14 @@
+services:
+  boe-dashboard:
+    # 推送代码到 GitHub 并完成 Actions 构建后，替换为你的仓库镜像地址（注意全小写）
+    image: ghcr.io/carlcit/boe-dashboard:latest
+    container_name: boe-dashboard
+    restart: unless-stopped
+    # 使用 host 模式直接高效访问 NAS 同宿主机上的 HA(:8123) / Immich(:2283) / Beszel(:8090)
+    network_mode: host
+    environment:
+      - TZ=Asia/Shanghai
+      - CONFIG_PATH=/app/config.yaml
+    volumes:
+      # 真实配置文件仅存 NAS 本地，绝不上传 GitHub
+      - /share/Container/boe-dashboard/config.yaml:/app/config.yaml:ro
