@@ -543,7 +543,16 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
             cpu = float(info.get("cpu", 0) or 0)
             mem = float(info.get("mp", 0) or 0)
             disk = float(info.get("dp", 0) or 0)
-            temp = info.get("t") or info.get("dt")
+            # 新版 Beszel 中 info.t 为 CPU 线程数，真实温度字段为 dt
+            raw_temp = info.get("dt")
+            temp_val = None
+            if raw_temp is not None:
+                try:
+                    tv = float(raw_temp)
+                    if 10 <= tv <= 115:
+                        temp_val = int(round(tv))
+                except (TypeError, ValueError):
+                    pass
             # 带宽字段 b 通常为 MB/s
             bw_mb = float(info.get("b", 0) or 0)
             if bw_mb >= 1.0:
@@ -565,7 +574,7 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "cpu": round(cpu, 1),
                     "mem": round(mem, 1),
                     "disk": round(disk, 1),
-                    "temp": f"{int(round(float(temp)))}°C" if temp else "",
+                    "temp": f"{temp_val}°C" if temp_val is not None else "",
                     "load": load_str,
                     "net": net_str,
                 }
@@ -622,15 +631,14 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
             if sr.status_code == 200:
                 assets = ((sr.json() or {}).get("assets") or {}).get("items", [])
 
-        photos_out: list[dict[str, Any]] = []
+        photos_all: list[dict[str, Any]] = []
+        photos_landscape: list[dict[str, Any]] = []
         for a in assets:
             if str(a.get("type", "")).upper() != "IMAGE":
                 continue
             exif = a.get("exifInfo") or {}
             w = exif.get("exifImageWidth") or 0
             h = exif.get("exifImageHeight") or 0
-            if landscape_only and w and h and h > w:
-                continue
 
             raw_dt = str(exif.get("dateTimeOriginal") or a.get("fileCreatedAt") or "")
             date_label = raw_dt[:7].replace("-", ".") if len(raw_dt) >= 7 else ""
@@ -642,14 +650,19 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
                 meta_parts.append(city)
 
             aid = str(a.get("id", ""))
-            if aid:
-                photos_out.append(
-                    {
-                        "id": aid,
-                        "url": f"/api/photo/{aid}",
-                        "meta": " · ".join(meta_parts),
-                    }
-                )
+            if not aid:
+                continue
+            item = {
+                "id": aid,
+                "url": f"/api/photo/{aid}",
+                "meta": " · ".join(meta_parts),
+            }
+            photos_all.append(item)
+            if not (w and h and h > w):
+                photos_landscape.append(item)
+
+        # 若开启了横图优先但相册内暂无横图，自动兜底放行全相册照片
+        photos_out = photos_landscape if (landscape_only and photos_landscape) else photos_all
 
         if photos_out:
             random.shuffle(photos_out)

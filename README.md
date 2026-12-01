@@ -59,9 +59,9 @@ services:
     network_mode: host
     environment:
       - TZ=Asia/Shanghai
-      - CONFIG_PATH=/app/config.yaml
+      - CONFIG_PATH=/config/config.yaml
     volumes:
-      - /share/Container/boe-dashboard/config.yaml:/app/config.yaml:ro
+      - /share/Container/boe-dashboard:/config:ro
 ```
 
 启动后访问：`http://<你的NAS内网IP>:8099`
