@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="paper-day">
+<html lang="zh-CN" data-theme="paper-day" data-mode="day">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -16,7 +16,8 @@
       --text-secondary: #686258;
       --text-muted: #989083;
       --status-ok: #2f7a53;
-      --status-ok-bg: rgba(47, 122, 83, 0.10);
+      --status-ok-soft: #4e8c6b;
+      --status-ok-bg: rgba(47, 122, 83, 0.09);
       --status-warn: #b86f1d;
       --status-warn-bg: rgba(184, 111, 29, 0.12);
       --status-err: #c23b2b;
@@ -25,6 +26,7 @@
       --bar-fill-cpu: #3f6e59;
       --bar-fill-mem: #556c85;
       --bar-fill-disk: #8d7458;
+      --bar-fill-year: #7a6a58;
       --photo-dim: 0;
       --card-shadow: 0 2px 10px rgba(33, 31, 28, 0.035);
       --frame-shadow: 0 10px 30px rgba(33, 31, 28, 0.08);
@@ -40,7 +42,8 @@
       --text-secondary: #7c766c;
       --text-muted: #524d46;
       --status-ok: #3c8a62;
-      --status-ok-bg: rgba(60, 138, 98, 0.14);
+      --status-ok-soft: #3b7657;
+      --status-ok-bg: rgba(60, 138, 98, 0.13);
       --status-warn: #b5772e;
       --status-warn-bg: rgba(181, 119, 46, 0.14);
       --status-err: #c94c3d;
@@ -49,7 +52,8 @@
       --bar-fill-cpu: #3f7a5e;
       --bar-fill-mem: #4b6580;
       --bar-fill-disk: #7a644c;
-      --photo-dim: 0.56;
+      --bar-fill-year: #6b5e50;
+      --photo-dim: 0.54;
       --card-shadow: none;
       --frame-shadow: none;
     }
@@ -64,7 +68,7 @@
       color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
       -webkit-font-smoothing: antialiased;
-      transition: background-color 0.8s ease, color 0.8s ease;
+      transition: background-color 0.9s ease, color 0.9s ease;
       user-select: none;
     }
 
@@ -73,47 +77,106 @@
       position: fixed;
       inset: 0;
       pointer-events: none;
-      opacity: 0.035;
+      opacity: 0.032;
       background-image: radial-gradient(#000 0.6px, transparent 0.6px);
       background-size: 6px 6px;
-      z-index: 999;
+      z-index: 900;
     }
 
+    /* ==========================================================================
+       主网格：左 42% (776×1032 精确 3:4 竖图画框) + 右 58% 舒展信息区
+       ========================================================================== */
     .board {
       display: grid;
-      grid-template-columns: 55fr 45fr;
+      grid-template-columns: 42fr 58fr;
       gap: 24px;
       width: 100vw;
       height: 100vh;
       padding: 24px;
-      transition: transform 2s ease;
+      transition: transform 2s ease, opacity 1s ease;
     }
 
-    /* ==================== 左侧：Immich 照片画框 ==================== */
+    [data-mode="sleep"] .board {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* ==================== 左侧 42%：3:4 竖版 Immich 画框 ==================== */
     .photo-stage {
       position: relative;
       width: 100%;
       height: 100%;
       border-radius: 20px;
       overflow: hidden;
-      background: #1c1b19;
+      background: #1a1917;
       box-shadow: var(--frame-shadow);
       border: 1px solid var(--border-hairline);
     }
 
-    .photo-layer {
+    .photo-slide {
       position: absolute;
       inset: 0;
-      background-size: cover;
-      background-position: center;
       opacity: 0;
-      transform: scale(1.03);
-      transition: opacity 1.6s ease-in-out, transform 12s ease-out;
+      transition: opacity 1.6s ease-in-out;
+      overflow: hidden;
     }
 
-    .photo-layer.active {
+    .photo-slide.active {
       opacity: 1;
+      z-index: 1;
+    }
+
+    /* 横图装裱柔光模糊底（仅横图启用） */
+    .photo-bg-blur {
+      position: absolute;
+      inset: -24px;
+      background-size: cover;
+      background-position: center;
+      filter: blur(30px) brightness(0.68) saturate(0.95);
+      transform: scale(1.12);
+      display: none;
+    }
+
+    .photo-slide.landscape .photo-bg-blur {
+      display: block;
+    }
+
+    .photo-fg-wrap {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 默认竖图/方图：零裁切铺满 3:4 画框 */
+    .photo-fg-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 35%;
+      transform: scale(1.025);
+      transition: transform 14s ease-out;
+    }
+
+    .photo-slide.active .photo-fg-img {
       transform: scale(1);
+    }
+
+    /* 横图模式：居中完整装裱展示，上移一点避开底部时钟 */
+    .photo-slide.landscape .photo-fg-wrap {
+      padding: 64px 28px 200px 28px;
+    }
+
+    .photo-slide.landscape .photo-fg-img {
+      width: auto;
+      height: auto;
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: 14px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45);
+      transform: none;
     }
 
     .photo-night-dim {
@@ -122,7 +185,8 @@
       background: #000;
       opacity: var(--photo-dim);
       pointer-events: none;
-      transition: opacity 0.8s ease;
+      z-index: 2;
+      transition: opacity 0.9s ease;
     }
 
     .photo-vignette {
@@ -130,49 +194,52 @@
       inset: 0;
       background: linear-gradient(
         180deg,
-        rgba(15, 14, 12, 0.12) 0%,
-        rgba(15, 14, 12, 0.0) 35%,
-        rgba(15, 14, 12, 0.25) 68%,
-        rgba(12, 11, 10, 0.82) 100%
+        rgba(15, 14, 12, 0.14) 0%,
+        rgba(15, 14, 12, 0.0) 30%,
+        rgba(15, 14, 12, 0.22) 70%,
+        rgba(12, 11, 10, 0.84) 100%
       );
       pointer-events: none;
+      z-index: 3;
     }
 
     .photo-top-bar {
       position: absolute;
-      top: 24px;
-      left: 28px;
-      right: 28px;
+      top: 22px;
+      left: 22px;
+      right: 22px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      z-index: 3;
+      z-index: 4;
     }
 
     .photo-tag {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
+      gap: 7px;
+      padding: 5px 13px;
       border-radius: 999px;
       background: rgba(18, 17, 15, 0.42);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       color: rgba(250, 247, 241, 0.90);
-      font-size: 13px;
-      letter-spacing: 0.4px;
+      font-size: 12.5px;
+      letter-spacing: 0.3px;
       border: 1px solid rgba(255, 255, 255, 0.12);
     }
 
+    /* 适配 3:4 竖画框的紧凑底部时钟天气区（压低在底部 20% 内不挡人像） */
     .photo-overlay {
       position: absolute;
-      left: 36px;
-      right: 36px;
-      bottom: 34px;
+      left: 26px;
+      right: 26px;
+      bottom: 26px;
       display: flex;
       justify-content: space-between;
       align-items: flex-end;
-      z-index: 3;
+      gap: 14px;
+      z-index: 4;
       color: #faf7f1;
     }
 
@@ -180,53 +247,54 @@
 
     .clock-time {
       font-family: "SF Pro Display", "Georgia", -apple-system, serif;
-      font-size: 104px;
+      font-size: 84px;
       font-weight: 300;
-      line-height: 0.94;
-      letter-spacing: -3px;
+      line-height: 0.92;
+      letter-spacing: -2.5px;
       font-variant-numeric: tabular-nums;
-      text-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.38);
     }
 
     .clock-date {
-      margin-top: 12px;
-      font-size: 20px;
+      margin-top: 10px;
+      font-size: 17px;
       font-weight: 400;
-      letter-spacing: 1px;
-      opacity: 0.9;
+      letter-spacing: 0.8px;
+      opacity: 0.90;
     }
 
     .weather-box {
       text-align: right;
-      padding: 14px 20px;
-      border-radius: 16px;
-      background: rgba(20, 19, 17, 0.36);
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: rgba(20, 19, 17, 0.38);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.12);
+      flex-shrink: 0;
     }
 
     .weather-main {
       display: flex;
       align-items: baseline;
       justify-content: flex-end;
-      gap: 10px;
+      gap: 8px;
     }
 
     .weather-temp {
-      font-size: 46px;
+      font-size: 38px;
       font-weight: 300;
       line-height: 1;
       font-variant-numeric: tabular-nums;
     }
 
-    .weather-cond { font-size: 19px; opacity: 0.92; }
-    .weather-sub { margin-top: 8px; font-size: 14px; opacity: 0.78; letter-spacing: 0.3px; }
+    .weather-cond { font-size: 16px; opacity: 0.92; }
+    .weather-sub { margin-top: 6px; font-size: 12.5px; opacity: 0.78; letter-spacing: 0.2px; }
 
-    /* ==================== 右侧：四大卡片 ==================== */
+    /* ==================== 右侧 58%：舒展四大类纸卡片 ==================== */
     .info-column {
       display: grid;
-      grid-template-rows: 1.08fr 1.05fr 0.95fr 0.92fr;
+      grid-template-rows: 1.06fr 1.06fr 0.94fr 0.94fr;
       gap: 16px;
       height: 100%;
       min-height: 0;
@@ -236,13 +304,13 @@
       background: var(--bg-card);
       border: 1px solid var(--border-hairline);
       border-radius: 18px;
-      padding: 18px 22px;
+      padding: 18px 24px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       box-shadow: var(--card-shadow);
       min-height: 0;
-      transition: background-color 0.8s ease, border-color 0.4s ease;
+      transition: background-color 0.9s ease, border-color 0.4s ease;
     }
 
     .card.alert-mode {
@@ -262,7 +330,7 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 600;
       letter-spacing: 0.8px;
       text-transform: uppercase;
@@ -275,7 +343,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 10px;
+      padding: 4px 11px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
@@ -286,20 +354,15 @@
     .badge-err { color: var(--status-err); background: var(--status-err-bg); animation: pulse-soft 1.8s infinite; }
     .badge-muted { color: var(--text-secondary); background: var(--bg-pill); }
 
-    @keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.58; } }
+    @keyframes pulse-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.56; } }
 
-    .empty-hint {
-      font-size: 13.5px;
-      color: var(--text-muted);
-      text-align: center;
-      padding: 12px 0;
-    }
+    .empty-hint { font-size: 13.5px; color: var(--text-muted); text-align: center; padding: 12px 0; }
 
-    /* 卡片 1：服务监控 */
+    /* ---------- 卡片 1：服务监控（全部在线时克制柔和，中断时强高亮） ---------- */
     .services-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 10px 14px;
+      gap: 9px 14px;
       flex: 1;
       align-content: center;
     }
@@ -308,33 +371,34 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 10px 13px;
-      border-radius: 12px;
+      padding: 9px 14px;
+      border-radius: 11px;
       background: var(--bg-card-subtle);
       border: 1px solid transparent;
     }
 
     .svc-item.down {
       background: var(--status-err-bg);
-      border-color: rgba(194, 59, 43, 0.38);
+      border-color: rgba(194, 59, 43, 0.42);
     }
 
     .svc-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
-    .svc-led { width: 8px; height: 8px; border-radius: 50%; background: var(--status-ok); flex-shrink: 0; }
+    .svc-led { width: 7px; height: 7px; border-radius: 50%; background: var(--status-ok-soft); flex-shrink: 0; }
     .svc-led.off { background: var(--status-err); }
     .svc-item.down .svc-led { background: var(--status-err); box-shadow: 0 0 8px var(--status-err); animation: pulse-soft 1.2s infinite; }
-    .svc-name { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .svc-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-    .svc-ping { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .svc-name { font-size: 14.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .svc-right { display: flex; align-items: center; gap: 11px; flex-shrink: 0; }
+    .svc-ping { font-size: 12.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
     .svc-item.down .svc-ping { color: var(--status-err); font-weight: 600; }
     .heartbeat-bars { display: flex; gap: 2.5px; align-items: center; }
-    .hb-bar { width: 3px; height: 12px; border-radius: 2px; background: var(--status-ok); opacity: 0.72; }
+    .hb-bar { width: 3px; height: 11px; border-radius: 2px; background: var(--status-ok-soft); opacity: 0.58; }
     .hb-bar.fail { background: var(--status-err); opacity: 1; }
 
-    /* 卡片 2：HA 能源与设备 */
-    .ha-layout { display: grid; grid-template-columns: 0.92fr 1.28fr; gap: 16px; flex: 1; align-items: center; }
+    /* ---------- 卡片 2：HA 能源与设备 ---------- */
+    .ha-layout { display: grid; grid-template-columns: 0.85fr 1.35fr; gap: 16px; flex: 1; align-items: center; }
+
     .power-hero {
-      padding: 14px 16px;
+      padding: 15px 18px;
       border-radius: 14px;
       background: var(--bg-card-subtle);
       height: 100%;
@@ -343,21 +407,31 @@
       justify-content: space-between;
     }
     .power-label { font-size: 12px; color: var(--text-secondary); letter-spacing: 0.4px; }
-    .power-value-row { display: flex; align-items: baseline; gap: 5px; margin: 4px 0; }
-    .power-num { font-size: 46px; font-weight: 600; line-height: 1; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
+    .power-value-row { display: flex; align-items: baseline; gap: 5px; margin: 2px 0; }
+    .power-num { font-size: 48px; font-weight: 600; line-height: 1; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
     .power-unit { font-size: 16px; color: var(--text-secondary); font-weight: 500; }
     .power-footer {
       display: flex;
       justify-content: space-between;
+      align-items: baseline;
       font-size: 13px;
       color: var(--text-secondary);
       padding-top: 8px;
       border-top: 1px solid var(--border-hairline);
       font-variant-numeric: tabular-nums;
+      gap: 8px;
     }
+    .power-month {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 3px;
+      display: flex;
+      justify-content: space-between;
+    }
+
     .ha-devices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; height: 100%; }
     .dev-pill {
-      padding: 10px 13px;
+      padding: 11px 15px;
       border-radius: 12px;
       background: var(--bg-card-subtle);
       display: flex;
@@ -365,22 +439,22 @@
       justify-content: space-between;
       border: 1px solid transparent;
     }
-    .dev-pill.warn { background: var(--status-warn-bg); border-color: rgba(184, 111, 29, 0.28); }
+    .dev-pill.warn { background: var(--status-warn-bg); border-color: rgba(184, 111, 29, 0.30); }
     .dev-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--text-secondary); }
     .dev-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); }
     .dev-pill.active .dev-status-dot { background: var(--status-ok); }
     .dev-pill.warn .dev-status-dot { background: var(--status-warn); }
-    .dev-main { font-size: 16px; font-weight: 600; margin-top: 4px; }
+    .dev-main { font-size: 17px; font-weight: 600; margin-top: 4px; }
     .dev-pill.warn .dev-main { color: var(--status-warn); }
-    .dev-sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .dev-sub { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; }
 
-    /* 卡片 3：Beszel 节点 */
-    .servers-list { display: flex; flex-direction: column; gap: 12px; flex: 1; justify-content: center; }
-    .srv-row { padding: 12px 15px; border-radius: 13px; background: var(--bg-card-subtle); display: flex; flex-direction: column; gap: 9px; }
+    /* ---------- 卡片 3：Beszel 节点 ---------- */
+    .servers-list { display: flex; flex-direction: column; gap: 11px; flex: 1; justify-content: center; }
+    .srv-row { padding: 12px 16px; border-radius: 13px; background: var(--bg-card-subtle); display: flex; flex-direction: column; gap: 9px; }
     .srv-head { display: flex; justify-content: space-between; align-items: center; }
     .srv-name-wrap { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
-    .srv-meta { font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; display: flex; gap: 14px; }
-    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .srv-meta { font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; display: flex; gap: 16px; }
+    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
     .metric-col { display: flex; flex-direction: column; gap: 5px; }
     .metric-labels { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
     .metric-val { font-weight: 600; color: var(--text-primary); }
@@ -390,22 +464,90 @@
     .fill-mem { background: var(--bar-fill-mem); }
     .fill-disk { background: var(--bar-fill-disk); }
 
-    /* 卡片 4：待办与提醒 */
-    .reminders-layout { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; flex: 1; align-items: stretch; }
+    /* ---------- 卡片 4：待办 & 二十四节气物候卡 + 周期提醒 ---------- */
+    .reminders-layout { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 18px; flex: 1; align-items: stretch; }
     .todo-list { display: flex; flex-direction: column; justify-content: center; gap: 9px; }
     .todo-item { display: flex; align-items: center; gap: 10px; font-size: 15px; }
     .todo-box { width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--text-muted); flex-shrink: 0; }
     .todo-due { margin-left: auto; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+    /* 无待办时的类纸杂志「节气物候卡」 */
+    .solar-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-radius: 13px;
+      background: var(--bg-card-subtle);
+      height: 100%;
+    }
+
+    .solar-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .solar-term-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .solar-term-pill {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--bg-pill);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      letter-spacing: 1px;
+    }
+
+    .solar-next {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .solar-quote {
+      font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+      font-size: 17px;
+      line-height: 1.45;
+      color: var(--text-primary);
+      letter-spacing: 0.6px;
+      margin: 6px 0;
+    }
+
+    .year-progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .year-progress-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .fill-year { background: var(--bar-fill-year); }
+
     .countdown-list {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 8px;
-      padding-left: 16px;
+      gap: 9px;
+      padding-left: 18px;
       border-left: 1px solid var(--border-hairline);
     }
-    .cd-item { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; }
-    .cd-title { color: var(--text-secondary); }
+    .cd-item { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; gap: 8px; }
+    .cd-title { color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .cd-days {
       font-size: 12.5px;
       font-weight: 600;
@@ -414,10 +556,121 @@
       font-variant-numeric: tabular-nums;
       background: var(--bg-pill);
       color: var(--text-primary);
+      flex-shrink: 0;
     }
     .cd-days.urgent { background: var(--status-warn-bg); color: var(--status-warn); }
 
-    /* 隐藏轻触控制条（平时透明，仅鼠标移到右上角浮现） */
+    /* ==========================================================================
+       23:00 纯黑极简助眠休息屏（隐藏全部卡片与照片，仅大字提示休息 + 明日天气）
+       ========================================================================== */
+    .sleep-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 800;
+      background: #000000;
+      color: #a8a093;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 1.2s ease;
+    }
+
+    [data-mode="sleep"] .sleep-overlay {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .sleep-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      max-width: 960px;
+      padding: 0 48px;
+      transition: transform 2s ease;
+    }
+
+    .sleep-clock {
+      font-family: "SF Pro Display", "Georgia", -apple-system, serif;
+      font-size: 156px;
+      font-weight: 200;
+      line-height: 0.96;
+      letter-spacing: -4px;
+      color: #b7afa2;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sleep-date {
+      margin-top: 16px;
+      font-size: 20px;
+      letter-spacing: 2px;
+      color: #5d5850;
+    }
+
+    .sleep-title {
+      margin-top: 52px;
+      font-family: "Songti SC", "STSong", "PingFang SC", serif;
+      font-size: 46px;
+      font-weight: 400;
+      letter-spacing: 4px;
+      color: #cdc5b8;
+    }
+
+    .sleep-divider {
+      width: 140px;
+      height: 1px;
+      background: #23211e;
+      margin: 46px 0 38px 0;
+    }
+
+    .sleep-tomorrow-label {
+      font-size: 15px;
+      letter-spacing: 2.5px;
+      color: #625d54;
+      margin-bottom: 14px;
+    }
+
+    .sleep-tomorrow-main {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 24px;
+      font-size: 32px;
+      font-weight: 300;
+      color: #a69e90;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sleep-tomorrow-temp {
+      font-weight: 400;
+      color: #bfb7a9;
+    }
+
+    .sleep-tomorrow-tip {
+      margin-top: 16px;
+      font-size: 17px;
+      color: #676158;
+      letter-spacing: 1px;
+    }
+
+    .sleep-alert-corner {
+      position: fixed;
+      right: 34px;
+      bottom: 26px;
+      font-size: 13px;
+      color: #8f3e34;
+      letter-spacing: 0.5px;
+      display: none;
+    }
+
+    .sleep-alert-corner.visible {
+      display: block;
+    }
+
+    /* 隐藏轻触控制条（鼠标移至右上角浮现，方便手动预览三段模式） */
     .ctrl-dock {
       position: fixed;
       top: 12px;
@@ -427,7 +680,7 @@
       gap: 6px;
       padding: 5px 8px;
       border-radius: 999px;
-      background: rgba(28, 26, 23, 0.82);
+      background: rgba(28, 26, 23, 0.86);
       opacity: 0;
       transition: opacity 0.25s ease;
     }
@@ -441,20 +694,47 @@
       border-radius: 999px;
       cursor: pointer;
     }
+    .ctrl-btn:hover { background: rgba(255, 255, 255, 0.25); }
   </style>
 </head>
 <body>
   <div class="ctrl-dock">
-    <button class="ctrl-btn" id="btnTheme" onclick="toggleTheme()">🌙 暗夜</button>
+    <button class="ctrl-btn" id="btnMode" onclick="cycleMode()">⏱ 自动节律</button>
     <button class="ctrl-btn" onclick="nextPhoto()">🖼️ 换图</button>
     <button class="ctrl-btn" onclick="fetchData()">↻ 刷新</button>
   </div>
 
+  <!-- ==================== 23:00 纯黑极简助眠休息屏 ==================== -->
+  <section class="sleep-overlay" id="sleepOverlay">
+    <div class="sleep-inner" id="sleepInner">
+      <div class="sleep-clock" id="sleepClock">23:00</div>
+      <div class="sleep-date" id="sleepDate">--月--日 · 星期-</div>
+      <div class="sleep-title" id="sleepTitle">夜深了，该准备休息了</div>
+      <div class="sleep-divider"></div>
+      <div class="sleep-tomorrow-label" id="sleepTomorrowLabel">明日天气 · 武汉</div>
+      <div class="sleep-tomorrow-main">
+        <span id="sleepTomorrowCond">--</span>
+        <span class="sleep-tomorrow-temp" id="sleepTomorrowTemp">--° ~ --°</span>
+        <span id="sleepTomorrowPrecip">降水 --%</span>
+      </div>
+      <div class="sleep-tomorrow-tip" id="sleepTomorrowTip">祝你今夜好梦</div>
+    </div>
+    <div class="sleep-alert-corner" id="sleepAlertCorner"></div>
+  </section>
+
+  <!-- ==================== 日间 / 20:00 暗夜双栏主界面 ==================== -->
   <main class="board" id="board">
-    <!-- 左 55%：Immich 照片画框 -->
+    <!-- 左 42%：3:4 竖版 Immich 画框（横图自动柔光装裱） -->
     <section class="photo-stage">
-      <div class="photo-layer active" id="photoA"></div>
-      <div class="photo-layer" id="photoB"></div>
+      <div class="photo-slide active" id="slideA">
+        <div class="photo-bg-blur"></div>
+        <div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div>
+      </div>
+      <div class="photo-slide" id="slideB">
+        <div class="photo-bg-blur"></div>
+        <div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div>
+      </div>
+
       <div class="photo-night-dim"></div>
       <div class="photo-vignette"></div>
 
@@ -477,7 +757,7 @@
       </div>
     </section>
 
-    <!-- 右 45%：四大信息卡片 -->
+    <!-- 右 58%：四大极简信息卡片 -->
     <section class="info-column">
       <article class="card" id="servicesCard">
         <div class="card-header">
@@ -492,7 +772,7 @@
       <article class="card">
         <div class="card-header">
           <div class="card-title"><span class="dot-accent"></span>全屋能源与设备 · Home Assistant</div>
-          <div class="badge badge-muted" id="haBadge">实时监测</div>
+          <div class="badge badge-muted">实时监测</div>
         </div>
         <div class="ha-layout">
           <div class="power-hero">
@@ -501,9 +781,15 @@
               <span class="power-num" id="powerW">--</span>
               <span class="power-unit">W</span>
             </div>
-            <div class="power-footer">
-              <span>今日用电</span>
-              <strong id="energyToday">-- kWh</strong>
+            <div>
+              <div class="power-footer">
+                <span id="energyLabel">昨日用电</span>
+                <strong id="energyToday">-- kWh</strong>
+              </div>
+              <div class="power-month" id="monthChargeRow" style="display:none;">
+                <span>结算参考</span>
+                <span id="monthCharge"></span>
+              </div>
             </div>
           </div>
           <div class="ha-devices" id="haDevices">
@@ -524,12 +810,12 @@
 
       <article class="card">
         <div class="card-header">
-          <div class="card-title"><span class="dot-accent"></span>待办与提醒</div>
-          <div class="badge badge-muted" id="todoBadge">待办清单</div>
+          <div class="card-title"><span class="dot-accent"></span>待办与节气提醒</div>
+          <div class="badge badge-muted" id="todoBadge">节气物候</div>
         </div>
         <div class="reminders-layout">
           <div class="todo-list" id="todoList">
-            <div class="empty-hint">暂无待办事项</div>
+            <div class="empty-hint">加载中…</div>
           </div>
           <div class="countdown-list" id="countdownList">
             <div class="empty-hint">暂无倒计时</div>
@@ -541,7 +827,7 @@
 
   <script>
     const FALLBACK_BG = `data:image/svg+xml;utf8,${encodeURIComponent(`
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1200">
         <defs>
           <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#3a4d62"/>
@@ -550,8 +836,8 @@
             <stop offset="100%" stop-color="#23282f"/>
           </linearGradient>
         </defs>
-        <rect width="1200" height="1200" fill="url(#g)"/>
-        <path d="M0 730 Q300 660 600 710 T1200 690 L1200 1200 L0 1200 Z" fill="#23282f" opacity="0.88"/>
+        <rect width="900" height="1200" fill="url(#g)"/>
+        <path d="M0 760 Q260 690 520 740 T900 720 L900 1200 L0 1200 Z" fill="#23282f" opacity="0.88"/>
       </svg>
     `)}`;
 
@@ -560,12 +846,27 @@
     let showingA = true;
     let photoTimer = null;
     let photoIntervalMs = 45000;
-    let manualTheme = false;
-    let uiConfig = { night_start: "22:30", night_end: "07:00" };
 
-    const photoA = document.getElementById("photoA");
-    const photoB = document.getElementById("photoB");
-    photoA.style.backgroundImage = `url("${FALLBACK_BG}")`;
+    // 预览模式：auto -> day -> night -> sleep
+    const MODE_CYCLE = ["auto", "day", "night", "sleep"];
+    const MODE_LABELS = {
+      auto: "⏱ 自动节律",
+      day: "☀️ 预览日间",
+      night: "🌙 预览暗夜",
+      sleep: "🌌 预览助眠",
+    };
+    let manualMode = "auto";
+    let uiConfig = {
+      day_start: "07:00",
+      night_start: "20:00",
+      sleep_start: "23:00",
+      sleep_title: "夜深了，该准备休息了",
+      sleep_title_late: "已经很晚了，早点睡吧",
+    };
+
+    const slideA = document.getElementById("slideA");
+    const slideB = document.getElementById("slideB");
+    slideA.querySelector(".photo-fg-img").src = FALLBACK_BG;
 
     function esc(str) {
       return String(str ?? "")
@@ -574,9 +875,41 @@
         .replace(/>/g, "&gt;");
     }
 
-    function parseHHMM(s) {
-      const [h, m] = String(s || "22:30").split(":").map(Number);
-      return (h || 0) * 60 + (m || 0);
+    function parseHHMM(s, fallback) {
+      const parts = String(s || fallback).split(":").map(Number);
+      return (parts[0] || 0) * 60 + (parts[1] || 0);
+    }
+
+    function resolveAutoMode(now) {
+      const cur = now.getHours() * 60 + now.getMinutes();
+      const dayMin = parseHHMM(uiConfig.day_start, "07:00");
+      const nightMin = parseHHMM(uiConfig.night_start, "20:00");
+      const sleepMin = parseHHMM(uiConfig.sleep_start, "23:00");
+
+      if (cur >= sleepMin || cur < dayMin) return "sleep";
+      if (cur >= nightMin) return "night";
+      return "day";
+    }
+
+    function applyVisualMode(mode, now) {
+      const root = document.documentElement;
+      root.setAttribute("data-mode", mode);
+      root.setAttribute("data-theme", mode === "day" ? "paper-day" : "night-oled");
+
+      if (mode === "sleep") {
+        const cur = now.getHours() * 60 + now.getMinutes();
+        const isVeryLate = cur >= 23 * 60 + 30 || cur < 5 * 60;
+        document.getElementById("sleepTitle").textContent = isVeryLate
+          ? (uiConfig.sleep_title_late || "已经很晚了，早点睡吧")
+          : (uiConfig.sleep_title || "夜深了，该准备休息了");
+      }
+    }
+
+    function cycleMode() {
+      const idx = (MODE_CYCLE.indexOf(manualMode) + 1) % MODE_CYCLE.length;
+      manualMode = MODE_CYCLE[idx];
+      document.getElementById("btnMode").textContent = MODE_LABELS[manualMode];
+      updateClock();
     }
 
     function updateClock() {
@@ -584,33 +917,20 @@
       const hh = String(now.getHours()).padStart(2, "0");
       const mm = String(now.getMinutes()).padStart(2, "0");
       const weeks = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
-      document.getElementById("clockTime").textContent = `${hh}:${mm}`;
-      document.getElementById("clockDate").textContent =
-        `${now.getMonth() + 1}月${now.getDate()}日 · ${weeks[now.getDay()]}`;
+      const dateStr = `${now.getMonth() + 1}月${now.getDate()}日 · ${weeks[now.getDay()]}`;
 
-      // 每日凌晨 04:00 自动重载，防长期挂机浏览器内存泄漏
+      document.getElementById("clockTime").textContent = `${hh}:${mm}`;
+      document.getElementById("clockDate").textContent = dateStr;
+      document.getElementById("sleepClock").textContent = `${hh}:${mm}`;
+      document.getElementById("sleepDate").textContent = dateStr;
+
+      // 每日凌晨 04:00 自动重载释放浏览器内存
       if (now.getHours() === 4 && now.getMinutes() === 0 && now.getSeconds() < 3) {
         location.reload();
       }
 
-      if (!manualTheme) {
-        const cur = now.getHours() * 60 + now.getMinutes();
-        const start = parseHHMM(uiConfig.night_start);
-        const end = parseHHMM(uiConfig.night_end);
-        const isNight = start > end ? (cur >= start || cur < end) : (cur >= start && cur < end);
-        applyTheme(isNight ? "night-oled" : "paper-day");
-      }
-    }
-
-    function applyTheme(t) {
-      document.documentElement.setAttribute("data-theme", t);
-      document.getElementById("btnTheme").textContent = t === "night-oled" ? "☀️ 类纸" : "🌙 暗夜";
-    }
-
-    function toggleTheme() {
-      manualTheme = true;
-      const cur = document.documentElement.getAttribute("data-theme");
-      applyTheme(cur === "night-oled" ? "paper-day" : "night-oled");
+      const activeMode = manualMode === "auto" ? resolveAutoMode(now) : manualMode;
+      applyVisualMode(activeMode, now);
     }
 
     function nextPhoto() {
@@ -619,11 +939,18 @@
       const item = photos[photoIdx];
       const img = new Image();
       img.onload = () => {
-        const nextEl = showingA ? photoB : photoA;
-        const currEl = showingA ? photoA : photoB;
-        nextEl.style.backgroundImage = `url("${item.url}")`;
-        nextEl.classList.add("active");
-        currEl.classList.remove("active");
+        const isLandscape = img.naturalWidth > img.naturalHeight * 1.08;
+        const nextSlide = showingA ? slideB : slideA;
+        const currSlide = showingA ? slideA : slideB;
+
+        nextSlide.classList.toggle("landscape", isLandscape);
+        nextSlide.querySelector(".photo-fg-img").src = item.url;
+        nextSlide.querySelector(".photo-bg-blur").style.backgroundImage = isLandscape
+          ? `url("${item.url}")`
+          : "none";
+
+        nextSlide.classList.add("active");
+        currSlide.classList.remove("active");
         showingA = !showingA;
         document.getElementById("photoMeta").textContent = `📷 ${item.meta || "Immich 精选"}`;
       };
@@ -631,13 +958,21 @@
     }
 
     function renderAll(data) {
-      if (data.ui) uiConfig = data.ui;
+      if (data.ui) uiConfig = { ...uiConfig, ...data.ui };
 
-      // 1. 天气
+      // 1. 今日天气 + 23:00 助眠屏明日预报
       const w = data.weather || {};
-      document.getElementById("weatherCond").textContent = `${w.city || "武汉"} · ${w.condition || "--"}`;
+      const city = w.city || "武汉";
+      document.getElementById("weatherCond").textContent = `${city} · ${w.condition || "--"}`;
       document.getElementById("weatherTemp").textContent = `${w.temp ?? "--"}°`;
       document.getElementById("weatherSub").textContent = `湿度 ${w.humidity ?? "--"}%  ·  PM2.5 ${w.pm25 ?? "--"}`;
+
+      const tm = w.tomorrow || {};
+      document.getElementById("sleepTomorrowLabel").textContent = `明日天气 · ${city}`;
+      document.getElementById("sleepTomorrowCond").textContent = tm.condition || "--";
+      document.getElementById("sleepTomorrowTemp").textContent = `${tm.temp_min ?? "--"}° ~ ${tm.temp_max ?? "--"}°`;
+      document.getElementById("sleepTomorrowPrecip").textContent = `降水 ${tm.precip_prob ?? "--"}%`;
+      document.getElementById("sleepTomorrowTip").textContent = tm.tip || "祝你今夜好梦";
 
       // 2. 服务监控
       const svc = data.services || {};
@@ -645,6 +980,14 @@
       const svcCard = document.getElementById("servicesCard");
       const svcBadge = document.getElementById("servicesBadge");
       const downCount = svc.down_count || 0;
+
+      const sleepAlert = document.getElementById("sleepAlertCorner");
+      if (downCount > 0) {
+        sleepAlert.textContent = `● ${downCount} 项服务离线`;
+        sleepAlert.classList.add("visible");
+      } else {
+        sleepAlert.classList.remove("visible");
+      }
 
       svcCard.classList.toggle("alert-mode", downCount > 0);
       if (!svcList.length) {
@@ -679,7 +1022,16 @@
       // 3. Home Assistant
       const ha = data.home_assistant || {};
       document.getElementById("powerW").textContent = ha.power_w ?? "--";
+      document.getElementById("energyLabel").textContent = ha.energy_label || "昨日用电";
       document.getElementById("energyToday").textContent = `${ha.energy_today_kwh ?? "--"} kWh`;
+      const monthRow = document.getElementById("monthChargeRow");
+      if (ha.month_charge) {
+        monthRow.style.display = "flex";
+        document.getElementById("monthCharge").textContent = ha.month_charge;
+      } else {
+        monthRow.style.display = "none";
+      }
+
       const devs = ha.devices || [];
       if (devs.length) {
         document.getElementById("haDevices").innerHTML = devs.map(d => `
@@ -734,20 +1086,45 @@
         `).join("");
       }
 
-      // 5. 待办与倒计时
+      // 5. 待办（有待办展示待办；无待办展示二十四节气物候与年度进度卡）
       const rem = data.reminders || {};
       const todos = rem.todos || [];
       const cds = rem.countdowns || [];
-      document.getElementById("todoBadge").textContent = todos.length ? `${todos.length} 项待办` : "全部清空";
-      document.getElementById("todoList").innerHTML = todos.length
-        ? todos.map(t => `
-            <div class="todo-item">
-              <span class="todo-box"></span>
-              <span>${esc(t.summary)}</span>
-              ${t.due ? `<span class="todo-due">${esc(t.due)}</span>` : ""}
+      const dn = data.daily_note || {};
+
+      if (todos.length) {
+        document.getElementById("todoBadge").textContent = `${todos.length} 项待办`;
+        document.getElementById("todoList").innerHTML = todos.map(t => `
+          <div class="todo-item">
+            <span class="todo-box"></span>
+            <span>${esc(t.summary)}</span>
+            ${t.due ? `<span class="todo-due">${esc(t.due)}</span>` : ""}
+          </div>
+        `).join("");
+      } else {
+        document.getElementById("todoBadge").textContent = dn.term ? `${dn.term} · 顺时安好` : "今日清闲";
+        document.getElementById("todoList").innerHTML = `
+          <div class="solar-card">
+            <div class="solar-top">
+              <div class="solar-term-badge">
+                <span class="solar-term-pill">${esc(dn.term || "节气")}</span>
+                <span>第 ${dn.term_day ?? "--"} 天</span>
+              </div>
+              <div class="solar-next">距${esc(dn.next_term || "下节气")}还有 ${dn.days_to_next ?? "--"} 天</div>
             </div>
-          `).join("")
-        : `<div class="empty-hint">🎉 今日暂无未完成待办</div>`;
+            <div class="solar-quote">“${esc(dn.quote || "日日是好日，顺时安好")}”</div>
+            <div class="year-progress-wrap">
+              <div class="year-progress-meta">
+                <span>${dn.year || ""} 年第 ${dn.day_of_year || "--"} 天</span>
+                <span>年度进度 ${dn.year_progress ?? "--"}%</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill fill-year" style="width:${Math.min(100, dn.year_progress || 0)}%"></div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
 
       document.getElementById("countdownList").innerHTML = cds.length
         ? cds.map(c => `
@@ -758,7 +1135,7 @@
           `).join("")
         : `<div class="empty-hint">未配置周期提醒</div>`;
 
-      // 6. Immich 照片列表初始化与热更新
+      // 6. Immich 照片列表
       const ph = data.photos || {};
       if (ph.items && ph.items.length) {
         const changed = !photos.length || photos.length !== ph.items.length;
@@ -771,7 +1148,7 @@
           photoTimer = setInterval(nextPhoto, photoIntervalMs);
         }
       } else if (!photos.length) {
-        document.getElementById("photoMeta").textContent = "📷 请在 Immich 创建「画屏精选」相册";
+        document.getElementById("photoMeta").textContent = "📷 请在 Immich「画屏精选」相册添加照片";
       }
     }
 
@@ -784,13 +1161,14 @@
       }
     }
 
-    // 防 LCD 残影：每 10 分钟极轻微位移 ±2px
+    // 防 LCD 残影微移（主画面 ±2px，助眠屏 ±4px）
     const offsets = [[0,0], [2,1], [-1,2], [-2,-1], [1,-2]];
     let offIdx = 0;
     setInterval(() => {
       offIdx = (offIdx + 1) % offsets.length;
       const [x, y] = offsets[offIdx];
       document.getElementById("board").style.transform = `translate(${x}px, ${y}px)`;
+      document.getElementById("sleepInner").style.transform = `translate(${x * 2}px, ${y * 2}px)`;
     }, 600000);
 
     updateClock();

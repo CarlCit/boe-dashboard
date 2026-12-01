@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import asyncio
 import logging
 import os
@@ -5,7 +7,7 @@ import random
 import time
 from collections import deque
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timezone, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +53,87 @@ WMO_WEATHER_MAP = {
     99: "强雷阵雨",
 }
 
+# 二十四节气近似公历日期与极简类纸物候短句（误差 <= 1 天，零外部依赖）
+SOLAR_TERMS: list[tuple[int, int, str, str]] = [
+    (1, 6, "小寒", "岁暮天寒，宜温饮暖食，静候春信"),
+    (1, 20, "大寒", "寒极生暖，一岁将尽，万事从容"),
+    (2, 4, "立春", "东风解冻，万物初醒，宜启新篇"),
+    (2, 19, "雨水", "细雨润物，春意渐浓，顺时安好"),
+    (3, 6, "惊蛰", "春雷初动，草木抽芽，生机盎然"),
+    (3, 21, "春分", "昼夜均分，清风和畅，不负春光"),
+    (4, 5, "清明", "气清景明，新绿满枝，宜散步透气"),
+    (4, 20, "谷雨", "雨生百谷，暮春温润，宜清茶小憩"),
+    (5, 6, "立夏", "绿荫渐厚，风暖昼长，宜清淡养心"),
+    (5, 21, "小满", "小得盈满，恰到好处，人生最好状态"),
+    (6, 6, "芒种", "忙而不乱，顺应时节，收获可期"),
+    (6, 21, "夏至", "白昼最长，盛夏初临，注意补水防暑"),
+    (7, 7, "小暑", "温风至，宜静心纳凉，多饮白水"),
+    (7, 23, "大暑", "暑气正盛，早晚微风，安然度夏"),
+    (8, 8, "立秋", "一叶知秋，暑气渐消，晚风渐爽"),
+    (8, 23, "处暑", "出暑清凉，云淡风轻，宜早睡养神"),
+    (9, 8, "白露", "露凝而白，早晚添凉，注意保暖"),
+    (9, 23, "秋分", "秋色平分，天高气爽，静享安宁"),
+    (10, 8, "寒露", "露寒草木黄，宜温水润燥，规律作息"),
+    (10, 23, "霜降", "深秋微霜，枫叶渐红，添衣护暖"),
+    (11, 7, "立冬", "水始冰，宜藏精蓄锐，早卧晚起"),
+    (11, 22, "小雪", "气寒未雪，灯火可亲，宜暖居慢读"),
+    (12, 7, "大雪", "仲冬已至，室内暖意，宜温水早眠"),
+    (12, 22, "冬至", "昼短夜长，一阳初生，岁暖平安"),
+]
+
+
+def build_daily_note(now: datetime) -> dict[str, Any]:
+    """生成空待办时的二十四节气物候卡 + 年度进度"""
+    today = now.date()
+    year = today.year
+    year_start = date(year, 1, 1)
+    next_year_start = date(year + 1, 1, 1)
+    total_days = (next_year_start - year_start).days
+    passed_days = (today - year_start).days + 1
+    year_progress = round(passed_days / total_days * 100, 1)
+
+    # 构造覆盖去年末、今年全套、明年初的节气时间轴
+    timeline: list[tuple[date, str, str]] = []
+    for y in (year - 1, year, year + 1):
+        for m, d, name, quote in SOLAR_TERMS:
+            timeline.append((date(y, m, d), name, quote))
+    timeline.sort(key=lambda x: x[0])
+
+    current_term = timeline[0]
+    next_term = timeline[-1]
+    for item in timeline:
+        if item[0] <= today:
+            current_term = item
+        else:
+            next_term = item
+            break
+
+    term_day = (today - current_term[0]).days + 1
+    days_to_next = (next_term[0] - today).days
+
+    return {
+        "term": current_term[1],
+        "term_day": term_day,
+        "next_term": next_term[1],
+        "days_to_next": days_to_next,
+        "quote": current_term[2],
+        "year": year,
+        "day_of_year": passed_days,
+        "year_progress": year_progress,
+    }
+
+
+def build_tomorrow_tip(temp_min: int | None, temp_max: int | None, precip_prob: int | None) -> str:
+    if precip_prob is not None and precip_prob >= 45:
+        return "明日有雨，出门记得带伞"
+    if temp_min is not None and temp_min <= 5:
+        return "早晚气温较低，注意添衣保暖"
+    if temp_max is not None and temp_max >= 31:
+        return "明日偏热，注意防晒与补水"
+    if temp_min is not None and temp_max is not None and (temp_max - temp_min) >= 12:
+        return "昼夜温差较大，建议洋葱穿衣"
+    return "天气温和宜人，安心好梦"
+
 
 def load_config() -> dict[str, Any]:
     if not CONFIG_PATH.exists():
@@ -79,12 +162,21 @@ class DashboardState:
                 "condition": "加载中",
                 "humidity": "--",
                 "pm25": "--",
+                "tomorrow": {
+                    "condition": "--",
+                    "temp_min": "--",
+                    "temp_max": "--",
+                    "precip_prob": "--",
+                    "tip": "祝你今夜好梦",
+                },
             },
             "services": {"status": "pending", "down_count": 0, "items": []},
             "home_assistant": {
                 "status": "pending",
                 "power_w": "--",
+                "energy_label": "昨日用电",
                 "energy_today_kwh": "--",
+                "month_charge": "",
                 "devices": [],
             },
             "servers": {"status": "pending", "items": []},
@@ -98,7 +190,6 @@ state = DashboardState()
 
 def _record_heartbeat(key: str, is_up: bool) -> list[int]:
     if key not in state.service_history:
-        # 首次初始化以当前状态填满 8 格，随后按每次轮询真实记录
         state.service_history[key] = deque([1 if is_up else 0] * 8, maxlen=8)
     else:
         state.service_history[key].append(1 if is_up else 0)
@@ -151,7 +242,6 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
     items: list[dict[str, Any]] = []
     errors: list[str] = []
 
-    # 1A. UptimeRobot v2 只读 API
     ur_key = str(cfg.get("uptimerobot_api_key", "")).strip()
     if ur_key:
         try:
@@ -171,7 +261,6 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                 for m in data.get("monitors", []):
                     name = str(m.get("friendly_name", "未命名"))
                     status_code = int(m.get("status", 0))
-                    # 2=Up, 0=Paused, 8=Seems Down, 9=Down
                     if status_code == 0:
                         continue
                     is_up = status_code == 2
@@ -192,7 +281,6 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
         except Exception as exc:
             errors.append(f"UptimeRobot 请求失败: {exc}")
 
-    # 1B. 可选：本地内网 HTTP 探测（补充监控不暴露公网的内部服务）
     local_monitors = cfg.get("local_monitors", []) or []
     for lm in local_monitors:
         name = str(lm.get("name", "")).strip()
@@ -261,11 +349,13 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         return None
 
     try:
-        # 电表实时功率 & 今日电量
         power_ent = str(ha_cfg.get("power_entity", "")).strip()
         energy_ent = str(ha_cfg.get("energy_today_entity", "")).strip()
-        power_raw, energy_raw = await asyncio.gather(
-            get_state(power_ent), get_state(energy_ent)
+        month_ent = str(ha_cfg.get("month_charge_entity", "")).strip()
+        energy_label = str(ha_cfg.get("energy_label", "昨日用电")).strip() or "昨日用电"
+
+        power_raw, energy_raw, month_raw = await asyncio.gather(
+            get_state(power_ent), get_state(energy_ent), get_state(month_ent)
         )
 
         power_val = "--"
@@ -282,7 +372,13 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             except ValueError:
                 energy_val = str(energy_raw["state"])
 
-        # 设备列表（最多展示 4 张胶囊）
+        month_charge = ""
+        if month_raw and month_raw.get("state") not in ("unavailable", "unknown", None):
+            try:
+                month_charge = f"上月 ¥{float(month_raw['state']):.1f}"
+            except ValueError:
+                month_charge = str(month_raw["state"])
+
         devices_out: list[dict[str, Any]] = []
         dev_cfgs = (ha_cfg.get("devices", []) or [])[:4]
         for dc in dev_cfgs:
@@ -351,11 +447,12 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         state.cache["home_assistant"] = {
             "status": "ok",
             "power_w": power_val,
+            "energy_label": energy_label,
             "energy_today_kwh": energy_val,
+            "month_charge": month_charge,
             "devices": devices_out,
         }
 
-        # 本地待办 Local To-do
         todo_ent = str(ha_cfg.get("todo_entity", "")).strip()
         todos_out: list[dict[str, Any]] = []
         if todo_ent:
@@ -388,30 +485,30 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "countdowns": compute_countdowns(state.config),
         }
 
-        # 如果配置了 HA 天气实体，优先更新天气
         weather_ent = str(ha_cfg.get("weather_entity", "")).strip()
         if weather_ent:
             w_data = await get_state(weather_ent)
             if w_data and w_data.get("state") not in (None, "unavailable", "unknown"):
                 w_attrs = w_data.get("attributes") or {}
                 city = str((state.config.get("weather") or {}).get("city", "武汉"))
-                state.cache["weather"] = {
-                    "status": "ok",
-                    "city": city,
-                    "temp": str(int(round(float(w_attrs.get("temperature", 0)))))
-                    if w_attrs.get("temperature") is not None
-                    else "--",
-                    "condition": str(w_data.get("state")),
-                    "humidity": str(w_attrs.get("humidity", "--")),
-                    "pm25": state.cache["weather"].get("pm25", "--"),
-                }
+                state.cache["weather"].update(
+                    {
+                        "status": "ok",
+                        "city": city,
+                        "temp": str(int(round(float(w_attrs.get("temperature", 0)))))
+                        if w_attrs.get("temperature") is not None
+                        else "--",
+                        "condition": str(w_data.get("state")),
+                        "humidity": str(w_attrs.get("humidity", "--")),
+                    }
+                )
     except Exception as exc:
         logger.warning("Home Assistant 聚合失败: %s", exc)
         state.cache["home_assistant"]["status"] = "error"
 
 
 # =============================================================================
-# 3. 天气兜底：Open-Meteo 免费免 Key（武汉实时天气 + PM2.5）
+# 3. 天气：Open-Meteo 免费免 Key（实时天气 + PM2.5 + 明日预报）
 # =============================================================================
 async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
     w_cfg = state.config.get("weather", {}) or {}
@@ -426,6 +523,8 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                     "latitude": lat,
                     "longitude": lon,
                     "current": "temperature_2m,relative_humidity_2m,weather_code",
+                    "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                    "forecast_days": 2,
                     "timezone": "Asia/Shanghai",
                 },
                 timeout=6.0,
@@ -446,8 +545,11 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
         temp = "--"
         hum = "--"
         cond = "--"
+        tomorrow = state.cache["weather"].get("tomorrow", {})
+
         if isinstance(r_meteo, httpx.Response) and r_meteo.status_code == 200:
-            cur = (r_meteo.json() or {}).get("current", {})
+            mj = r_meteo.json() or {}
+            cur = mj.get("current", {})
             if cur.get("temperature_2m") is not None:
                 temp = str(int(round(float(cur["temperature_2m"]))))
             if cur.get("relative_humidity_2m") is not None:
@@ -455,13 +557,30 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
             code = int(cur.get("weather_code", -1))
             cond = WMO_WEATHER_MAP.get(code, "多云")
 
+            daily = mj.get("daily") or {}
+            codes = daily.get("weather_code") or []
+            tmaxs = daily.get("temperature_2m_max") or []
+            tmins = daily.get("temperature_2m_min") or []
+            precs = daily.get("precipitation_probability_max") or []
+            if len(codes) >= 2:
+                tm_cond = WMO_WEATHER_MAP.get(int(codes[1]), "多云")
+                tm_min = int(round(float(tmins[1]))) if len(tmins) >= 2 and tmins[1] is not None else None
+                tm_max = int(round(float(tmaxs[1]))) if len(tmaxs) >= 2 and tmaxs[1] is not None else None
+                tm_prec = int(round(float(precs[1]))) if len(precs) >= 2 and precs[1] is not None else None
+                tomorrow = {
+                    "condition": tm_cond,
+                    "temp_min": str(tm_min) if tm_min is not None else "--",
+                    "temp_max": str(tm_max) if tm_max is not None else "--",
+                    "precip_prob": str(tm_prec) if tm_prec is not None else "--",
+                    "tip": build_tomorrow_tip(tm_min, tm_max, tm_prec),
+                }
+
         pm25 = "--"
         if isinstance(r_aqi, httpx.Response) and r_aqi.status_code == 200:
             cur_a = (r_aqi.json() or {}).get("current", {})
             if cur_a.get("pm2_5") is not None:
                 pm25 = str(int(round(float(cur_a["pm2_5"]))))
 
-        # 若未配置 HA 天气实体，则完全使用 Open-Meteo
         if not (state.config.get("home_assistant") or {}).get("weather_entity"):
             state.cache["weather"] = {
                 "status": "ok",
@@ -470,9 +589,11 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                 "condition": cond,
                 "humidity": hum,
                 "pm25": pm25,
+                "tomorrow": tomorrow,
             }
         else:
             state.cache["weather"]["pm25"] = pm25
+            state.cache["weather"]["tomorrow"] = tomorrow
     except Exception as exc:
         logger.warning("Open-Meteo 天气拉取失败: %s", exc)
 
@@ -539,7 +660,6 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
         servers_out: list[dict[str, Any]] = []
         for rec in records:
             info = rec.get("info") or {}
-            # 兼容 Beszel 各版本 info 字段命名
             cpu = float(info.get("cpu", 0) or 0)
             mem = float(info.get("mp", 0) or 0)
             disk = float(info.get("dp", 0) or 0)
@@ -553,7 +673,7 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                         temp_val = int(round(tv))
                 except (TypeError, ValueError):
                     pass
-            # 带宽字段 b 通常为 MB/s
+
             bw_mb = float(info.get("b", 0) or 0)
             if bw_mb >= 1.0:
                 net_str = f"{bw_mb:.1f} MB/s"
@@ -587,7 +707,7 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
 
 
 # =============================================================================
-# 5. Immich 相册照片清单 + 预览图代理
+# 5. Immich 相册照片清单 + 预览图代理（3:4 竖框优先 + 横图自适应）
 # =============================================================================
 async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
     im_cfg = state.config.get("immich", {}) or {}
@@ -599,11 +719,12 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
     headers = {"x-api-key": api_key, "Accept": "application/json"}
     album_id = str(im_cfg.get("album_id", "")).strip()
     album_name = str(im_cfg.get("album_name", "画屏精选")).strip()
-    landscape_only = bool(im_cfg.get("landscape_only", False))
+    orientation_mode = str(im_cfg.get("orientation", "")).strip().lower()
+    if not orientation_mode:
+        orientation_mode = "landscape_only" if im_cfg.get("landscape_only") else "all"
     interval_sec = int(im_cfg.get("interval_sec", 45))
 
     try:
-        # 若未填 album_id，自动按相册名查找
         if not album_id and album_name:
             ar = await client.get(f"{base_url}/api/albums", headers=headers, timeout=6.0)
             if ar.status_code == 200:
@@ -620,7 +741,6 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
             if r.status_code == 200:
                 assets = (r.json() or {}).get("assets", [])
 
-        # 如果还没建相册或相册为空，优雅回退拉取「收藏照片」
         if not assets:
             sr = await client.post(
                 f"{base_url}/api/search/metadata",
@@ -632,7 +752,9 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
                 assets = ((sr.json() or {}).get("assets") or {}).get("items", [])
 
         photos_all: list[dict[str, Any]] = []
+        photos_portrait: list[dict[str, Any]] = []
         photos_landscape: list[dict[str, Any]] = []
+
         for a in assets:
             if str(a.get("type", "")).upper() != "IMAGE":
                 continue
@@ -658,11 +780,20 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
                 "meta": " · ".join(meta_parts),
             }
             photos_all.append(item)
-            if not (w and h and h > w):
-                photos_landscape.append(item)
+            if w and h:
+                if h >= w:
+                    photos_portrait.append(item)
+                else:
+                    photos_landscape.append(item)
+            else:
+                photos_portrait.append(item)
 
-        # 若开启了横图优先但相册内暂无横图，自动兜底放行全相册照片
-        photos_out = photos_landscape if (landscape_only and photos_landscape) else photos_all
+        if orientation_mode == "portrait_only" and photos_portrait:
+            photos_out = photos_portrait
+        elif orientation_mode == "landscape_only" and photos_landscape:
+            photos_out = photos_landscape
+        else:
+            photos_out = photos_all
 
         if photos_out:
             random.shuffle(photos_out)
@@ -714,7 +845,7 @@ async def background_poller() -> None:
 async def lifespan(_: FastAPI):
     state.cache["reminders"]["countdowns"] = compute_countdowns(state.config)
     task = asyncio.create_task(background_poller())
-    logger.info("BOE Dashboard 后端启动完成，配置文件: %s", CONFIG_PATH)
+    logger.info("BOE Dashboard V2 后端启动完成，配置文件: %s", CONFIG_PATH)
     try:
         yield
     finally:
@@ -726,9 +857,19 @@ app = FastAPI(title="BOE E1s Dashboard", lifespan=lifespan)
 
 @app.get("/api/dashboard")
 async def get_dashboard() -> dict[str, Any]:
+    now = datetime.now(TZ_CN)
+    ui_defaults = {
+        "day_start": "07:00",
+        "night_start": "20:00",
+        "sleep_start": "23:00",
+        "sleep_title": "夜深了，该准备休息了",
+        "sleep_title_late": "已经很晚了，早点睡吧",
+    }
+    ui_merged = {**ui_defaults, **(state.config.get("ui") or {})}
     return {
         "updated_at": state.updated_at,
-        "ui": state.config.get("ui", {"night_start": "22:30", "night_end": "07:00"}),
+        "ui": ui_merged,
+        "daily_note": build_daily_note(now),
         **state.cache,
     }
 

@@ -1,16 +1,17 @@
-# =============================================================================
-# BOE E1s Home Dashboard 配置文件示例（脱敏模板）
+# BOE E1s Home Dashboard 配置文件示例（脱敏模板，不含任何 Emoji 以兼容各类 NAS 编辑器）
 # 部署时请复制为 config.yaml 存放在本地（例如 /share/Container/boe-dashboard/config.yaml）
-# =============================================================================
 
 ui:
-  night_start: "22:30"   # 自动切换纯黑暗夜护眼模式时间
-  night_end: "07:00"     # 自动恢复日间暖白类纸风时间
+  day_start: "07:00"                       # 恢复日间暖白类纸风时间
+  night_start: "20:00"                     # 切换低蓝光暗夜模式时间
+  sleep_start: "23:00"                     # 切换纯黑极简助眠休息屏时间
+  sleep_title: "夜深了，该准备休息了"
+  sleep_title_late: "已经很晚了，早点睡吧"   # 23:30 后自动切换
 
 refresh:
-  fast_seconds: 15       # Home Assistant & Beszel 轮询间隔（秒）
-  services_seconds: 60   # UptimeRobot & 内网探测间隔（秒，免费版限 10次/分）
-  slow_seconds: 300      # Immich 相册清单 & 天气轮询间隔（秒）
+  fast_seconds: 15                         # Home Assistant & Beszel 轮询间隔（秒）
+  services_seconds: 60                     # UptimeRobot & 内网探测间隔（秒，免费版限 10次/分）
+  slow_seconds: 300                        # Immich 相册清单 & 天气轮询间隔（秒）
 
 weather:
   city: "武汉"
@@ -20,7 +21,6 @@ weather:
 # 1. 服务与域名监控（UptimeRobot 免费只读 API + 可选内网直测）
 monitoring:
   uptimerobot_api_key: "YOUR_UPTIMEROBOT_READ_ONLY_KEY"
-  # 可选：补充监控仅内网开放的服务（不需要可留空 []）
   local_monitors:
     - name: "Home Assistant"
       url: "http://127.0.0.1:8123"
@@ -32,27 +32,32 @@ home_assistant:
   url: "http://127.0.0.1:8123"
   token: "YOUR_HA_LONG_LIVED_TOKEN"
   power_entity: "sensor.home_power"               # 电表实时功率 (W)
-  energy_today_entity: "sensor.home_energy_day"   # 今日用电量 (kWh)
+  energy_label: "昨日用电"                        # 用电量标签名称
+  energy_today_entity: "sensor.home_energy_day"   # 日用电量 (kWh)
+  month_charge_entity: ""                         # 可选：上月电费实体 (CNY)
   todo_entity: "todo.home_board"                  # HA 本地待办实体
-  weather_entity: ""                              # 留空则自动使用 Open-Meteo 免费天气
+  weather_entity: ""                              # 留空则自动使用 Open-Meteo 免费天气与明日预报
   devices:
     - name: "新风机"
-      entity: "fan.fresh_air"
-      sub_entity: "sensor.fresh_air_pm25"
-      sub_prefix: "PM2.5 · "
-    - name: "净水器"
-      entity: "sensor.water_purifier_tds"
-      prefix: "TDS "
-      sub_entity: "sensor.water_purifier_ro_life"
-      sub_prefix: "RO 滤芯 "
+      entity: "switch.fresh_air"
+      sub_entity: "sensor.fresh_air_filter_life"
+      sub_prefix: "高效滤芯 "
       warn_below: 15
-    - name: "洗衣机"
+    - name: "净水器"
+      entity: "sensor.water_purifier_tds_out"
+      prefix: "TDS "
+      sub_entity: "sensor.water_purifier_tds_in"
+      sub_prefix: "入水 TDS "
+    - name: "滚筒洗衣机"
       entity: "sensor.washer_status"
+      sub_entity: "sensor.washer_time_remaining"
+      sub_prefix: "剩余 "
       static_sub: "阳台洗烘"
-    - name: "客厅环境"
-      entity: "sensor.living_room_temperature"
-      sub_entity: "sensor.living_room_humidity"
-      sub_prefix: "湿度 "
+    - name: "室内空气"
+      entity: "sensor.indoor_temperature"
+      sub_entity: "sensor.indoor_co2"
+      sub_prefix: "CO2 "
+      warn_above: 1000
 
 # 3. Beszel 监控中心
 beszel:
@@ -60,13 +65,13 @@ beszel:
   email: "your-email@example.com"
   password: "YOUR_BESZEL_PASSWORD"
 
-# 4. Immich 精选相册（填相册名即可自动匹配，也可直接填 album_id）
+# 4. Immich 精选相册（填相册名自动匹配；3:4 竖框原生适配竖图，横图自动柔光装裱）
 immich:
   url: "http://127.0.0.1:2283"
   api_key: "YOUR_IMMICH_API_KEY"
   album_name: "画屏精选"
   album_id: ""
-  landscape_only: true   # 仅轮播横图，适配 16:9 横屏不裁切
+  orientation: "all"       # 可选: all / portrait_only / landscape_only
   interval_sec: 45
 
 # 5. 周期维保与续费倒计时提醒
