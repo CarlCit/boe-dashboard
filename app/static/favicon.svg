@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#211f1c"/>
+  <rect x="7" y="11" width="50" height="36" rx="6" fill="#f2eee6"/>
+  <!-- 左侧 3:4 画框缩影 -->
+  <rect x="11" y="15" width="18" height="28" rx="3" fill="#b87c66"/>
+  <path d="M11 33 Q17 29 23 32 T29 31 L29 43 L11 43 Z" fill="#2c333b"/>
+  <!-- 右侧信息卡片缩影 -->
+  <rect x="32" y="15" width="21" height="7" rx="2" fill="#e2dbd0"/>
+  <circle cx="35.5" cy="18.5" r="1.6" fill="#2f7a53"/>
+  <rect x="32" y="25" width="21" height="8" rx="2" fill="#e2dbd0"/>
+  <rect x="32" y="36" width="21" height="7" rx="2" fill="#e2dbd0"/>
+  <!-- 极简画屏底座 -->
+  <rect x="22" y="51" width="20" height="3.2" rx="1.6" fill="#c8bfb0"/>
+</svg>

@@ -1151,6 +1151,12 @@ async def discover_immich() -> dict[str, Any]:
         return {"error": f"连接 Immich 失败: {exc}"}
 
 
+@app.get("/favicon.svg")
+@app.get("/favicon.ico")
+async def favicon() -> FileResponse:
+    return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
+
+
 @app.get("/")
 async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")

@@ -4,6 +4,8 @@ services:
     container_name: boe-dashboard
     restart: unless-stopped
     network_mode: host
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
     environment:
       - TZ=Asia/Shanghai
       - CONFIG_PATH=/config/config.yaml
