@@ -1097,8 +1097,10 @@
             <div class="net-sub">${esc(d.sub)}</div>
           </div>
         `).join("")}</div>`;
+      } else if (net.error) {
+        netArea.innerHTML = `<div class="net-unconfigured">${esc(net.error)}</div>`;
       } else if (net.status === "auth_error") {
-        netArea.innerHTML = `<div class="net-unconfigured">UniFi Controller 鉴权失败，请检查 config.yaml 中的账号密码</div>`;
+        netArea.innerHTML = `<div class="net-unconfigured">UniFi Controller 鉴权失败，请访问 /api/discover/unifi 排查</div>`;
       } else {
         netArea.innerHTML = `<div class="net-unconfigured">在 config.yaml 填入 UniFi Controller 账号后自动显示 4 台核心网络设备</div>`;
       }
@@ -1155,14 +1157,19 @@
       // 6. Immich 照片
       const ph = data.photos || {};
       if (ph.items && ph.items.length) {
-        const changed = !photos.length || photos.length !== ph.items.length;
+        const prevSig = photos.map(p => p.id).sort().join(",");
+        const nextSig = ph.items.map(p => p.id).sort().join(",");
+        const changed = !photos.length || prevSig !== nextSig;
         photos = ph.items;
         const newMs = Math.max(15, ph.interval_sec || 45) * 1000;
         if (changed || newMs !== photoIntervalMs) {
           photoIntervalMs = newMs;
-          if (photoIdx === -1) nextPhoto();
+          if (changed) {
+            photoIdx = -1;
+            nextPhoto();
+          }
           if (photoTimer) clearInterval(photoTimer);
-          photoTimer = setInterval(nextPhoto, photoIntervalMs);
+          photoTimer = photos.length > 1 ? setInterval(nextPhoto, photoIntervalMs) : null;
         }
       } else if (!photos.length) {
         document.getElementById("photoMeta").textContent = "📷 请在 Immich「画屏精选」相册添加照片";

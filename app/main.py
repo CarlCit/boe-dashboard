@@ -155,7 +155,11 @@ class DashboardState:
         self.beszel_token: str = ""
         self.beszel_token_ts: float = 0.0
         self.unifi_cookies: dict[str, str] = {}
+        self.unifi_csrf: str = ""
+        self.unifi_prefix: str = ""
         self.unifi_login_ts: float = 0.0
+        self.unifi_last_error: str = ""
+        self.immich_last_error: str = ""
         self.cache: dict[str, Any] = {
             "weather": {
                 "status": "pending",
@@ -740,29 +744,111 @@ def _format_uptime(seconds: int | float | None) -> str:
     return f"运行 {max(1, hours)}时"
 
 
+def _extract_cookies_safe(resp: httpx.Response) -> dict[str, str]:
+    """安全提取响应 Cookie，避免 httpx.Cookies 在同名多路径时触发 CookieConflict"""
+    jar_cookies: dict[str, str] = {}
+    for c in resp.cookies.jar:
+        if c.name and c.value is not None:
+            jar_cookies[c.name] = c.value
+    return jar_cookies
+
+
+def _parse_unifi_error_msg(resp: httpx.Response) -> str:
+    try:
+        body = resp.json() or {}
+        meta = body.get("meta")
+        if isinstance(meta, dict) and meta.get("msg"):
+            return str(meta["msg"])
+        if body.get("message"):
+            return str(body["message"])
+        if body.get("error"):
+            return str(body["error"])
+    except Exception:
+        pass
+    return f"HTTP {resp.status_code}"
+
+
+async def _unifi_login(
+    base_url: str, username: str, password: str
+) -> tuple[dict[str, str], str, str, list[dict[str, Any]]]:
+    """尝试登录自托管 UniFi Controller (:8443) 与 UniFi OS (/api/auth/login)，返回详细诊断"""
+    attempts: list[dict[str, Any]] = []
+    login_candidates = (
+        ("/api/login", "", {"username": username, "password": password, "remember": True}),
+        ("/api/auth/login", "/proxy/network", {"username": username, "password": password, "rememberMe": True}),
+    )
+
+    async with httpx.AsyncClient(verify=False, follow_redirects=False) as uclient:
+        for login_path, api_prefix, payload in login_candidates:
+            rec: dict[str, Any] = {"path": login_path, "api_prefix": api_prefix}
+            try:
+                r = await uclient.post(
+                    f"{base_url}{login_path}",
+                    json=payload,
+                    headers={"Accept": "application/json"},
+                    timeout=6.0,
+                )
+                rec["http_status"] = r.status_code
+                cookies = _extract_cookies_safe(r)
+                csrf = r.headers.get("x-csrf-token", "") or cookies.get("csrf_token", "")
+                rec["cookies_count"] = len(cookies)
+                if r.status_code == 200 and cookies:
+                    rec["ok"] = True
+                    attempts.append(rec)
+                    return cookies, csrf, api_prefix, attempts
+                rec["ok"] = False
+                rec["message"] = _parse_unifi_error_msg(r)
+            except Exception as exc:
+                rec["ok"] = False
+                rec["error"] = f"{type(exc).__name__}: {exc}"
+            attempts.append(rec)
+
+    return {}, "", "", attempts
+
+
 async def _ensure_unifi_session(
-    client: httpx.AsyncClient, base_url: str, username: str, password: str
-) -> dict[str, str]:
-    if state.unifi_cookies and (time.time() - state.unifi_login_ts) < 1800:
-        return state.unifi_cookies
+    base_url: str, username: str, password: str, force: bool = False
+) -> tuple[dict[str, str], str, str, list[dict[str, Any]]]:
+    if (
+        not force
+        and state.unifi_cookies
+        and (time.time() - state.unifi_login_ts) < 1800
+    ):
+        return state.unifi_cookies, state.unifi_csrf, state.unifi_prefix, []
 
-    for login_path in ("/api/login", "/api/auth/login"):
-        try:
-            r = await client.post(
-                f"{base_url}{login_path}",
-                json={"username": username, "password": password, "remember": True},
-                timeout=5.0,
-            )
-            if r.status_code == 200 and r.cookies:
-                state.unifi_cookies = dict(r.cookies)
-                state.unifi_login_ts = time.time()
-                return state.unifi_cookies
-        except Exception:
-            continue
-    return {}
+    cookies, csrf, api_prefix, attempts = await _unifi_login(base_url, username, password)
+    if cookies:
+        state.unifi_cookies = cookies
+        state.unifi_csrf = csrf
+        state.unifi_prefix = api_prefix
+        state.unifi_login_ts = time.time()
+        state.unifi_last_error = ""
+    else:
+        first_err = ""
+        for a in attempts:
+            if a.get("message"):
+                first_err = f"{a['path']}: {a['message']}"
+                break
+            if a.get("error"):
+                first_err = f"{a['path']}: {a['error']}"
+                break
+        state.unifi_last_error = first_err or "登录失败"
+    return cookies, csrf, api_prefix, attempts
 
 
-async def fetch_unifi(client: httpx.AsyncClient) -> None:
+def _classify_unifi_error(attempts: list[dict[str, Any]]) -> tuple[str, str]:
+    msgs = " | ".join(str(a.get("message") or a.get("error") or "") for a in attempts)
+    lower = msgs.lower()
+    if "2fa" in lower or "ubic2fa" in lower or "mfa" in lower:
+        return "auth_error", "账号开启了 2FA，请在 UniFi 后台创建无 2FA 的 Local Access Only 只读账号"
+    if "invalid" in lower or "401" in lower or "403" in lower:
+        return "auth_error", "UniFi 账号或密码错误（本地账号请填用户名而非邮箱，并确认已设密码）"
+    if "connect" in lower or "timeout" in lower or "refused" in lower or "ssl" in lower:
+        return "connect_error", f"无法连接 UniFi Controller（{msgs[:90]}）"
+    return "auth_error", f"UniFi 鉴权失败（{msgs[:90] or '请访问 /api/discover/unifi 排查'}）"
+
+
+async def fetch_unifi(_: httpx.AsyncClient) -> None:
     u_cfg = state.config.get("unifi", {}) or {}
     base_url = str(u_cfg.get("url", "")).rstrip("/")
     username = str(u_cfg.get("username", "")).strip()
@@ -773,31 +859,50 @@ async def fetch_unifi(client: httpx.AsyncClient) -> None:
         return
 
     try:
-        cookies = await _ensure_unifi_session(client, base_url, username, password)
+        cookies, csrf, api_prefix, attempts = await _ensure_unifi_session(
+            base_url, username, password
+        )
         if not cookies:
-            state.cache["network"]["status"] = "auth_error"
+            err_status, err_msg = _classify_unifi_error(attempts)
+            state.cache["network"]["status"] = err_status
+            state.cache["network"]["error"] = err_msg
+            logger.warning("UniFi 登录失败: %s", state.unifi_last_error)
             return
 
-        r = await client.get(
-            f"{base_url}/api/s/{site}/stat/device",
-            cookies=cookies,
-            timeout=6.0,
-        )
-        if r.status_code == 401:
-            state.unifi_cookies = {}
-            cookies = await _ensure_unifi_session(client, base_url, username, password)
-            r = await client.get(
-                f"{base_url}/api/s/{site}/stat/device",
-                cookies=cookies,
-                timeout=6.0,
-            )
+        req_headers = {"Accept": "application/json"}
+        if csrf:
+            req_headers["X-Csrf-Token"] = csrf
+
+        async with httpx.AsyncClient(verify=False, follow_redirects=False) as uclient:
+            dev_url = f"{base_url}{api_prefix}/api/s/{site}/stat/device"
+            r = await uclient.get(dev_url, cookies=cookies, headers=req_headers, timeout=6.0)
+            if r.status_code in (401, 403):
+                state.unifi_cookies = {}
+                cookies, csrf, api_prefix, attempts = await _ensure_unifi_session(
+                    base_url, username, password, force=True
+                )
+                if not cookies:
+                    err_status, err_msg = _classify_unifi_error(attempts)
+                    state.cache["network"]["status"] = err_status
+                    state.cache["network"]["error"] = err_msg
+                    return
+                req_headers = {"Accept": "application/json"}
+                if csrf:
+                    req_headers["X-Csrf-Token"] = csrf
+                dev_url = f"{base_url}{api_prefix}/api/s/{site}/stat/device"
+                r = await uclient.get(dev_url, cookies=cookies, headers=req_headers, timeout=6.0)
+
         if r.status_code != 200:
-            state.cache["network"]["status"] = "error"
+            msg = _parse_unifi_error_msg(r)
+            state.unifi_last_error = f"stat/device HTTP {r.status_code}: {msg}"
+            state.cache["network"]["status"] = "forbidden" if r.status_code == 403 else "error"
+            state.cache["network"]["error"] = f"读取设备失败 ({msg})"
+            logger.warning("UniFi stat/device 拉取失败: %s", state.unifi_last_error)
             return
 
         raw_devs = (r.json() or {}).get("data", []) or []
         aliases: dict[str, str] = u_cfg.get("device_aliases", {}) or {}
-        type_order = {"ugw": 1, "udm": 1, "usw": 2, "uap": 3}
+        type_order = {"ugw": 1, "udm": 1, "uxg": 1, "usw": 2, "uap": 3}
 
         devices_out: list[dict[str, Any]] = []
         total_clients = 0
@@ -832,7 +937,7 @@ async def fetch_unifi(client: httpx.AsyncClient) -> None:
             if not online:
                 metric = "离线"
                 sub = ip
-            elif dtype in ("ugw", "udm"):
+            elif dtype in ("ugw", "udm", "uxg"):
                 metric = f"CPU {int(round(float(cpu)))}%" if cpu is not None else "在线"
                 sub = _format_uptime(uptime) or ip
             elif dtype == "usw":
@@ -858,20 +963,44 @@ async def fetch_unifi(client: httpx.AsyncClient) -> None:
             )
 
         devices_out.sort(key=lambda x: (x["order"], x["ip"]))
+        state.unifi_last_error = ""
         state.cache["network"] = {
             "status": "ok",
+            "error": "",
             "total_clients": total_clients,
             "poe_total_w": round(poe_total_w, 1),
             "devices": devices_out[:6],
         }
     except Exception as exc:
-        logger.warning("UniFi Controller 拉取失败: %s", exc)
+        state.unifi_last_error = f"{type(exc).__name__}: {exc}"
+        logger.warning("UniFi Controller 拉取失败: %s", state.unifi_last_error)
         state.cache["network"]["status"] = "error"
+        state.cache["network"]["error"] = f"连接异常: {type(exc).__name__}"
 
 
 # =============================================================================
 # 5. Immich 相册照片清单 + 预览图代理（3:4 竖框优先 + 横图自适应）
 # =============================================================================
+async def _list_immich_albums(
+    client: httpx.AsyncClient, base_url: str, headers: dict[str, str]
+) -> tuple[int, list[dict[str, Any]]]:
+    """拉取自有与共享相册并按 id 去重"""
+    seen: dict[str, dict[str, Any]] = {}
+    status_code = 0
+    for params in ({}, {"shared": "true"}):
+        r = await client.get(
+            f"{base_url}/api/albums", headers=headers, params=params, timeout=6.0
+        )
+        if not status_code:
+            status_code = r.status_code
+        if r.status_code == 200:
+            for alb in r.json() or []:
+                aid = str(alb.get("id", "")).strip()
+                if aid and aid not in seen:
+                    seen[aid] = alb
+    return status_code, list(seen.values())
+
+
 async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
     im_cfg = state.config.get("immich", {}) or {}
     base_url = str(im_cfg.get("url", "")).rstrip("/")
@@ -889,20 +1018,39 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
 
     try:
         if not album_id and album_name:
-            ar = await client.get(f"{base_url}/api/albums", headers=headers, timeout=6.0)
-            if ar.status_code == 200:
-                for alb in ar.json() or []:
-                    if str(alb.get("albumName", "")).strip() == album_name:
-                        album_id = str(alb.get("id", ""))
-                        break
+            _, albums = await _list_immich_albums(client, base_url, headers)
+            for alb in albums:
+                if str(alb.get("albumName", "")).strip().lower() == album_name.lower():
+                    album_id = str(alb.get("id", ""))
+                    break
 
         assets: list[dict[str, Any]] = []
+        last_err = ""
         if album_id:
             r = await client.get(
-                f"{base_url}/api/albums/{album_id}", headers=headers, timeout=8.0
+                f"{base_url}/api/albums/{album_id}",
+                params={"withoutAssets": "false"},
+                headers=headers,
+                timeout=8.0,
             )
             if r.status_code == 200:
-                assets = (r.json() or {}).get("assets", [])
+                assets = (r.json() or {}).get("assets", []) or []
+            else:
+                last_err = f"GET /api/albums/{album_id} -> HTTP {r.status_code}"
+                logger.warning("Immich 相册详情拉取失败: %s", last_err)
+
+            # 若相册详情接口未返回 assets（部分版本或权限场景），回退按 albumIds 检索
+            if not assets:
+                sr_alb = await client.post(
+                    f"{base_url}/api/search/metadata",
+                    headers=headers,
+                    json={"albumIds": [album_id], "type": "IMAGE", "size": 60},
+                    timeout=8.0,
+                )
+                if sr_alb.status_code == 200:
+                    assets = ((sr_alb.json() or {}).get("assets") or {}).get("items", []) or []
+                elif not last_err:
+                    last_err = f"POST /api/search/metadata(albumIds) -> HTTP {sr_alb.status_code}"
 
         if not assets:
             sr = await client.post(
@@ -912,14 +1060,16 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
                 timeout=8.0,
             )
             if sr.status_code == 200:
-                assets = ((sr.json() or {}).get("assets") or {}).get("items", [])
+                assets = ((sr.json() or {}).get("assets") or {}).get("items", []) or []
 
         photos_all: list[dict[str, Any]] = []
         photos_portrait: list[dict[str, Any]] = []
         photos_landscape: list[dict[str, Any]] = []
+        skipped_non_image = 0
 
         for a in assets:
             if str(a.get("type", "")).upper() != "IMAGE":
+                skipped_non_image += 1
                 continue
             exif = a.get("exifInfo") or {}
             w = exif.get("exifImageWidth") or 0
@@ -960,15 +1110,20 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
 
         if photos_out:
             random.shuffle(photos_out)
+            state.immich_last_error = ""
             state.cache["photos"] = {
                 "status": "ok",
                 "interval_sec": interval_sec,
                 "items": photos_out[:60],
             }
         else:
+            if skipped_non_image > 0:
+                last_err = f"相册内 {skipped_non_image} 个素材均为非图片（如视频），已跳过"
+            state.immich_last_error = last_err or "相册内暂无可展示照片"
             state.cache["photos"]["status"] = "empty"
     except Exception as exc:
-        logger.warning("Immich 相册拉取失败: %s", exc)
+        state.immich_last_error = f"{type(exc).__name__}: {exc}"
+        logger.warning("Immich 相册拉取失败: %s", state.immich_last_error)
         state.cache["photos"]["status"] = "error"
 
 
@@ -1048,14 +1203,21 @@ async def proxy_immich_photo(asset_id: str) -> Response:
 
     try:
         async with httpx.AsyncClient(verify=False) as client:
-            r = await client.get(
-                f"{base_url}/api/assets/{asset_id}/thumbnail",
-                params={"size": "preview"},
-                headers={"x-api-key": api_key},
-                timeout=10.0,
-            )
-            if r.status_code != 200:
-                raise HTTPException(status_code=r.status_code, detail="图片获取失败")
+            r = None
+            for size in ("preview", "thumbnail"):
+                r = await client.get(
+                    f"{base_url}/api/assets/{asset_id}/thumbnail",
+                    params={"size": size},
+                    headers={"x-api-key": api_key},
+                    timeout=10.0,
+                )
+                if r.status_code == 200:
+                    break
+            if r is None or r.status_code != 200:
+                raise HTTPException(
+                    status_code=r.status_code if r is not None else 502,
+                    detail="图片获取失败",
+                )
             return Response(
                 content=r.content,
                 media_type=r.headers.get("content-type", "image/jpeg"),
@@ -1117,8 +1279,8 @@ async def discover_ha_entities() -> dict[str, Any]:
 
 
 @app.get("/api/discover/immich")
-async def discover_immich() -> dict[str, Any]:
-    """辅助排查接口：查看 Immich 连通性、相册列表及照片数，定位画框未出图原因"""
+async def discover_immich(refresh: int = 0) -> dict[str, Any]:
+    """辅助排查接口：查看 Immich 连通性、相册详情、素材类型与缩略图可读性；传 ?refresh=1 立即刷新缓存"""
     im_cfg = state.config.get("immich", {}) or {}
     base_url = str(im_cfg.get("url", "")).rstrip("/")
     api_key = str(im_cfg.get("api_key", "")).strip()
@@ -1126,29 +1288,164 @@ async def discover_immich() -> dict[str, Any]:
         return {"error": "请先在 config.yaml 中配置 immich.url 和 api_key"}
 
     headers = {"x-api-key": api_key, "Accept": "application/json"}
+    album_name = str(im_cfg.get("album_name", "画屏精选")).strip()
+    album_id = str(im_cfg.get("album_id", "")).strip()
+
     try:
         async with httpx.AsyncClient(verify=False) as client:
-            ar = await client.get(f"{base_url}/api/albums", headers=headers, timeout=6.0)
+            if refresh:
+                await fetch_immich_photos(client)
+
+            albums_status, raw_albums = await _list_immich_albums(client, base_url, headers)
             albums = []
-            if ar.status_code == 200:
-                for alb in ar.json() or []:
-                    albums.append(
-                        {
-                            "id": alb.get("id"),
-                            "name": alb.get("albumName"),
-                            "asset_count": alb.get("assetCount"),
-                        }
+            matched_id = album_id
+            for alb in raw_albums:
+                aid = str(alb.get("id", ""))
+                aname = str(alb.get("albumName", ""))
+                albums.append(
+                    {
+                        "id": aid,
+                        "name": aname,
+                        "asset_count": alb.get("assetCount"),
+                    }
+                )
+                if not matched_id and album_name and aname.strip().lower() == album_name.lower():
+                    matched_id = aid
+
+            detail_status = None
+            detail_error = ""
+            raw_assets: list[dict[str, Any]] = []
+            search_status = None
+            search_count = None
+            first_thumb_status = None
+
+            if matched_id:
+                dr = await client.get(
+                    f"{base_url}/api/albums/{matched_id}",
+                    params={"withoutAssets": "false"},
+                    headers=headers,
+                    timeout=8.0,
+                )
+                detail_status = dr.status_code
+                if dr.status_code == 200:
+                    raw_assets = (dr.json() or {}).get("assets", []) or []
+                else:
+                    detail_error = dr.text[:240]
+
+                if not raw_assets:
+                    sr = await client.post(
+                        f"{base_url}/api/search/metadata",
+                        headers=headers,
+                        json={"albumIds": [matched_id], "size": 20},
+                        timeout=8.0,
                     )
+                    search_status = sr.status_code
+                    if sr.status_code == 200:
+                        items = ((sr.json() or {}).get("assets") or {}).get("items", []) or []
+                        search_count = len(items)
+                        raw_assets = items
+
+            sample_assets = []
+            for a in raw_assets[:5]:
+                exif = a.get("exifInfo") or {}
+                sample_assets.append(
+                    {
+                        "id": a.get("id"),
+                        "type": a.get("type"),
+                        "filename": a.get("originalFileName"),
+                        "width": exif.get("exifImageWidth"),
+                        "height": exif.get("exifImageHeight"),
+                    }
+                )
+
+            if sample_assets and sample_assets[0].get("id"):
+                tr = await client.get(
+                    f"{base_url}/api/assets/{sample_assets[0]['id']}/thumbnail",
+                    params={"size": "preview"},
+                    headers={"x-api-key": api_key},
+                    timeout=8.0,
+                )
+                first_thumb_status = tr.status_code
+
             return {
-                "configured_album_name": im_cfg.get("album_name"),
-                "configured_album_id": im_cfg.get("album_id"),
-                "albums_http_status": ar.status_code,
+                "configured_album_name": album_name,
+                "configured_album_id": album_id,
+                "matched_album_id": matched_id,
+                "albums_http_status": albums_status,
                 "albums": albums,
+                "album_detail_http_status": detail_status,
+                "album_detail_error": detail_error,
+                "album_raw_assets_count": len(raw_assets),
+                "search_fallback_http_status": search_status,
+                "search_fallback_count": search_count,
+                "sample_assets": sample_assets,
+                "first_thumbnail_http_status": first_thumb_status,
                 "cached_photos_status": state.cache["photos"].get("status"),
                 "cached_photos_count": len(state.cache["photos"].get("items") or []),
+                "last_error": state.immich_last_error,
             }
     except Exception as exc:
         return {"error": f"连接 Immich 失败: {exc}"}
+
+
+@app.get("/api/discover/unifi")
+async def discover_unifi() -> dict[str, Any]:
+    """辅助排查接口（严格脱敏，不输出密码与 Cookie）：排查 UniFi Controller 登录与设备采集状态"""
+    u_cfg = state.config.get("unifi", {}) or {}
+    base_url = str(u_cfg.get("url", "")).rstrip("/")
+    username = str(u_cfg.get("username", "")).strip()
+    password = str(u_cfg.get("password", "")).strip()
+    site = str(u_cfg.get("site", "default")).strip() or "default"
+    if not base_url or not username or not password:
+        return {"error": "请先在 config.yaml 中配置 unifi.url / username / password"}
+
+    cookies, csrf, api_prefix, attempts = await _unifi_login(base_url, username, password)
+    result: dict[str, Any] = {
+        "configured_url": base_url,
+        "configured_site": site,
+        "configured_username": username,
+        "login_ok": bool(cookies),
+        "api_prefix": api_prefix,
+        "login_attempts": attempts,
+        "cached_network_status": state.cache["network"].get("status"),
+        "cached_network_error": state.cache["network"].get("error", ""),
+        "last_error": state.unifi_last_error,
+    }
+    if not cookies:
+        return result
+
+    try:
+        req_headers = {"Accept": "application/json"}
+        if csrf:
+            req_headers["X-Csrf-Token"] = csrf
+        async with httpx.AsyncClient(verify=False, follow_redirects=False) as uclient:
+            r = await uclient.get(
+                f"{base_url}{api_prefix}/api/s/{site}/stat/device",
+                cookies=cookies,
+                headers=req_headers,
+                timeout=6.0,
+            )
+            result["devices_http_status"] = r.status_code
+            if r.status_code == 200:
+                devs = (r.json() or {}).get("data", []) or []
+                result["devices_count"] = len(devs)
+                result["devices"] = [
+                    {
+                        "name": d.get("name"),
+                        "model": d.get("model"),
+                        "type": d.get("type"),
+                        "ip": d.get("ip"),
+                        "state": d.get("state"),
+                        "num_sta": d.get("num_sta"),
+                        "temp": d.get("general_temperature"),
+                    }
+                    for d in devs
+                ]
+            else:
+                result["devices_error"] = _parse_unifi_error_msg(r)
+    except Exception as exc:
+        result["devices_error"] = f"{type(exc).__name__}: {exc}"
+    return result
 
 
 @app.get("/favicon.svg")
