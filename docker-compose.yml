@@ -12,3 +12,5 @@ services:
     volumes:
       # 挂载整个目录避免单文件挂载在部分 NAS 上被误建为空目录
       - /share/Container/boe-dashboard:/config:ro
+      # 只读挂载 Docker Socket，毫秒级采集全部 NAS 容器状态（无写权限）
+      - /var/run/docker.sock:/var/run/docker.sock:ro

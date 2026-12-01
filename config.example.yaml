@@ -1,4 +1,4 @@
-# BOE E1s Home Dashboard V3.0 配置文件示例（脱敏模板，不含任何 Emoji 以兼容各类 NAS 编辑器）
+# BOE E1s Home Dashboard V3.1 配置文件示例（脱敏模板，不含任何 Emoji 以兼容各类 NAS 编辑器）
 # 部署时请复制为 config.yaml 存放在本地（例如 /share/Container/boe-dashboard/config.yaml）
 
 ui:
@@ -9,8 +9,8 @@ ui:
   sleep_title_late: "已经很晚了，早点睡吧"   # 23:30 后自动切换
 
 refresh:
-  fast_seconds: 15                         # Home Assistant & Beszel & UniFi 轮询间隔（秒）
-  services_seconds: 60                     # UptimeRobot & 内网探测间隔（秒，免费版限 10次/分）
+  fast_seconds: 15                         # Home Assistant & Beszel & UniFi & Docker 轮询间隔（秒）
+  services_seconds: 60                     # UptimeRobot 轮询间隔（秒，免费版限 10次/分）
   slow_seconds: 300                        # Immich 相册清单 & 天气轮询间隔（秒）
 
 weather:
@@ -18,68 +18,87 @@ weather:
   lat: 30.5928
   lon: 114.3055
 
-# 1. 服务与域名监控（UptimeRobot 免费只读 API + 可选内网直测）
+# 1. 线上服务监控（UptimeRobot 免费只读 API，支持 5x2 展示全部 10 项）
 monitoring:
   uptimerobot_api_key: "YOUR_UPTIMEROBOT_READ_ONLY_KEY"
-  local_monitors:
-    - name: "Home Assistant"
-      url: "http://127.0.0.1:8123"
-    - name: "Immich 相册"
-      url: "http://127.0.0.1:2283/api/server/ping"
+  show_paused: true                        # 暂停中的监控项灰显占位
+  local_monitors: []                       # 可选：补充内网 HTTP 探测（与 UptimeRobot 合计最多 10 项）
 
-# 2. Home Assistant（启动后访问 /api/discover/ha 可一键列出实体 ID）
+# 1B. NAS Docker 容器全量状态监控（需在 docker-compose.yml 只读挂载 /var/run/docker.sock:ro）
+docker:
+  enabled: true
+  socket: "/var/run/docker.sock"
+  ignore: []                               # 可选：定时退出型容器名（退出时不标红）
+  hide: []                                 # 可选：不展示的容器名
+  aliases: {}                              # 可选：自定义精简短名，如 "my_long_container": "short"
+
+# 2. Home Assistant（上排3大主卡：全屋功率 + 2个 priority: primary；下排4枚紧凑小字格）
 home_assistant:
   url: "http://127.0.0.1:8123"
   token: "YOUR_HA_LONG_LIVED_TOKEN"
   power_entity: "sensor.home_power"               # 电表实时功率 (W)
   voltage_entity: "sensor.home_voltage"           # 可选：实时电压 (V)
   current_entity: "sensor.home_current"           # 可选：实时电流 (A)
-  energy_label: "昨日用电"                        # 用电量标签名称
+  today_cost_entity: "sensor.home_today_cost"     # 可选：今日实时电费 (CNY)
+  energy_label: "昨日"                            # 用电量短标签
   energy_today_entity: "sensor.home_energy_day"   # 日用电量 (kWh)
   month_charge_entity: ""                         # 可选：上月电费实体 (CNY)
   year_usage_entity: ""                           # 可选：本年累计用电量 (kWh)
   year_charge_entity: ""                          # 可选：本年累计电费 (CNY)
   todo_entity: "todo.home_board"                  # HA 本地待办实体
-  weather_entity: ""                              # 留空则自动使用 Open-Meteo 免费天气与多日预报
+  weather_entity: ""                              # 留空则自动使用 Open-Meteo（含体感+紫外线+未来3天）
   devices:
-    - name: "新风机"
-      entity: "switch.fresh_air"
-      sub_entity: "sensor.fresh_air_hepa_filter"
-      sub_prefix: "高效 "
-      extra_sub_entity: "sensor.fresh_air_mid_filter"
-      extra_sub_prefix: "中效 "
-      warn_below: 15
-    - name: "净水器"
-      entity: "sensor.water_purifier_tds_out"
-      prefix: "TDS "
-      sub_entity: "sensor.water_purifier_tds_in"
-      sub_prefix: "入水 TDS "
-    - name: "阳台洗烘"
-      entity: "sensor.washer_status"
-      sub_entity: "sensor.washer_time_remaining"
-      sub_prefix: "剩余 "
-      secondary_entity: "sensor.dryer_temperature"
-      secondary_active_above: 20
-      secondary_prefix: "烘干 "
-      static_sub: "洗衣 / 烘干"
+    # 上排大字主卡（priority: primary，最多 2 个，与左侧全屋功率组成 3 大主卡）
     - name: "室内空气"
+      priority: "primary"
       entity: "sensor.indoor_temperature"
       sub_entity: "sensor.indoor_co2"
       sub_prefix: "CO2 "
       extra_sub_entity: "sensor.indoor_pm25"
       extra_sub_prefix: "PM2.5 "
       warn_above: 1000
+    - name: "新风机"
+      priority: "primary"
+      entity: "switch.fresh_air"
+      mode_entity: "select.fresh_air_mode"
+      sub_entity: "sensor.fresh_air_hepa_filter"
+      sub_prefix: "高效 "
+      extra_sub_entity: "sensor.fresh_air_mid_filter"
+      extra_sub_prefix: "中效 "
+      warn_below: 15
+    # 下排 4 枚紧凑小字格（priority: secondary）
+    - name: "净水器"
+      priority: "secondary"
+      entity: "sensor.water_purifier_tds_out"
+      prefix: "TDS "
+      sub_entity: "sensor.water_purifier_tds_in"
+      sub_prefix: "入水 TDS "
     - name: "房间温湿度"
+      priority: "secondary"
       type: "rooms"
       rooms:
         - name: "客厅"
           temp_entity: "sensor.living_room_temp"
           humidity_entity: "sensor.living_room_humidity"
+          battery_entity: "sensor.living_room_battery"
         - name: "机柜"
           temp_entity: "sensor.rack_temp"
           humidity_entity: "sensor.rack_humidity"
+          battery_entity: "sensor.rack_battery"
           warn_above: 38
+    - name: "阳台洗烘"
+      priority: "secondary"
+      type: "laundry"
+      washer_entity: "sensor.washer_status"
+      washer_remaining_entity: "sensor.washer_time_remaining"
+      dryer_entity: ""
+      dryer_temp_entity: "sensor.dryer_temperature"
+      dryer_active_above: 35
+      dryer_cool_below: 28
+      done_remind_minutes: 30
+      static_sub: "洗衣 / 烘干"
     - name: "全屋空调"
+      priority: "secondary"
       type: "climates"
       climates:
         - name: "客厅"
@@ -91,13 +110,13 @@ home_assistant:
         - name: "书房"
           entity: "climate.study"
 
-# 3. Beszel 监控中心
+# 3. Beszel 监控中心（压缩并排占 1 行，为 UniFi 网速波动条腾出空间）
 beszel:
   url: "http://127.0.0.1:8090"
   email: "your-email@example.com"
   password: "YOUR_BESZEL_PASSWORD"
 
-# 3B. 可选：UniFi Controller API（一次会话拿全网关/PoE交换机/无线AP与WAN吞吐）
+# 3B. UniFi Controller API（WAN 双曲线波动 + 出口延迟 + 4台核心设备卡）
 unifi:
   url: "https://127.0.0.1:8443"
   site: "default"
@@ -109,7 +128,7 @@ unifi:
     "192.168.1.3": "AP Living"
     "192.168.1.4": "AP Study"
 
-# 4. Immich 精选相册（填相册名自动匹配；竖图全幅呈现，横图自动柔光装裱）
+# 4. Immich 精选相册（自动展示拍摄年月、距今时长、城市与拍摄机型）
 immich:
   url: "http://127.0.0.1:2283"
   api_key: "YOUR_IMMICH_API_KEY"
@@ -118,13 +137,13 @@ immich:
   orientation: "all"       # 可选: all / portrait_only / landscape_only
   interval_sec: 45
 
-# 5. 可选：每月固定节奏节点（与内置中国法定节假日倒计时共同呈现在底栏中列）
+# 5. 可选：每月固定节奏节点（与内置法定节假日倒计时呈现在底栏中列）
 monthly_events:
   - title: "月度账单日"
     day: 15
     urgent_days: 2
 
-# 6. 周期维保与续费倒计时提醒（支持固定日期、静态标签或直接联动 HA 剩余天数实体）
+# 6. 周期维保与续费倒计时提醒
 countdowns:
   - title: "新风高效滤芯"
     ha_entity: "sensor.fresh_air_filter_left_days"

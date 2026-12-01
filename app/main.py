@@ -319,6 +319,14 @@ class DashboardState:
         self.power_hist_ts: float = 0.0
         self.server_cpu_history: dict[str, deque[float]] = {}
         self.server_hist_ts: dict[str, float] = {}
+        self.wan_rx_history: deque[float] = deque(maxlen=60)
+        self.wan_tx_history: deque[float] = deque(maxlen=60)
+        self.wan_hist_ts: float = 0.0
+        # 洗衣机 / 烘干机运行与完工 30 分钟提醒状态机
+        self.washer_running: bool = False
+        self.washer_done_ts: float = 0.0
+        self.dryer_running: bool = False
+        self.dryer_done_ts: float = 0.0
         self.beszel_token: str = ""
         self.beszel_token_ts: float = 0.0
         self.unifi_cookies: dict[str, str] = {}
@@ -332,9 +340,12 @@ class DashboardState:
                 "status": "pending",
                 "city": "武汉",
                 "temp": "--",
+                "feels_like": "--",
                 "condition": "加载中",
                 "humidity": "--",
                 "pm25": "--",
+                "uv_index": None,
+                "uv_label": "",
                 "sunrise": "--:--",
                 "sunset": "--:--",
                 "today_min": "--",
@@ -349,12 +360,20 @@ class DashboardState:
                 },
             },
             "services": {"status": "pending", "down_count": 0, "items": []},
+            "containers": {
+                "status": "unconfigured",
+                "total": 0,
+                "running": 0,
+                "down_count": 0,
+                "items": [],
+            },
             "home_assistant": {
                 "status": "pending",
                 "power_w": "--",
                 "power_history": [],
                 "voltage_v": "",
                 "current_a": "",
+                "today_cost": "",
                 "energy_label": "昨日用电",
                 "energy_today_kwh": "--",
                 "month_charge": "",
@@ -370,6 +389,8 @@ class DashboardState:
                 "lan_clients": 0,
                 "wan_rx": "",
                 "wan_tx": "",
+                "wan_rx_history": [],
+                "wan_tx_history": [],
                 "wan_latency_ms": None,
                 "poe_total_w": 0.0,
                 "devices": [],
@@ -412,6 +433,20 @@ def _record_server_cpu(name: str, cpu: float) -> list[float]:
     elif dq:
         dq[-1] = val
     return list(dq)
+
+
+def _record_wan_rate(rx_mbps: float, tx_mbps: float) -> tuple[list[float], list[float]]:
+    now = time.time()
+    rx_v = round(max(0.0, rx_mbps), 2)
+    tx_v = round(max(0.0, tx_mbps), 2)
+    if len(state.wan_rx_history) < 16 or (now - state.wan_hist_ts) >= 30:
+        state.wan_rx_history.append(rx_v)
+        state.wan_tx_history.append(tx_v)
+        state.wan_hist_ts = now
+    elif state.wan_rx_history:
+        state.wan_rx_history[-1] = rx_v
+        state.wan_tx_history[-1] = tx_v
+    return list(state.wan_rx_history), list(state.wan_tx_history)
 
 
 def compute_countdowns(
@@ -474,12 +509,13 @@ def compute_countdowns(
 
 
 # =============================================================================
-# 1. UptimeRobot 只读 API + 可选内网 HTTP 探测
+# 1. UptimeRobot 只读 API（支持全显 10 项含暂停态）+ 可选内网 HTTP 探测
 # =============================================================================
 async def fetch_services(client: httpx.AsyncClient) -> None:
     cfg = state.config.get("monitoring", {}) or {}
     items: list[dict[str, Any]] = []
     errors: list[str] = []
+    show_paused = bool(cfg.get("show_paused", True))
 
     ur_key = str(cfg.get("uptimerobot_api_key", "")).strip()
     if ur_key:
@@ -491,7 +527,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                     "format": "json",
                     "response_times": "1",
                     "response_times_limit": "1",
-                    "custom_uptime_ratios": "1",
+                    "custom_uptime_ratios": "1-7",
                 },
                 timeout=10.0,
             )
@@ -500,17 +536,26 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                 for m in data.get("monitors", []):
                     name = str(m.get("friendly_name", "未命名"))
                     status_code = int(m.get("status", 0))
-                    if status_code == 0:
+                    is_paused = status_code == 0
+                    if is_paused and not show_paused:
                         continue
                     is_up = status_code == 2
                     rt_list = m.get("response_times") or []
-                    ping_ms = int(rt_list[0].get("value", 0)) if rt_list else None
-                    hist = _record_heartbeat(f"ur:{m.get('id', name)}", is_up)
+                    ping_ms = int(rt_list[0].get("value", 0)) if (rt_list and is_up) else None
+                    ratio_raw = str(m.get("custom_uptime_ratio", "") or "")
+                    uptime_24h = ratio_raw.split("-")[0] if ratio_raw else ""
+                    hist = (
+                        [2] * 8
+                        if is_paused
+                        else _record_heartbeat(f"ur:{m.get('id', name)}", is_up)
+                    )
                     items.append(
                         {
                             "name": name,
                             "up": is_up,
+                            "paused": is_paused,
                             "ping_ms": ping_ms,
+                            "uptime_24h": uptime_24h,
                             "history": hist,
                             "source": "uptimerobot",
                         }
@@ -540,22 +585,140 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
             {
                 "name": name,
                 "up": is_up,
+                "paused": False,
                 "ping_ms": ping_ms,
+                "uptime_24h": "",
                 "history": hist,
                 "source": "local",
             }
         )
 
     if items:
-        down_count = sum(1 for x in items if not x["up"])
+        down_count = sum(1 for x in items if (not x["up"] and not x.get("paused")))
         state.cache["services"] = {
             "status": "ok" if not errors else "partial",
             "down_count": down_count,
-            "items": items[:8],
+            "items": items[:10],
         }
     elif errors:
         logger.warning("服务监控拉取失败: %s", "; ".join(errors))
         state.cache["services"]["status"] = "error"
+
+
+# =============================================================================
+# 1B. Docker Engine 只读监控（/var/run/docker.sock:ro 全量容器状态矩阵）
+# =============================================================================
+_DEFAULT_CONTAINER_SHORT: dict[str, str] = {
+    "immich_server": "immich",
+    "immich_machine_learning": "immich-ml",
+    "immich_postgres": "immich-pg",
+    "immich_redis": "immich-rd",
+    "boe-dashboard": "boe-dash",
+    "watchtower-boe": "watchtower",
+    "beszel-agent": "beszel-agt",
+    "Home-Assistant": "ha",
+    "home-assistant": "ha",
+    "tun2socks-gateway": "tun2socks",
+    "alipan-tv-token": "alipan-tv",
+    "UniFi_Controller": "unifi",
+    "unifi_controller": "unifi",
+    "umami-app": "umami",
+    "rsshub-redis": "rss-redis",
+    "Bark-server": "bark",
+    "bark-server": "bark",
+    "HomeBridge": "homebridge",
+    "Bitwarden": "bitwarden",
+    "QingLong": "qinglong",
+    "Aria2-Pro": "aria2",
+    "aptv-bridge": "aptv",
+    "iCloudPD": "icloudpd",
+    "cloudflared2": "cf-tunnel2",
+    "cloudflared": "cf-tunnel",
+}
+
+
+def _shorten_container_name(raw_name: str, aliases: dict[str, str]) -> str:
+    clean = raw_name.lstrip("/").strip()
+    if clean in aliases:
+        return str(aliases[clean])
+    if clean in _DEFAULT_CONTAINER_SHORT:
+        return _DEFAULT_CONTAINER_SHORT[clean]
+    if clean.lower() in _DEFAULT_CONTAINER_SHORT:
+        return _DEFAULT_CONTAINER_SHORT[clean.lower()]
+    return clean[:12]
+
+
+async def fetch_docker_containers() -> None:
+    d_cfg = state.config.get("docker", {}) or {}
+    if d_cfg.get("enabled") is False:
+        state.cache["containers"]["status"] = "disabled"
+        return
+
+    sock_path = str(d_cfg.get("socket", "/var/run/docker.sock")).strip() or "/var/run/docker.sock"
+    if not Path(sock_path).exists():
+        state.cache["containers"]["status"] = "unconfigured"
+        return
+
+    aliases: dict[str, str] = d_cfg.get("aliases", {}) or {}
+    ignore_set = {str(x).strip().lower() for x in (d_cfg.get("ignore", []) or [])}
+    hide_set = {str(x).strip().lower() for x in (d_cfg.get("hide", []) or [])}
+
+    try:
+        transport = httpx.AsyncHTTPTransport(uds=sock_path)
+        async with httpx.AsyncClient(transport=transport, base_url="http://docker") as dclient:
+            r = await dclient.get("/containers/json", params={"all": "1"}, timeout=4.0)
+            if r.status_code != 200:
+                state.cache["containers"]["status"] = "error"
+                return
+            raw_list = r.json() or []
+
+        items_out: list[dict[str, Any]] = []
+        running_cnt = 0
+        down_cnt = 0
+
+        for c in raw_list:
+            names = c.get("Names") or []
+            raw_name = str(names[0] if names else c.get("Id", "")[:8]).lstrip("/")
+            if raw_name.lower() in hide_set:
+                continue
+            c_state = str(c.get("State", "")).lower()
+            c_status_txt = str(c.get("Status", ""))
+            is_unhealthy = "(unhealthy)" in c_status_txt.lower()
+            is_ignored = raw_name.lower() in ignore_set
+
+            if c_state == "running" and not is_unhealthy:
+                level = "ok"
+                running_cnt += 1
+            elif is_ignored and c_state in ("exited", "created", "paused"):
+                level = "muted"
+            else:
+                level = "down"
+                down_cnt += 1
+
+            items_out.append(
+                {
+                    "name": raw_name,
+                    "label": _shorten_container_name(raw_name, aliases),
+                    "state": "unhealthy" if is_unhealthy else c_state,
+                    "status_text": c_status_txt,
+                    "level": level,
+                }
+            )
+
+        # 异常项排最前，其余按精简名稳定排序，页面绝不跳动
+        level_rank = {"down": 0, "ok": 1, "muted": 2}
+        items_out.sort(key=lambda x: (level_rank.get(x["level"], 9), x["label"].lower()))
+
+        state.cache["containers"] = {
+            "status": "ok",
+            "total": len(items_out),
+            "running": running_cnt,
+            "down_count": down_cnt,
+            "items": items_out[:36],
+        }
+    except Exception as exc:
+        logger.warning("Docker 容器状态拉取失败: %s", exc)
+        state.cache["containers"]["status"] = "error"
 
 
 # =============================================================================
@@ -604,6 +767,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         power_ent = str(ha_cfg.get("power_entity", "")).strip()
         voltage_ent = str(ha_cfg.get("voltage_entity", "")).strip()
         current_ent = str(ha_cfg.get("current_entity", "")).strip()
+        today_cost_ent = str(ha_cfg.get("today_cost_entity", "")).strip()
         energy_ent = str(ha_cfg.get("energy_today_entity", "")).strip()
         month_ent = str(ha_cfg.get("month_charge_entity", "")).strip()
         year_usage_ent = str(ha_cfg.get("year_usage_entity", "")).strip()
@@ -614,6 +778,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             power_raw,
             volt_raw,
             curr_raw,
+            today_cost_raw,
             energy_raw,
             month_raw,
             year_u_raw,
@@ -622,6 +787,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             get_state(power_ent),
             get_state(voltage_ent),
             get_state(current_ent),
+            get_state(today_cost_ent),
             get_state(energy_ent),
             get_state(month_ent),
             get_state(year_usage_ent),
@@ -649,6 +815,13 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         if _valid(curr_raw):
             try:
                 current_a = f"{float(curr_raw['state']):.1f}A"
+            except ValueError:
+                pass
+
+        today_cost = ""
+        if _valid(today_cost_raw):
+            try:
+                today_cost = f"今日 ¥{float(today_cost_raw['state']):.2f}"
             except ValueError:
                 pass
 
@@ -680,21 +853,25 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         year_summary = " · ".join(year_parts)
 
         devices_out: list[dict[str, Any]] = []
-        dev_cfgs = (ha_cfg.get("devices", []) or [])[:6]
+        dev_cfgs = (ha_cfg.get("devices", []) or [])[:8]
+        now_ts = time.time()
+
         for dc in dev_cfgs:
             kind = str(dc.get("type", "standard")).strip().lower()
             name = str(dc.get("name", "设备"))
+            priority = str(dc.get("priority", "secondary")).strip().lower()
 
-            # 1) 多房间温湿度精密卡片（如客厅 + 网络柜）
+            # 1) 多房间温湿度精密卡片（如客厅 + 网络柜，支持隐藏低电量预警）
             if kind == "rooms":
                 rooms_cfg = (dc.get("rooms", []) or [])[:2]
                 room_rows: list[dict[str, Any]] = []
                 any_warn = False
                 for rc in rooms_cfg:
                     rname = str(rc.get("name", "房间"))
-                    t_raw, h_raw = await asyncio.gather(
+                    t_raw, h_raw, b_raw = await asyncio.gather(
                         get_state(str(rc.get("temp_entity", "")).strip()),
                         get_state(str(rc.get("humidity_entity", "")).strip()),
+                        get_state(str(rc.get("battery_entity", "")).strip()),
                     )
                     t_str = "--°"
                     r_warn = False
@@ -712,14 +889,30 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             h_str = f"{int(round(float(h_raw['state'])))}%"
                         except ValueError:
                             h_str = f"{h_raw['state']}%"
+                    low_batt = ""
+                    if _valid(b_raw):
+                        try:
+                            bv = int(round(float(b_raw["state"])))
+                            if bv <= 20:
+                                low_batt = f"电量{bv}%"
+                                r_warn = True
+                        except ValueError:
+                            pass
                     if r_warn:
                         any_warn = True
                     room_rows.append(
-                        {"name": rname, "temp": t_str, "humidity": h_str, "warn": r_warn}
+                        {
+                            "name": rname,
+                            "temp": t_str,
+                            "humidity": h_str,
+                            "low_batt": low_batt,
+                            "warn": r_warn,
+                        }
                     )
                 devices_out.append(
                     {
                         "type": "rooms",
+                        "priority": priority,
                         "name": name,
                         "rooms": room_rows,
                         "active": bool(room_rows),
@@ -756,6 +949,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 devices_out.append(
                     {
                         "type": "climates",
+                        "priority": priority,
                         "name": name,
                         "main": main_text,
                         "sub": sub_text,
@@ -766,16 +960,111 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 )
                 continue
 
-            # 3) 标准设备卡片（支持主实体 + 副实体 + 额外第三指标 + 可选洗烘次设备）
+            # 3) 阳台洗烘智能提醒状态机（工作中绿框高亮，完工 30 分钟内琥珀高亮提醒晾衣/取衣）
+            if kind == "laundry":
+                w_st_raw, w_rem_raw, d_st_raw, d_temp_raw = await asyncio.gather(
+                    get_state(str(dc.get("washer_entity", "")).strip()),
+                    get_state(str(dc.get("washer_remaining_entity", "")).strip()),
+                    get_state(str(dc.get("dryer_entity", "")).strip()),
+                    get_state(str(dc.get("dryer_temp_entity", "")).strip()),
+                )
+                remind_sec = int(dc.get("done_remind_minutes", 30)) * 60
+                w_state = str(w_st_raw.get("state", "")).lower() if _valid(w_st_raw) else "idle"
+                w_active_now = w_state not in ("off", "idle", "standby", "unavailable", "unknown", "")
+
+                if w_active_now:
+                    state.washer_running = True
+                    state.washer_done_ts = 0.0
+                elif state.washer_running:
+                    state.washer_running = False
+                    state.washer_done_ts = now_ts
+
+                d_active_now = False
+                d_temp_val: float | None = None
+                if _valid(d_st_raw):
+                    ds = str(d_st_raw["state"]).lower()
+                    d_active_now = ds not in ("off", "idle", "standby", "unavailable", "unknown", "")
+                if _valid(d_temp_raw):
+                    try:
+                        d_temp_val = float(d_temp_raw["state"])
+                        if d_temp_val >= float(dc.get("dryer_active_above", 35)):
+                            d_active_now = True
+                        elif state.dryer_running and d_temp_val > float(dc.get("dryer_cool_below", 28)):
+                            d_active_now = True
+                    except ValueError:
+                        pass
+
+                if d_active_now:
+                    state.dryer_running = True
+                    state.dryer_done_ts = 0.0
+                elif state.dryer_running:
+                    state.dryer_running = False
+                    state.dryer_done_ts = now_ts
+
+                w_done_left = int((state.washer_done_ts + remind_sec - now_ts) // 60) if state.washer_done_ts else -1
+                d_done_left = int((state.dryer_done_ts + remind_sec - now_ts) // 60) if state.dryer_done_ts else -1
+                if w_done_left < 0:
+                    state.washer_done_ts = 0.0
+                if d_done_left < 0:
+                    state.dryer_done_ts = 0.0
+
+                w_rem_txt = ""
+                if _valid(w_rem_raw):
+                    rem_u = (w_rem_raw.get("attributes") or {}).get("unit_of_measurement", "分")
+                    w_rem_txt = f"剩余 {w_rem_raw['state']}{rem_u}"
+
+                alert_kind = "idle"
+                if w_active_now and d_active_now:
+                    alert_kind = "running"
+                    main_text = "洗烘同时工作中"
+                    sub_text = " · ".join(
+                        x for x in (w_rem_txt, f"烘干 {int(round(d_temp_val))}°C" if d_temp_val else "") if x
+                    ) or "阳台设备运行中"
+                elif w_active_now:
+                    alert_kind = "running"
+                    w_map = {"washing": "洗衣工作中", "rinse": "漂洗工作中", "spin": "脱水工作中"}
+                    main_text = w_map.get(w_state, "洗衣机工作中")
+                    sub_text = w_rem_txt or "洗涤程序进行中"
+                elif d_active_now:
+                    alert_kind = "running"
+                    main_text = "烘干机工作中"
+                    sub_text = f"筒内 {int(round(d_temp_val))}°C" if d_temp_val else "烘干程序进行中"
+                elif d_done_left >= 0:
+                    alert_kind = "done"
+                    main_text = "烘干完成 · 请取衣"
+                    sub_text = f"请及时取出（提示剩 {max(1, d_done_left)} 分钟）"
+                elif w_done_left >= 0:
+                    alert_kind = "done"
+                    main_text = "洗衣完成 · 请晾衣"
+                    sub_text = f"请及时晾晒（提示剩 {max(1, w_done_left)} 分钟）"
+                else:
+                    main_text = "待机"
+                    sub_text = str(dc.get("static_sub", "洗衣 / 烘干"))
+
+                devices_out.append(
+                    {
+                        "type": "laundry",
+                        "priority": priority,
+                        "name": name,
+                        "main": main_text,
+                        "sub": sub_text,
+                        "alert_kind": alert_kind,
+                        "active": alert_kind == "running",
+                        "warn": alert_kind == "done",
+                    }
+                )
+                continue
+
+            # 4) 标准设备卡片（支持主实体 + 模式实体 + 副实体 + 第三指标）
             ent_id = str(dc.get("entity", "")).strip()
+            mode_ent_id = str(dc.get("mode_entity", "")).strip()
             sub_ent_id = str(dc.get("sub_entity", "")).strip()
             extra_sub_id = str(dc.get("extra_sub_entity", "")).strip()
-            sec_ent_id = str(dc.get("secondary_entity", "")).strip()
-            st_data, sub_data, extra_data, sec_data = await asyncio.gather(
+            st_data, mode_data, sub_data, extra_data = await asyncio.gather(
                 get_state(ent_id),
+                get_state(mode_ent_id),
                 get_state(sub_ent_id),
                 get_state(extra_sub_id),
-                get_state(sec_ent_id),
             )
 
             raw_s = st_data.get("state") if st_data else None
@@ -805,21 +1094,9 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     main_text = f"{prefix}{raw_s}{unit}".strip()
                 active = str(raw_s).lower() not in ("off", "idle", "standby", "unavailable")
 
-            # 次设备联动（例如干衣机温度 > 20°C 视为烘干运行中）
-            sec_sub = ""
-            if _valid(sec_data):
-                try:
-                    sv = float(sec_data["state"])
-                    sec_threshold = float(dc.get("secondary_active_above", 20))
-                    if sv > sec_threshold:
-                        active = True
-                        sec_prefix = str(dc.get("secondary_prefix", "烘干 "))
-                        sec_unit = str(dc.get("secondary_unit", "°C"))
-                        sec_sub = f"{sec_prefix}{int(round(sv))}{sec_unit}"
-                        if main_text in ("待机", "离线"):
-                            main_text = "烘干中"
-                except ValueError:
-                    pass
+            mode_badge = ""
+            if active and _valid(mode_data):
+                mode_badge = str(mode_data["state"]).strip()
 
             sub_parts: list[str] = []
             if _valid(sub_data):
@@ -834,8 +1111,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     "unit_of_measurement", ""
                 )
                 sub_parts.append(f"{ex_prefix}{extra_data['state']}{ex_unit}".strip())
-            if sec_sub:
-                sub_parts.append(sec_sub)
 
             sub_text = " · ".join(sub_parts) if sub_parts else str(dc.get("static_sub", ""))
 
@@ -854,8 +1129,10 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             devices_out.append(
                 {
                     "type": "standard",
+                    "priority": priority,
                     "name": name,
                     "main": main_text,
+                    "mode_badge": mode_badge,
                     "sub": sub_text or "状态正常",
                     "active": active,
                     "warn": is_warn,
@@ -868,6 +1145,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "power_history": power_hist,
             "voltage_v": voltage_v,
             "current_a": current_a,
+            "today_cost": today_cost,
             "energy_label": energy_label,
             "energy_today_kwh": energy_val,
             "month_charge": month_charge,
@@ -947,6 +1225,20 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
 _WEEKDAY_SHORT = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
 
+def _uv_level(uv: float | None) -> str:
+    if uv is None:
+        return ""
+    if uv < 3:
+        return "弱"
+    if uv < 6:
+        return "中等"
+    if uv < 8:
+        return "较强"
+    if uv < 11:
+        return "很强"
+    return "极强"
+
+
 async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
     w_cfg = state.config.get("weather", {}) or {}
     city = str(w_cfg.get("city", "武汉"))
@@ -959,8 +1251,8 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                 params={
                     "latitude": lat,
                     "longitude": lon,
-                    "current": "temperature_2m,relative_humidity_2m,weather_code",
-                    "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
+                    "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code",
+                    "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset",
                     "forecast_days": 4,
                     "timezone": "Asia/Shanghai",
                 },
@@ -980,8 +1272,11 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
         )
 
         temp = "--"
+        feels_like = "--"
         hum = "--"
         cond = "--"
+        uv_index = state.cache["weather"].get("uv_index")
+        uv_label = state.cache["weather"].get("uv_label", "")
         sunrise = state.cache["weather"].get("sunrise", "--:--")
         sunset = state.cache["weather"].get("sunset", "--:--")
         today_min = state.cache["weather"].get("today_min", "--")
@@ -994,6 +1289,8 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
             cur = mj.get("current", {})
             if cur.get("temperature_2m") is not None:
                 temp = str(int(round(float(cur["temperature_2m"]))))
+            if cur.get("apparent_temperature") is not None:
+                feels_like = str(int(round(float(cur["apparent_temperature"]))))
             if cur.get("relative_humidity_2m") is not None:
                 hum = str(int(round(float(cur["relative_humidity_2m"]))))
             code = int(cur.get("weather_code", -1))
@@ -1005,9 +1302,17 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
             tmaxs = daily.get("temperature_2m_max") or []
             tmins = daily.get("temperature_2m_min") or []
             precs = daily.get("precipitation_probability_max") or []
+            uvs = daily.get("uv_index_max") or []
             sunrises = daily.get("sunrise") or []
             sunsets = daily.get("sunset") or []
 
+            if uvs and uvs[0] is not None:
+                try:
+                    uv_v = round(float(uvs[0]), 1)
+                    uv_index = int(round(uv_v))
+                    uv_label = _uv_level(uv_v)
+                except ValueError:
+                    pass
             if sunrises and len(str(sunrises[0])) >= 16:
                 sunrise = str(sunrises[0])[11:16]
             if sunsets and len(str(sunsets[0])) >= 16:
@@ -1069,9 +1374,12 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                 "status": "ok",
                 "city": city,
                 "temp": temp,
+                "feels_like": feels_like,
                 "condition": cond,
                 "humidity": hum,
                 "pm25": pm25,
+                "uv_index": uv_index,
+                "uv_label": uv_label,
                 "sunrise": sunrise,
                 "sunset": sunset,
                 "today_min": today_min,
@@ -1082,7 +1390,10 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
         else:
             state.cache["weather"].update(
                 {
+                    "feels_like": feels_like,
                     "pm25": pm25,
+                    "uv_index": uv_index,
+                    "uv_label": uv_label,
                     "sunrise": sunrise,
                     "sunset": sunset,
                     "today_min": today_min,
@@ -1198,6 +1509,8 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
             elif info.get("l1") is not None:
                 load_str = f"负载 {float(info['l1']):.2f}"
 
+            uptime_str = _format_uptime(info.get("u"))
+
             servers_out.append(
                 {
                     "name": sname,
@@ -1207,6 +1520,7 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "mem": round(mem, 1),
                     "disk": round(disk, 1),
                     "temp": f"{temp_val}°C" if temp_val is not None else "",
+                    "uptime": uptime_str,
                     "load": load_str,
                     "net": net_str,
                 }
@@ -1414,9 +1728,11 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             logger.warning("UniFi stat/device 拉取失败: %s", state.unifi_last_error)
             return
 
-        # 解析 stat/health：WAN 实时吞吐、延迟、无线/有线客户端数
+        # 解析 stat/health：WAN 实时吞吐、www 外网延迟、无线/有线客户端数
         wan_rx = ""
         wan_tx = ""
+        wan_rx_bytes = 0.0
+        wan_tx_bytes = 0.0
         wan_latency_ms = None
         wifi_clients = 0
         lan_clients = 0
@@ -1425,15 +1741,29 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
                 sub_name = str(sub_item.get("subsystem", "")).lower()
                 if sub_name == "wan":
                     if sub_item.get("rx_bytes-r") is not None:
-                        wan_rx = _format_rate_bps(sub_item.get("rx_bytes-r"))
+                        wan_rx_bytes = float(sub_item.get("rx_bytes-r") or 0)
+                        wan_rx = _format_rate_bps(wan_rx_bytes)
                     if sub_item.get("tx_bytes-r") is not None:
-                        wan_tx = _format_rate_bps(sub_item.get("tx_bytes-r"))
+                        wan_tx_bytes = float(sub_item.get("tx_bytes-r") or 0)
+                        wan_tx = _format_rate_bps(wan_tx_bytes)
                     lat_v = sub_item.get("latency")
                     if lat_v is not None:
                         try:
                             wan_latency_ms = int(round(float(lat_v)))
                         except (TypeError, ValueError):
                             pass
+                elif sub_name == "www":
+                    if wan_latency_ms is None and sub_item.get("latency") is not None:
+                        try:
+                            wan_latency_ms = int(round(float(sub_item["latency"])))
+                        except (TypeError, ValueError):
+                            pass
+                    if not wan_rx and sub_item.get("rx_bytes-r") is not None:
+                        wan_rx_bytes = float(sub_item.get("rx_bytes-r") or 0)
+                        wan_rx = _format_rate_bps(wan_rx_bytes)
+                    if not wan_tx and sub_item.get("tx_bytes-r") is not None:
+                        wan_tx_bytes = float(sub_item.get("tx_bytes-r") or 0)
+                        wan_tx = _format_rate_bps(wan_tx_bytes)
                 elif sub_name == "wlan":
                     wifi_clients = int(sub_item.get("num_user", 0) or 0)
                 elif sub_name == "lan":
@@ -1453,6 +1783,7 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             raw_name = str(d.get("name") or d.get("model") or ip or "UniFi")
             name = str(aliases.get(ip) or aliases.get(raw_name) or raw_name)
             online = int(d.get("state", 0) or 0) == 1
+            upgradable = bool(d.get("upgradable", False))
             sys_stats = d.get("system-stats") or {}
             cpu = sys_stats.get("cpu")
             mem = sys_stats.get("mem")
@@ -1467,9 +1798,11 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             if dtype in ("ugw", "udm", "uxg") and (not wan_rx and not wan_tx):
                 wan1 = d.get("wan1") or {}
                 if wan1.get("rx_bytes-r") is not None:
-                    wan_rx = _format_rate_bps(wan1.get("rx_bytes-r"))
+                    wan_rx_bytes = float(wan1.get("rx_bytes-r") or 0)
+                    wan_rx = _format_rate_bps(wan_rx_bytes)
                 if wan1.get("tx_bytes-r") is not None:
-                    wan_tx = _format_rate_bps(wan1.get("tx_bytes-r"))
+                    wan_tx_bytes = float(wan1.get("tx_bytes-r") or 0)
+                    wan_tx = _format_rate_bps(wan_tx_bytes)
 
             # 计算交换机 PoE 实时总供电瓦数与活跃端口数
             dev_poe = 0.0
@@ -1501,7 +1834,9 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
                     sub_parts.append(f"{int(round(float(temp)))}°C")
                 if active_ports > 0:
                     sub_parts.append(f"{active_ports}口活跃")
-                sub = " · ".join(sub_parts) or (_format_uptime(uptime) or ip)
+                if uptime:
+                    sub_parts.append(_format_uptime(uptime))
+                sub = " · ".join(sub_parts[:2]) or ip
             elif dtype == "uap":
                 metric = f"{num_sta} 台连网"
                 sub = " · ".join(x for x in (cpu_tag, mem_tag) if x) or (_format_uptime(uptime) or ip)
@@ -1516,6 +1851,7 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
                     "type": dtype,
                     "order": type_order.get(dtype, 9),
                     "online": online,
+                    "upgradable": upgradable,
                     "metric": metric,
                     "sub": sub,
                 }
@@ -1525,6 +1861,11 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             wifi_clients = uap_clients_sum
         total_clients = wifi_clients + lan_clients if (wifi_clients or lan_clients) else uap_clients_sum
 
+        rx_hist, tx_hist = _record_wan_rate(
+            wan_rx_bytes * 8.0 / 1_000_000.0,
+            wan_tx_bytes * 8.0 / 1_000_000.0,
+        )
+
         devices_out.sort(key=lambda x: (x["order"], x["ip"]))
         state.unifi_last_error = ""
         state.cache["network"] = {
@@ -1533,8 +1874,10 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             "total_clients": total_clients,
             "wifi_clients": wifi_clients,
             "lan_clients": lan_clients,
-            "wan_rx": wan_rx,
-            "wan_tx": wan_tx,
+            "wan_rx": wan_rx or "0M",
+            "wan_tx": wan_tx or "0M",
+            "wan_rx_history": rx_hist,
+            "wan_tx_history": tx_hist,
             "wan_latency_ms": wan_latency_ms,
             "poe_total_w": round(poe_total_w, 1),
             "devices": devices_out[:6],
@@ -1635,6 +1978,7 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
         photos_landscape: list[dict[str, Any]] = []
         skipped_non_image = 0
 
+        today_d = datetime.now(TZ_CN).date()
         for a in assets:
             if str(a.get("type", "")).upper() != "IMAGE":
                 skipped_non_image += 1
@@ -1645,12 +1989,32 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
 
             raw_dt = str(exif.get("dateTimeOriginal") or a.get("fileCreatedAt") or "")
             date_label = raw_dt[:7].replace("-", ".") if len(raw_dt) >= 7 else ""
+            ago_label = ""
+            if len(raw_dt) >= 10:
+                try:
+                    p_date = date.fromisoformat(raw_dt[:10])
+                    diff_days = (today_d - p_date).days
+                    if diff_days >= 365:
+                        ago_label = f"{diff_days // 365}年前"
+                    elif diff_days >= 30:
+                        ago_label = f"{diff_days // 30}个月前"
+                    elif diff_days >= 1:
+                        ago_label = f"{diff_days}天前"
+                except ValueError:
+                    pass
             city = str(exif.get("city") or exif.get("state") or "").strip()
-            meta_parts = ["Immich"]
+            model = str(exif.get("model") or "").strip()
+            meta_parts: list[str] = []
             if date_label:
                 meta_parts.append(date_label)
+            if ago_label:
+                meta_parts.append(ago_label)
             if city:
                 meta_parts.append(city)
+            if model:
+                meta_parts.append(model[:22])
+            if not meta_parts:
+                meta_parts.append("Immich 精选")
 
             aid = str(a.get("id", ""))
             if not aid:
@@ -1714,6 +2078,7 @@ async def background_poller() -> None:
                 fetch_home_assistant(client),
                 fetch_beszel(client),
                 fetch_unifi(client),
+                fetch_docker_containers(),
             ]
             if now - last_svc >= svc_sec:
                 tasks.append(fetch_services(client))
@@ -1732,7 +2097,7 @@ async def background_poller() -> None:
 async def lifespan(_: FastAPI):
     state.cache["reminders"]["countdowns"] = compute_countdowns(state.config)
     task = asyncio.create_task(background_poller())
-    logger.info("BOE Dashboard V3 后端启动完成，配置文件: %s", CONFIG_PATH)
+    logger.info("BOE Dashboard V3.1 后端启动完成，配置文件: %s", CONFIG_PATH)
     try:
         yield
     finally:
@@ -2015,6 +2380,19 @@ async def discover_unifi() -> dict[str, Any]:
     except Exception as exc:
         result["devices_error"] = f"{type(exc).__name__}: {exc}"
     return result
+
+
+@app.get("/api/discover/docker")
+async def discover_docker() -> dict[str, Any]:
+    """辅助排查接口：查看 docker.sock 只读挂载连通性与全部容器名列表"""
+    await fetch_docker_containers()
+    d_cfg = state.config.get("docker", {}) or {}
+    sock_path = str(d_cfg.get("socket", "/var/run/docker.sock")).strip() or "/var/run/docker.sock"
+    return {
+        "socket_path": sock_path,
+        "socket_exists": Path(sock_path).exists(),
+        **state.cache["containers"],
+    }
 
 
 @app.get("/favicon.svg")
