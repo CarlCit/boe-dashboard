@@ -154,6 +154,8 @@ class DashboardState:
         self.service_history: dict[str, deque[int]] = {}
         self.beszel_token: str = ""
         self.beszel_token_ts: float = 0.0
+        self.unifi_cookies: dict[str, str] = {}
+        self.unifi_login_ts: float = 0.0
         self.cache: dict[str, Any] = {
             "weather": {
                 "status": "pending",
@@ -180,6 +182,12 @@ class DashboardState:
                 "devices": [],
             },
             "servers": {"status": "pending", "items": []},
+            "network": {
+                "status": "unconfigured",
+                "total_clients": 0,
+                "poe_total_w": 0.0,
+                "devices": [],
+            },
             "photos": {"status": "pending", "interval_sec": 45, "items": []},
             "reminders": {"todos": [], "countdowns": []},
         }
@@ -674,11 +682,23 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                 except (TypeError, ValueError):
                     pass
 
-            bw_mb = float(info.get("b", 0) or 0)
-            if bw_mb >= 1.0:
-                net_str = f"{bw_mb:.1f} MB/s"
+            # 兼容 Beszel 各版本网络吞吐字段：ns/nr(bytes/s), bb(bytes/s), b(MB/s)
+            bw_bytes = 0.0
+            if info.get("ns") is not None or info.get("nr") is not None:
+                bw_bytes = float(info.get("ns", 0) or 0) + float(info.get("nr", 0) or 0)
+            elif info.get("bb") is not None:
+                bw_bytes = float(info.get("bb", 0) or 0)
+            elif info.get("b") is not None:
+                bw_bytes = float(info.get("b", 0) or 0) * 1024 * 1024
+
+            if bw_bytes >= 1024 * 1024:
+                net_str = f"{bw_bytes / (1024 * 1024):.1f} MB/s"
+            elif bw_bytes >= 1024:
+                net_str = f"{bw_bytes / 1024:.1f} KB/s"
+            elif bw_bytes > 0:
+                net_str = f"{int(bw_bytes)} B/s"
             else:
-                net_str = f"{bw_mb * 1024:.1f} KB/s"
+                net_str = ""
 
             load_arr = info.get("la") or []
             load_str = ""
@@ -704,6 +724,149 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
     except Exception as exc:
         logger.warning("Beszel 拉取失败: %s", exc)
         state.cache["servers"]["status"] = "error"
+
+
+# =============================================================================
+# 4B. UniFi Controller API (:8443)：USG-3P / US-8-150W / U6-Pro / AC-IW
+# =============================================================================
+def _format_uptime(seconds: int | float | None) -> str:
+    if not seconds:
+        return ""
+    sec = int(seconds)
+    days = sec // 86400
+    hours = (sec % 86400) // 3600
+    if days >= 1:
+        return f"运行 {days}天"
+    return f"运行 {max(1, hours)}时"
+
+
+async def _ensure_unifi_session(
+    client: httpx.AsyncClient, base_url: str, username: str, password: str
+) -> dict[str, str]:
+    if state.unifi_cookies and (time.time() - state.unifi_login_ts) < 1800:
+        return state.unifi_cookies
+
+    for login_path in ("/api/login", "/api/auth/login"):
+        try:
+            r = await client.post(
+                f"{base_url}{login_path}",
+                json={"username": username, "password": password, "remember": True},
+                timeout=5.0,
+            )
+            if r.status_code == 200 and r.cookies:
+                state.unifi_cookies = dict(r.cookies)
+                state.unifi_login_ts = time.time()
+                return state.unifi_cookies
+        except Exception:
+            continue
+    return {}
+
+
+async def fetch_unifi(client: httpx.AsyncClient) -> None:
+    u_cfg = state.config.get("unifi", {}) or {}
+    base_url = str(u_cfg.get("url", "")).rstrip("/")
+    username = str(u_cfg.get("username", "")).strip()
+    password = str(u_cfg.get("password", "")).strip()
+    site = str(u_cfg.get("site", "default")).strip() or "default"
+    if not base_url or not username or not password:
+        state.cache["network"]["status"] = "unconfigured"
+        return
+
+    try:
+        cookies = await _ensure_unifi_session(client, base_url, username, password)
+        if not cookies:
+            state.cache["network"]["status"] = "auth_error"
+            return
+
+        r = await client.get(
+            f"{base_url}/api/s/{site}/stat/device",
+            cookies=cookies,
+            timeout=6.0,
+        )
+        if r.status_code == 401:
+            state.unifi_cookies = {}
+            cookies = await _ensure_unifi_session(client, base_url, username, password)
+            r = await client.get(
+                f"{base_url}/api/s/{site}/stat/device",
+                cookies=cookies,
+                timeout=6.0,
+            )
+        if r.status_code != 200:
+            state.cache["network"]["status"] = "error"
+            return
+
+        raw_devs = (r.json() or {}).get("data", []) or []
+        aliases: dict[str, str] = u_cfg.get("device_aliases", {}) or {}
+        type_order = {"ugw": 1, "udm": 1, "usw": 2, "uap": 3}
+
+        devices_out: list[dict[str, Any]] = []
+        total_clients = 0
+        poe_total_w = 0.0
+
+        for d in raw_devs:
+            ip = str(d.get("ip", "")).strip()
+            dtype = str(d.get("type", "")).lower()
+            raw_name = str(d.get("name") or d.get("model") or ip or "UniFi")
+            name = str(aliases.get(ip) or aliases.get(raw_name) or raw_name)
+            online = int(d.get("state", 0) or 0) == 1
+            sys_stats = d.get("system-stats") or {}
+            cpu = sys_stats.get("cpu")
+            temp = d.get("general_temperature")
+            uptime = d.get("uptime")
+
+            num_sta = int(d.get("num_sta", 0) or 0)
+            if dtype == "uap":
+                total_clients += num_sta
+
+            # 计算交换机 PoE 实时总供电瓦数
+            dev_poe = 0.0
+            for p in d.get("port_table") or []:
+                if p.get("poe_enable"):
+                    try:
+                        dev_poe += float(p.get("poe_power", 0) or 0)
+                    except (TypeError, ValueError):
+                        pass
+            if dev_poe > 0:
+                poe_total_w += dev_poe
+
+            if not online:
+                metric = "离线"
+                sub = ip
+            elif dtype in ("ugw", "udm"):
+                metric = f"CPU {int(round(float(cpu)))}%" if cpu is not None else "在线"
+                sub = _format_uptime(uptime) or ip
+            elif dtype == "usw":
+                metric = f"PoE {dev_poe:.1f}W" if dev_poe > 0 else "在线"
+                sub = f"{int(round(float(temp)))}°C" if temp else (_format_uptime(uptime) or ip)
+            elif dtype == "uap":
+                metric = f"{num_sta} 台连网"
+                sub = f"CPU {int(round(float(cpu)))}%" if cpu is not None else (_format_uptime(uptime) or ip)
+            else:
+                metric = "在线"
+                sub = ip
+
+            devices_out.append(
+                {
+                    "name": name,
+                    "ip": ip,
+                    "type": dtype,
+                    "order": type_order.get(dtype, 9),
+                    "online": online,
+                    "metric": metric,
+                    "sub": sub,
+                }
+            )
+
+        devices_out.sort(key=lambda x: (x["order"], x["ip"]))
+        state.cache["network"] = {
+            "status": "ok",
+            "total_clients": total_clients,
+            "poe_total_w": round(poe_total_w, 1),
+            "devices": devices_out[:6],
+        }
+    except Exception as exc:
+        logger.warning("UniFi Controller 拉取失败: %s", exc)
+        state.cache["network"]["status"] = "error"
 
 
 # =============================================================================
@@ -827,6 +990,7 @@ async def background_poller() -> None:
             tasks = [
                 fetch_home_assistant(client),
                 fetch_beszel(client),
+                fetch_unifi(client),
             ]
             if now - last_svc >= svc_sec:
                 tasks.append(fetch_services(client))
@@ -950,6 +1114,41 @@ async def discover_ha_entities() -> dict[str, Any]:
             "weathers": weathers,
             "recommended_entities": matched[:80],
         }
+
+
+@app.get("/api/discover/immich")
+async def discover_immich() -> dict[str, Any]:
+    """辅助排查接口：查看 Immich 连通性、相册列表及照片数，定位画框未出图原因"""
+    im_cfg = state.config.get("immich", {}) or {}
+    base_url = str(im_cfg.get("url", "")).rstrip("/")
+    api_key = str(im_cfg.get("api_key", "")).strip()
+    if not base_url or not api_key:
+        return {"error": "请先在 config.yaml 中配置 immich.url 和 api_key"}
+
+    headers = {"x-api-key": api_key, "Accept": "application/json"}
+    try:
+        async with httpx.AsyncClient(verify=False) as client:
+            ar = await client.get(f"{base_url}/api/albums", headers=headers, timeout=6.0)
+            albums = []
+            if ar.status_code == 200:
+                for alb in ar.json() or []:
+                    albums.append(
+                        {
+                            "id": alb.get("id"),
+                            "name": alb.get("albumName"),
+                            "asset_count": alb.get("assetCount"),
+                        }
+                    )
+            return {
+                "configured_album_name": im_cfg.get("album_name"),
+                "configured_album_id": im_cfg.get("album_id"),
+                "albums_http_status": ar.status_code,
+                "albums": albums,
+                "cached_photos_status": state.cache["photos"].get("status"),
+                "cached_photos_count": len(state.cache["photos"].get("items") or []),
+            }
+    except Exception as exc:
+        return {"error": f"连接 Immich 失败: {exc}"}
 
 
 @app.get("/")
