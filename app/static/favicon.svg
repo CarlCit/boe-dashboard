@@ -1,14 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#211f1c"/>
-  <rect x="7" y="11" width="50" height="36" rx="6" fill="#f2eee6"/>
-  <!-- 左侧 3:4 画框缩影 -->
-  <rect x="11" y="15" width="18" height="28" rx="3" fill="#b87c66"/>
-  <path d="M11 33 Q17 29 23 32 T29 31 L29 43 L11 43 Z" fill="#2c333b"/>
-  <!-- 右侧信息卡片缩影 -->
-  <rect x="32" y="15" width="21" height="7" rx="2" fill="#e2dbd0"/>
-  <circle cx="35.5" cy="18.5" r="1.6" fill="#2f7a53"/>
-  <rect x="32" y="25" width="21" height="8" rx="2" fill="#e2dbd0"/>
-  <rect x="32" y="36" width="21" height="7" rx="2" fill="#e2dbd0"/>
-  <!-- 极简画屏底座 -->
-  <rect x="22" y="51" width="20" height="3.2" rx="1.6" fill="#c8bfb0"/>
+  <!-- 原木色极简扁平外框 (1.5:1 横屏画框，透明底色) -->
+  <rect x="2" y="12" width="60" height="40" rx="2" fill="#CFA068"/>
+  <!-- 标志性浅灰白卡纸内衬 -->
+  <rect x="6.5" y="16.5" width="51" height="31" rx="0.8" fill="#DDE0E4"/>
+  <!-- 深炭黑横屏显示区（下沿留白匹配真机比例） -->
+  <rect x="10.5" y="20" width="43" height="21.5" fill="#151517"/>
+  <!-- 左下角纯矢量 IO 标志 -->
+  <rect x="11" y="43" width="1.3" height="3" rx="0.3" fill="#232326"/>
+  <circle cx="14.8" cy="44.5" r="1.45" fill="none" stroke="#232326" stroke-width="1.15"/>
 </svg>
