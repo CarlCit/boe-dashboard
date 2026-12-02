@@ -319,8 +319,6 @@ class DashboardState:
         self.service_history: dict[str, deque[int]] = {}
         self.power_history: deque[int] = deque(maxlen=72)
         self.power_hist_ts: float = 0.0
-        self.server_cpu_history: dict[str, deque[float]] = {}
-        self.server_hist_ts: dict[str, float] = {}
         self.wan_rx_history: deque[float] = deque(maxlen=60)
         self.wan_tx_history: deque[float] = deque(maxlen=60)
         self.wan_hist_ts: float = 0.0
@@ -422,19 +420,6 @@ def _record_power_point(val: int) -> list[int]:
     elif state.power_history:
         state.power_history[-1] = val
     return list(state.power_history)
-
-
-def _record_server_cpu(name: str, cpu: float) -> list[float]:
-    now = time.time()
-    dq = state.server_cpu_history.setdefault(name, deque(maxlen=48))
-    last_ts = state.server_hist_ts.get(name, 0.0)
-    val = round(cpu, 1)
-    if len(dq) < 12 or (now - last_ts) >= 60:
-        dq.append(val)
-        state.server_hist_ts[name] = now
-    elif dq:
-        dq[-1] = val
-    return list(dq)
 
 
 def _record_wan_rate(rx_mbps: float, tx_mbps: float) -> tuple[list[float], list[float]]:
@@ -1592,7 +1577,6 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
             cpu = float(info.get("cpu", 0) or 0)
             mem = float(info.get("mp", 0) or 0)
             disk = float(info.get("dp", 0) or 0)
-            cpu_hist = _record_server_cpu(sname, cpu)
             # 新版 Beszel 中 info.t 为 CPU 线程数，真实温度字段为 dt
             raw_temp = info.get("dt")
             temp_val = None
@@ -1636,7 +1620,6 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "name": sname,
                     "online": str(rec.get("status", "")).lower() == "up",
                     "cpu": round(cpu, 1),
-                    "cpu_history": cpu_hist,
                     "mem": round(mem, 1),
                     "disk": round(disk, 1),
                     "temp": f"{temp_val}°C" if temp_val is not None else "",
@@ -1781,11 +1764,40 @@ def _format_rate_bps(bytes_per_sec: float | int | None) -> str:
     except (TypeError, ValueError):
         return ""
     if bps <= 0:
-        return "0M"
+        return "0 Kbps"
+    if bps >= 1_000_000_000:
+        return f"{bps / 1_000_000_000:.2f} Gbps"
     if bps >= 1_000_000:
         mbps = bps / 1_000_000.0
-        return f"{mbps:.1f}M" if mbps < 100 else f"{int(round(mbps))}M"
-    return f"{max(1, int(round(bps / 1000.0)))}K"
+        return f"{mbps:.1f} Mbps" if mbps < 100 else f"{int(round(mbps))} Mbps"
+    return f"{max(1, int(round(bps / 1000.0)))} Kbps"
+
+
+def _extract_unifi_temp(dev: dict[str, Any]) -> int | None:
+    """提取 UniFi 设备有效温度（°C），兼容 general_temperature 与 temperatures 数组"""
+    raw = dev.get("general_temperature")
+    if raw is not None:
+        try:
+            tv = float(raw)
+            if 10 <= tv <= 115:
+                return int(round(tv))
+        except (TypeError, ValueError):
+            pass
+    temps = dev.get("temperatures")
+    if isinstance(temps, list):
+        vals: list[float] = []
+        for item in temps:
+            v = item.get("value") if isinstance(item, dict) else item
+            if v is not None:
+                try:
+                    fv = float(v)
+                    if 10 <= fv <= 115:
+                        vals.append(fv)
+                except (TypeError, ValueError):
+                    pass
+        if vals:
+            return int(round(max(vals)))
+    return None
 
 
 async def fetch_unifi(_: httpx.AsyncClient) -> None:
@@ -1910,7 +1922,7 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             sys_stats = d.get("system-stats") or {}
             cpu = sys_stats.get("cpu")
             mem = sys_stats.get("mem")
-            temp = d.get("general_temperature")
+            temp_c = _extract_unifi_temp(d)
             uptime = d.get("uptime")
 
             num_sta = int(d.get("num_sta", 0) or 0)
@@ -1946,34 +1958,24 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             up_tag = _format_uptime(uptime)
 
             if not online:
-                metric = "离线"
-                sub = ip
                 hero_val = "离线"
                 hero_label = ""
                 right_lines = [ip]
             elif dtype in ("ugw", "udm", "uxg"):
-                metric = " · ".join(x for x in (cpu_tag, mem_tag) if x) or "在线"
-                sub = up_tag or ip
                 hero_val = f"{int(round(float(cpu)))}%" if cpu is not None else "在线"
                 hero_label = "CPU" if cpu is not None else ""
                 right_lines = [x for x in (mem_tag, up_tag or ip) if x]
             elif dtype == "usw":
-                metric = f"PoE {dev_poe:.1f}W" if dev_poe > 0 else "在线"
-                t_str = f"{int(round(float(temp)))}°C" if temp else ""
                 p_str = f"{active_ports}口活跃" if active_ports > 0 else ""
-                sub = " · ".join(x for x in (t_str, p_str) if x) or (up_tag or ip)
                 hero_val = f"{dev_poe:.1f}W" if dev_poe > 0 else "在线"
                 hero_label = "PoE" if dev_poe > 0 else ""
-                right_lines = [x for x in (t_str, p_str) if x] or [up_tag or ip]
+                # 温度已统一在卡片右上角温区变色展示，右下角改显活跃端口与运行天数/内存
+                right_lines = [x for x in (p_str, up_tag or mem_tag or ip) if x] or [ip]
             elif dtype == "uap":
-                metric = f"{num_sta} 台连网"
-                sub = " · ".join(x for x in (cpu_tag, mem_tag) if x) or (up_tag or ip)
                 hero_val = f"{num_sta}"
                 hero_label = "台连网"
                 right_lines = [x for x in (cpu_tag, mem_tag) if x] or [up_tag or ip]
             else:
-                metric = "在线"
-                sub = ip
                 hero_val = "在线"
                 hero_label = ""
                 right_lines = [ip]
@@ -1986,11 +1988,10 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
                     "order": type_order.get(dtype, 9),
                     "online": online,
                     "upgradable": upgradable,
+                    "temp_c": temp_c,
                     "hero_val": hero_val,
                     "hero_label": hero_label,
                     "right_lines": right_lines[:2],
-                    "metric": metric,
-                    "sub": sub,
                 }
             )
 
@@ -2011,8 +2012,8 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             "total_clients": total_clients,
             "wifi_clients": wifi_clients,
             "lan_clients": lan_clients,
-            "wan_rx": wan_rx or "0M",
-            "wan_tx": wan_tx or "0M",
+            "wan_rx": wan_rx or "0 Kbps",
+            "wan_tx": wan_tx or "0 Kbps",
             "wan_rx_history": rx_hist,
             "wan_tx_history": tx_hist,
             "wan_latency_ms": wan_latency_ms,
@@ -2234,7 +2235,7 @@ async def background_poller() -> None:
 async def lifespan(_: FastAPI):
     state.cache["reminders"]["countdowns"] = compute_countdowns(state.config)
     task = asyncio.create_task(background_poller())
-    logger.info("BOE Dashboard V3.2 后端启动完成，配置文件: %s", CONFIG_PATH)
+    logger.info("BOE Dashboard V3.3 后端启动完成，配置文件: %s", CONFIG_PATH)
     try:
         yield
     finally:
@@ -2508,7 +2509,7 @@ async def discover_unifi() -> dict[str, Any]:
                         "ip": d.get("ip"),
                         "state": d.get("state"),
                         "num_sta": d.get("num_sta"),
-                        "temp": d.get("general_temperature"),
+                        "temp": _extract_unifi_temp(d),
                     }
                     for d in devs
                 ]
