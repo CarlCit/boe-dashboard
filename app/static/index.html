@@ -961,19 +961,6 @@
       return `${ms}ms`;
     }
 
-    // 统一将速率规整为完整 Gbps / Mbps / Kbps（平滑兼容后端旧简写缓存如 28K / 1.4M）
-    function fmtRateLabel(raw) {
-      const s = String(raw || "").trim();
-      if (!s) return "0 Kbps";
-      if (/bps$/i.test(s)) return s;
-      const m = /^([\d.]+)\s*([KMG])$/i.exec(s);
-      if (m) {
-        const u = m[2].toUpperCase();
-        return `${m[1]} ${u}bps`;
-      }
-      return s;
-    }
-
     function fmtMbpsPeak(mbps) {
       if (!mbps || mbps <= 0) return "";
       if (mbps >= 1000) return `峰值 ${(mbps / 1000).toFixed(2)} Gbps`;
@@ -1043,35 +1030,28 @@
       return out;
     }
 
-    function buildSparklineSVG(values, opts) {
-      const cfg = opts || {};
-      const w = cfg.width || 240;
-      const h = cfg.height || 32;
-      const stroke = cfg.stroke || "var(--spark-power)";
-      const fill = cfg.fill || "";
+    function buildPowerSparkSVG(values) {
+      const w = 280;
+      const h = 32;
       const padX = 3;
       const padY = 3.5;
       const pts = Array.isArray(values) && values.length >= 2 ? values : (values && values.length === 1 ? [values[0], values[0]] : []);
       if (!pts.length) {
         return '<div class="power-spark-empty">暂无实时功率波形</div>';
       }
-      const minV = cfg.min != null ? cfg.min : Math.min.apply(null, pts);
-      const maxV = cfg.max != null ? cfg.max : Math.max.apply(null, pts);
+      const minV = Math.min.apply(null, pts);
+      const maxV = Math.max.apply(null, pts);
       const span = Math.max(1, maxV - minV);
-      const usableW = w - padX * 2;
-      const stepX = usableW / Math.max(1, pts.length - 1);
+      const stepX = (w - padX * 2) / Math.max(1, pts.length - 1);
       const coords = pts.map((v, i) => [+(padX + i * stepX).toFixed(1), +(h - padY - ((v - minV) / span) * (h - padY * 2)).toFixed(1)]);
       const polyPoints = coords.map(c => `${c[0]},${c[1]}`).join(" ");
       const last = coords[coords.length - 1];
-      const firstX = coords[0][0];
-      const lastX = last[0];
-      let areaHtml = "";
-      if (fill) areaHtml = `<path d="M${firstX},${h} L${polyPoints.replace(/ /g, " L")} L${lastX},${h} Z" fill="${fill}"/>`;
+      const areaD = `M${coords[0][0]},${h} L${polyPoints.replace(/ /g, " L")} L${last[0]},${h} Z`;
       return `
         <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-          ${areaHtml}
-          <polyline points="${polyPoints}" fill="none" stroke="${stroke}" stroke-width="${cfg.strokeWidth || 1.7}" stroke-linecap="round" stroke-linejoin="round"/>
-          ${cfg.dot ? `<circle cx="${last[0]}" cy="${last[1]}" r="2.4" fill="${stroke}"/>` : ""}
+          <path d="${areaD}" fill="var(--spark-power-fill)"/>
+          <polyline points="${polyPoints}" fill="none" stroke="var(--spark-power)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="${last[0]}" cy="${last[1]}" r="2.4" fill="var(--spark-power)"/>
         </svg>
       `;
     }
@@ -1509,12 +1489,10 @@
       if (ha.today_cost) r1Parts.push(`<strong>${esc(ha.today_cost)}</strong>`);
       r1Parts.push(`${esc(ha.energy_label || "昨日")} <strong>${esc(ha.energy_today_kwh != null ? ha.energy_today_kwh : "--")} 度</strong>`);
       document.getElementById("billRow1").innerHTML = r1Parts.join('<span class="bill-sep">·</span>');
-      const r2Parts = [ha.month_short || ha.month_charge, ha.year_charge_short || (ha.year_summary ? `年 ${ha.year_summary}` : "")].filter(Boolean);
+      const r2Parts = [ha.month_short, ha.year_charge_short].filter(Boolean);
       document.getElementById("billRow2").innerHTML = r2Parts.map(esc).join('<span class="bill-sep">·</span>');
 
-      document.getElementById("powerSpark").innerHTML = buildSparklineSVG(ha.power_history || [], {
-        width: 280, height: 32, stroke: "var(--spark-power)", fill: "var(--spark-power-fill)", strokeWidth: 1.7, dot: true,
-      });
+      document.getElementById("powerSpark").innerHTML = buildPowerSparkSVG(ha.power_history || []);
 
       const devs = ha.devices || [];
       const primaries = devs.filter(d => d.priority === "primary");
@@ -1595,13 +1573,8 @@
       document.getElementById("serversList").innerHTML = srvList.length
         ? srvList.slice(0, 2).map(n => {
             const metaItems = [];
-            let tNum = n.temp_c != null ? Number(n.temp_c) : null;
-            if (tNum == null && n.temp) {
-              const tm = /(\d{2,3})/.exec(String(n.temp));
-              if (tm) tNum = Number(tm[1]);
-            }
-            if (tNum != null && !isNaN(tNum)) {
-              metaItems.push(`<span class="net-temp ${srvTempLevelClass(tNum)}">${Math.round(tNum)}°C</span>`);
+            if (n.temp_c != null) {
+              metaItems.push(`<span class="net-temp ${srvTempLevelClass(n.temp_c)}">${n.temp_c}°C</span>`);
             } else if (n.traffic_total) {
               metaItems.push(`<span class="srv-traffic">${esc(n.traffic_total)}</span>`);
             }
@@ -1639,8 +1612,8 @@
       const wanBar = document.getElementById("wanWaveBar");
       if (net.status === "ok") {
         wanBar.style.display = "grid";
-        document.getElementById("wanRxVal").textContent = `↓ ${fmtRateLabel(net.wan_rx)}`;
-        document.getElementById("wanTxVal").textContent = `↑ ${fmtRateLabel(net.wan_tx)}`;
+        document.getElementById("wanRxVal").textContent = `↓ ${net.wan_rx || "0 Kbps"}`;
+        document.getElementById("wanTxVal").textContent = `↑ ${net.wan_tx || "0 Kbps"}`;
         const rxArr = net.wan_rx_history || [];
         const txArr = net.wan_tx_history || [];
         const tsArr = net.wan_ts_history || [];
@@ -1660,21 +1633,9 @@
       const netArea = document.getElementById("networkArea");
       if (netList.length) {
         netArea.innerHTML = `<div class="net-grid">${netList.slice(0, 4).map(d => {
-          const rawLines = Array.isArray(d.right_lines) && d.right_lines.length ? d.right_lines.slice() : (d.sub ? [d.sub] : []);
-          let tempVal = d.temp_c != null ? Number(d.temp_c) : null;
-          // 兼容旧版缓存：若 right_lines 中包含温度项且无 temp_c，则自动提取到右上角并去重
-          if (tempVal == null) {
-            for (let i = 0; i < rawLines.length; i++) {
-              const tm = /^(\d{2,3})\s*°C$/.exec(String(rawLines[i] || "").trim());
-              if (tm) {
-                tempVal = Number(tm[1]);
-                rawLines.splice(i, 1);
-                break;
-              }
-            }
-          }
-          const tempHtml = (tempVal != null && !isNaN(tempVal))
-            ? `<span class="net-temp ${tempLevelClass(tempVal)}">${Math.round(tempVal)}°C</span>`
+          const rightLines = Array.isArray(d.right_lines) ? d.right_lines : [];
+          const tempHtml = d.temp_c != null
+            ? `<span class="net-temp ${tempLevelClass(d.temp_c)}">${d.temp_c}°C</span>`
             : "";
           const upgHtml = d.upgradable ? '<span class="upg-tag">可升级</span>' : "";
           const topRightHtml = (tempHtml || upgHtml)
@@ -1691,11 +1652,11 @@
               </div>
               <div class="net-body">
                 <div class="net-hero">
-                  <span class="net-hero-val">${esc(d.hero_val || d.metric || "")}</span>
+                  <span class="net-hero-val">${esc(d.hero_val || "")}</span>
                   ${d.hero_label ? `<span class="net-hero-lbl">${esc(d.hero_label)}</span>` : ""}
                 </div>
                 <div class="net-right">
-                  ${rawLines.map(l => `<span>${esc(l)}</span>`).join("")}
+                  ${rightLines.map(l => `<span>${esc(l)}</span>`).join("")}
                 </div>
               </div>
             </div>
@@ -1811,7 +1772,10 @@
       const sleep = document.getElementById("sleepOverlay");
       const sleepInner = document.getElementById("sleepInner");
       const ox = burnOffset[0], oy = burnOffset[1];
-      if (vw > vh && vw < 1500) {
+      // 全终端统一 1920x1080 基准画布：仅精确 1920x1080 直出 1:1；
+      // 索尼电视 (960x540@2x)、盒子 (1280x720@1.5x)、MacBook、2K/真4K (3840x2160@1x) 均采用原生矢量 zoom 等比缩放，确保字号与布局比例 100% 一致
+      const isNative1080 = Math.abs(vw - 1920) <= 2 && Math.abs(vh - 1080) <= 2;
+      if (vw > vh && !isNative1080) {
         const sc = Math.min(vw / 1920, vh / 1080);
         const leftPad = Math.max(0, (vw - 1920 * sc) / 2);
         const topPad = Math.max(0, (vh - 1080 * sc) / 2);

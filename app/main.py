@@ -190,7 +190,6 @@ def compute_rhythm(now: datetime, cfg: dict[str, Any]) -> list[dict[str, Any]]:
                 "label": label,
                 "days": days_left,
                 "urgent": days_left <= int(ev.get("urgent_days", 2)),
-                "kind": "monthly",
             }
         )
 
@@ -207,12 +206,11 @@ def compute_rhythm(now: datetime, cfg: dict[str, Any]) -> list[dict[str, Any]]:
                 "label": label,
                 "days": days_left,
                 "urgent": days_left <= 3,
-                "kind": "holiday",
             }
         )
 
     items.sort(key=lambda x: x["days"])
-    return items[:4]
+    return [{k: v for k, v in it.items() if k != "days"} for it in items[:4]]
 
 
 # 二十四节气近似公历日期与极简类纸物候短句（误差 <= 1 天，零外部依赖）
@@ -378,8 +376,8 @@ class DashboardState:
                 "today_cost": "",
                 "energy_label": "昨日用电",
                 "energy_today_kwh": "--",
-                "month_charge": "",
-                "year_summary": "",
+                "month_short": "",
+                "year_charge_short": "",
                 "devices": [],
             },
             "servers": {"status": "pending", "items": []},
@@ -543,7 +541,6 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                     "format": "json",
                     "response_times": "1",
                     "response_times_limit": "1",
-                    "custom_uptime_ratios": "1-7",
                 },
                 timeout=10.0,
             )
@@ -559,8 +556,6 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                     is_up = status_code == 2
                     rt_list = m.get("response_times") or []
                     ping_ms = int(rt_list[0].get("value", 0)) if (rt_list and is_up) else None
-                    ratio_raw = str(m.get("custom_uptime_ratio", "") or "")
-                    uptime_24h = ratio_raw.split("-")[0] if ratio_raw else ""
                     hist = (
                         [2] * 8
                         if is_paused
@@ -573,9 +568,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                             "up": is_up,
                             "paused": is_paused,
                             "ping_ms": ping_ms,
-                            "uptime_24h": uptime_24h,
                             "history": hist,
-                            "source": "uptimerobot",
                         }
                     )
             else:
@@ -607,9 +600,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                 "up": is_up,
                 "paused": False,
                 "ping_ms": ping_ms,
-                "uptime_24h": "",
                 "history": hist,
-                "source": "local",
             }
         )
 
@@ -858,7 +849,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         today_cost_ent = str(ha_cfg.get("today_cost_entity", "")).strip()
         energy_ent = str(ha_cfg.get("energy_today_entity", "")).strip()
         month_ent = str(ha_cfg.get("month_charge_entity", "")).strip()
-        year_usage_ent = str(ha_cfg.get("year_usage_entity", "")).strip()
         year_charge_ent = str(ha_cfg.get("year_charge_entity", "")).strip()
         energy_label = str(ha_cfg.get("energy_label", "昨日用电")).strip() or "昨日用电"
 
@@ -869,7 +859,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             today_cost_raw,
             energy_raw,
             month_raw,
-            year_u_raw,
             year_c_raw,
         ) = await asyncio.gather(
             get_state(power_ent),
@@ -878,7 +867,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             get_state(today_cost_ent),
             get_state(energy_ent),
             get_state(month_ent),
-            get_state(year_usage_ent),
             get_state(year_charge_ent),
         )
 
@@ -920,25 +908,19 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             except ValueError:
                 energy_val = str(energy_raw["state"])
 
-        month_charge = ""
+        month_short = ""
         if _valid(month_raw):
             try:
-                month_charge = f"上月 ¥{float(month_raw['state']):.1f}"
+                month_short = f"月 ¥{float(month_raw['state']):.1f}"
             except ValueError:
-                month_charge = str(month_raw["state"])
+                month_short = str(month_raw["state"])
 
-        year_parts: list[str] = []
-        if _valid(year_u_raw):
-            try:
-                year_parts.append(f"{int(round(float(year_u_raw['state'])))}度")
-            except ValueError:
-                pass
+        year_charge_short = ""
         if _valid(year_c_raw):
             try:
-                year_parts.append(f"¥{int(round(float(year_c_raw['state'])))}")
+                year_charge_short = f"年 ¥{int(round(float(year_c_raw['state'])))}"
             except ValueError:
                 pass
-        year_summary = " · ".join(year_parts)
 
         devices_out: list[dict[str, Any]] = []
         dev_cfgs = (ha_cfg.get("devices", []) or [])[:8]
@@ -1199,7 +1181,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "label": sub_prefix.strip() or "指标",
                         "raw": str(sub_data["state"]),
                         "unit": sub_unit,
-                        "text": f"{sub_prefix}{sub_data['state']}{sub_unit}".strip(),
                     }
                 )
             if _valid(extra_data):
@@ -1213,7 +1194,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "label": ex_prefix.strip() or "指标",
                         "raw": str(extra_data["state"]),
                         "unit": ex_unit,
-                        "text": f"{ex_prefix}{extra_data['state']}{ex_unit}".strip(),
                     }
                 )
 
@@ -1302,14 +1282,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 }
             )
 
-        month_short = month_charge.replace("上月 ", "月 ") if month_charge else ""
-        year_charge_short = ""
-        if _valid(year_c_raw):
-            try:
-                year_charge_short = f"年 ¥{int(round(float(year_c_raw['state'])))}"
-            except ValueError:
-                pass
-
         state.cache["home_assistant"] = {
             "status": "ok",
             "power_w": power_val,
@@ -1319,9 +1291,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "today_cost": today_cost,
             "energy_label": energy_label,
             "energy_today_kwh": energy_val,
-            "month_charge": month_charge,
             "month_short": month_short,
-            "year_summary": year_summary,
             "year_charge_short": year_charge_short,
             "devices": devices_out,
         }
@@ -1743,7 +1713,6 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "disk": round(disk, 1),
                     "temp": f"{temp_val}°C" if temp_val is not None else "",
                     "temp_c": temp_val,
-                    "temp_warn": bool(temp_val is not None and temp_val >= 75),
                     "disk_warn": bool(disk >= 85.0),
                     "mem_warn": bool(mem >= 90.0),
                     "traffic_total": traffic_total,
@@ -1932,33 +1901,20 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
         return
 
     try:
-        cookies, csrf, api_prefix, attempts = await _ensure_unifi_session(
-            base_url, username, password
-        )
-        if not cookies:
-            err_status, err_msg = _classify_unifi_error(attempts)
-            state.cache["network"]["status"] = err_status
-            state.cache["network"]["error"] = err_msg
-            logger.warning("UniFi 登录失败: %s", state.unifi_last_error)
-            return
-
-        req_headers = {"Accept": "application/json"}
-        if csrf:
-            req_headers["X-Csrf-Token"] = csrf
-
+        r = None
+        r_health = None
         async with httpx.AsyncClient(verify=False, follow_redirects=False) as uclient:
-            dev_url = f"{base_url}{api_prefix}/api/s/{site}/stat/device"
-            health_url = f"{base_url}{api_prefix}/api/s/{site}/stat/health"
-            r = await uclient.get(dev_url, cookies=cookies, headers=req_headers, timeout=6.0)
-            if r.status_code in (401, 403):
-                state.unifi_cookies = {}
+            for force_login in (False, True):
+                if force_login:
+                    state.unifi_cookies = {}
                 cookies, csrf, api_prefix, attempts = await _ensure_unifi_session(
-                    base_url, username, password, force=True
+                    base_url, username, password, force=force_login
                 )
                 if not cookies:
                     err_status, err_msg = _classify_unifi_error(attempts)
                     state.cache["network"]["status"] = err_status
                     state.cache["network"]["error"] = err_msg
+                    logger.warning("UniFi 登录失败: %s", state.unifi_last_error)
                     return
                 req_headers = {"Accept": "application/json"}
                 if csrf:
@@ -1966,17 +1922,17 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
                 dev_url = f"{base_url}{api_prefix}/api/s/{site}/stat/device"
                 health_url = f"{base_url}{api_prefix}/api/s/{site}/stat/health"
                 r = await uclient.get(dev_url, cookies=cookies, headers=req_headers, timeout=6.0)
+                if r.status_code not in (401, 403):
+                    if r.status_code == 200:
+                        try:
+                            r_health = await uclient.get(
+                                health_url, cookies=cookies, headers=req_headers, timeout=5.0
+                            )
+                        except Exception:
+                            r_health = None
+                    break
 
-            r_health = None
-            if r.status_code == 200:
-                try:
-                    r_health = await uclient.get(
-                        health_url, cookies=cookies, headers=req_headers, timeout=5.0
-                    )
-                except Exception:
-                    r_health = None
-
-        if r.status_code != 200:
+        if r is None or r.status_code != 200:
             msg = _parse_unifi_error_msg(r)
             state.unifi_last_error = f"stat/device HTTP {r.status_code}: {msg}"
             state.cache["network"]["status"] = "forbidden" if r.status_code == 403 else "error"
@@ -2139,6 +2095,10 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
         )
 
         devices_out.sort(key=lambda x: (x["order"], x["ip"]))
+        clean_devices = [
+            {k: v for k, v in item.items() if k not in ("order", "ip")}
+            for item in devices_out[:6]
+        ]
         state.unifi_last_error = ""
         state.cache["network"] = {
             "status": "ok",
@@ -2153,7 +2113,7 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             "wan_ts_history": ts_hist,
             "wan_latency_ms": wan_latency_ms,
             "poe_total_w": round(poe_total_w, 1),
-            "devices": devices_out[:6],
+            "devices": clean_devices,
         }
     except Exception as exc:
         state.unifi_last_error = f"{type(exc).__name__}: {exc}"
