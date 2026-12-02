@@ -701,24 +701,52 @@ async def fetch_docker_containers() -> None:
                     m_ec = _EXIT_CODE_RE.search(c_status_txt)
                     if m_ec:
                         exit_code = int(m_ec.group(1))
-                    # 仅对少数非运行态容器补一次 inspect，精确拿到 ExitCode / OOMKilled / Error
+                    restart_policy = ""
+                    stopped_days = 0.0
+                    # 仅对少数非运行态容器补一次 inspect，精确拿到 ExitCode / OOMKilled / Error / RestartPolicy / FinishedAt
                     if cid:
                         try:
                             ir = await dclient.get(f"/containers/{cid}/json", timeout=2.0)
                             if ir.status_code == 200:
-                                st_obj = (ir.json() or {}).get("State") or {}
+                                ij = ir.json() or {}
+                                st_obj = ij.get("State") or {}
+                                hc_obj = ij.get("HostConfig") or {}
                                 if st_obj.get("ExitCode") is not None:
                                     exit_code = int(st_obj["ExitCode"])
                                 oom_killed = bool(st_obj.get("OOMKilled", False))
                                 state_error = str(st_obj.get("Error", "") or "").strip()
+                                rp = hc_obj.get("RestartPolicy") or {}
+                                restart_policy = str(rp.get("Name", "") or "").lower()
+                                fin_at = str(st_obj.get("FinishedAt", "") or "").strip()
+                                if fin_at and not fin_at.startswith("0001-"):
+                                    try:
+                                        fin_dt = datetime.fromisoformat(fin_at.replace("Z", "+00:00"))
+                                        stopped_days = max(
+                                            0.0,
+                                            (datetime.now(timezone.utc) - fin_dt).total_seconds() / 86400.0,
+                                        )
+                                    except ValueError:
+                                        pass
                         except Exception:
                             pass
 
-                    # 0 = 正常退出；143 = 收到 docker stop SIGTERM 优雅停止；created/paused 为人工未启动
+                    # 判定手动/长期停用（显示但变灰沉底）：
+                    # 1) ignore 名单或 created/paused；
+                    # 2) 无 OOM/引擎报错且退出码为正常/停止信号（0/130/137/143，含 docker stop 10s 超时 SIGKILL）；
+                    # 3) 配置了 always/unless-stopped 却安静处于 exited（非 restarting），说明是人工手动停止；
+                    # 4) 无 OOM/引擎报错且已连续停机 >= 7 天（长期闲置停用容器，非突发故障）。
+                    no_fatal_err = not oom_killed and not state_error
                     graceful_stop = (
                         is_ignored
                         or c_state in ("created", "paused")
-                        or (exit_code in (0, 143) and not oom_killed and not state_error)
+                        or (
+                            no_fatal_err
+                            and (
+                                exit_code in (0, 130, 137, 143)
+                                or restart_policy in ("always", "unless-stopped")
+                                or stopped_days >= 7.0
+                            )
+                        )
                     )
                     if graceful_stop:
                         level = "stopped"

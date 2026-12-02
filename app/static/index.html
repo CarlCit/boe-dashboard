@@ -500,38 +500,39 @@
     .fill-disk { background: var(--bar-fill-disk); }
     .fill-warn { background: var(--status-warn) !important; }
 
-    /* WAN 实时网速非线性波动条（左列加宽完整显示 Mbps/Kbps） */
+    /* WAN 实时网速非线性波动条（左列双行居中完整显示 Mbps/Kbps，右列顶栏图例+延迟峰值 / 下方独立波形） */
     .wan-wave-bar {
       display: grid;
-      grid-template-columns: 212px 1fr;
+      grid-template-columns: 214px 1fr;
       align-items: center;
-      gap: 12px;
-      padding: 7.5px 12px;
+      gap: 14px;
+      padding: 7px 12px;
       border-radius: 10px;
       background: var(--bg-card-subtle);
       flex: 1;
       min-height: 54px;
     }
-    .wan-stats { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; min-width: 0; }
-    .wan-stats > * + * { margin-top: 3px; }
-    .wan-title { font-size: 11px; font-weight: 500; color: var(--text-muted); display: flex; align-items: center; }
-    .wan-rates { display: flex; align-items: baseline; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+    .wan-stats { display: flex; flex-direction: column; justify-content: center; font-variant-numeric: tabular-nums; min-width: 0; }
+    .wan-stats > * + * { margin-top: 4px; }
+    .wan-title { font-size: 11px; font-weight: 500; color: var(--text-muted); line-height: 1.2; }
+    .wan-rates { display: flex; align-items: baseline; font-size: 14px; font-weight: 600; line-height: 1.2; white-space: nowrap; }
     .wan-rates > * + * { margin-left: 10px; }
     .wan-rx-val { color: var(--spark-rx); }
     .wan-tx-val { color: var(--spark-tx); }
-    .wan-legend { display: flex; align-items: center; font-size: 10.5px; font-weight: 500; color: var(--text-muted); }
+
+    .wan-chart-col { display: flex; flex-direction: column; justify-content: space-between; height: 100%; min-width: 0; min-height: 42px; }
+    .wan-chart-col > * + * { margin-top: 3px; }
+    .wan-chart-head { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 500; color: var(--text-muted); line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .wan-chart-head > * + * { margin-left: 8px; }
+    .wan-legend { display: inline-flex; align-items: center; }
     .wan-leg-item { display: inline-flex; align-items: center; }
     .wan-leg-item + .wan-leg-item { margin-left: 10px; }
     .leg-line-rx { width: 14px; height: 2px; border-radius: 1px; background: var(--spark-rx); margin-right: 5px; flex-shrink: 0; }
     .leg-line-tx { width: 15px; height: 2px; background: repeating-linear-gradient(90deg, var(--spark-tx) 0 4px, transparent 4px 7px); margin-right: 5px; flex-shrink: 0; }
+    .wan-peak-tag { white-space: nowrap; }
 
-    .wan-chart-box { position: relative; width: 100%; height: 42px; display: flex; align-items: center; }
+    .wan-chart-box { width: 100%; height: 30px; display: flex; align-items: center; }
     .wan-chart-box svg { width: 100%; height: 100%; overflow: visible; }
-    .wan-peak-tag {
-      position: absolute; top: -2px; right: 2px;
-      font-size: 10.5px; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums;
-      pointer-events: none;
-    }
 
     /* 4 台 UniFi 核心设备卡：左上名 + 右上温区变色标/升级标 + 下排左右重心居中 */
     .net-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -854,14 +855,18 @@
                 <span class="wan-rx-val" id="wanRxVal">↓ 0 Kbps</span>
                 <span class="wan-tx-val" id="wanTxVal">↑ 0 Kbps</span>
               </div>
-              <div class="wan-legend">
-                <span class="wan-leg-item"><span class="leg-line-rx"></span>下行</span>
-                <span class="wan-leg-item"><span class="leg-line-tx"></span>上行</span>
-              </div>
             </div>
-            <div class="wan-chart-box">
-              <span class="wan-peak-tag" id="wanPeakTag"></span>
-              <div style="width:100%;height:100%;" id="wanSvgWrap"></div>
+            <div class="wan-chart-col">
+              <div class="wan-chart-head">
+                <div class="wan-legend">
+                  <span class="wan-leg-item"><span class="leg-line-rx"></span>下行</span>
+                  <span class="wan-leg-item"><span class="leg-line-tx"></span>上行</span>
+                </div>
+                <span class="wan-peak-tag" id="wanPeakTag"></span>
+              </div>
+              <div class="wan-chart-box">
+                <div style="width:100%;height:100%;" id="wanSvgWrap"></div>
+              </div>
             </div>
           </div>
           <div id="networkArea"></div>
@@ -1027,7 +1032,7 @@
     // 非线性平方根缩放双曲线：平时低流量舒展起伏，大峰值依然凸显，两侧保留内缩防圆点裁切
     function buildDualWaveSVG(rxArr, txArr, w, h) {
       const width = w || 540;
-      const height = h || 42;
+      const height = h || 30;
       const rx = Array.isArray(rxArr) && rxArr.length >= 2 ? rxArr : [0, 0];
       const tx = Array.isArray(txArr) && txArr.length >= 2 ? txArr : [0, 0];
       const scale = v => Math.sqrt(Math.max(0, v));
