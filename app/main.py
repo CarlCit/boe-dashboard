@@ -321,7 +321,9 @@ class DashboardState:
         self.power_hist_ts: float = 0.0
         self.wan_rx_history: deque[float] = deque(maxlen=60)
         self.wan_tx_history: deque[float] = deque(maxlen=60)
+        self.wan_ts_history: deque[str] = deque(maxlen=60)
         self.wan_hist_ts: float = 0.0
+        self.beszel_traffic_cache: dict[str, tuple[float, str]] = {}
         # 洗衣机 / 烘干机运行与完工 30 分钟提醒状态机
         self.washer_running: bool = False
         self.washer_done_ts: float = 0.0
@@ -391,6 +393,7 @@ class DashboardState:
                 "wan_tx": "",
                 "wan_rx_history": [],
                 "wan_tx_history": [],
+                "wan_ts_history": [],
                 "wan_latency_ms": None,
                 "poe_total_w": 0.0,
                 "devices": [],
@@ -422,18 +425,37 @@ def _record_power_point(val: int) -> list[int]:
     return list(state.power_history)
 
 
-def _record_wan_rate(rx_mbps: float, tx_mbps: float) -> tuple[list[float], list[float]]:
+def _record_wan_rate(rx_mbps: float, tx_mbps: float) -> tuple[list[float], list[float], list[str]]:
     now = time.time()
+    ts_str = datetime.now(TZ_CN).strftime("%H:%M")
     rx_v = round(max(0.0, rx_mbps), 2)
     tx_v = round(max(0.0, tx_mbps), 2)
     if len(state.wan_rx_history) < 16 or (now - state.wan_hist_ts) >= 30:
         state.wan_rx_history.append(rx_v)
         state.wan_tx_history.append(tx_v)
+        state.wan_ts_history.append(ts_str)
         state.wan_hist_ts = now
     elif state.wan_rx_history:
         state.wan_rx_history[-1] = rx_v
         state.wan_tx_history[-1] = tx_v
-    return list(state.wan_rx_history), list(state.wan_tx_history)
+        state.wan_ts_history[-1] = ts_str
+    return list(state.wan_rx_history), list(state.wan_tx_history), list(state.wan_ts_history)
+
+
+def _format_bytes_compact(num_bytes: float | int | None, with_space: bool = False) -> str:
+    """将字节数格式化为紧凑流量字符串（如 394 GB / 310G / 1.2 TB）"""
+    if not num_bytes or num_bytes <= 0:
+        return ""
+    b = float(num_bytes)
+    tb = b / (1024 ** 4)
+    gb = b / (1024 ** 3)
+    mb = b / (1024 ** 2)
+    if tb >= 1.0:
+        return f"{tb:.2f} TB" if with_space else f"{tb:.1f}T"
+    if gb >= 1.0:
+        val = f"{gb:.1f}" if gb < 100 else f"{int(round(gb))}"
+        return f"{val} GB" if with_space else f"{val}G"
+    return f"{max(1, int(round(mb)))} MB" if with_space else f"{max(1, int(round(mb)))}M"
 
 
 def compute_countdowns(
@@ -1200,6 +1222,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             warn_below = dc.get("warn_below")
             warn_above = dc.get("warn_above")
             is_warn = bool(dc.get("warn", False))
+            alert_level = ""
+            is_tds_dev = "tds" in str(dc.get("prefix", "")).lower() or "净水" in name
             try:
                 num_check = float(sub_data["state"]) if _valid(sub_data) else float(raw_s)
                 if warn_below is not None and num_check <= float(warn_below):
@@ -1208,6 +1232,21 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     is_warn = True
             except (TypeError, ValueError):
                 pass
+
+            # 净水器出水 TDS 专属阶梯告警：>=20 黄色提醒，>=30 红色告警
+            if is_tds_dev and _valid(st_data):
+                try:
+                    tds_out_num = float(st_data["state"])
+                    if tds_out_num >= 30.0:
+                        is_warn = True
+                        alert_level = "err"
+                    elif tds_out_num >= 20.0:
+                        is_warn = True
+                        alert_level = "warn"
+                except (TypeError, ValueError):
+                    pass
+            if is_warn and not alert_level:
+                alert_level = "warn"
 
             # 自动提取：1) 双滤芯百分比进度条；2) 室内空气质量等级；3) 净水器实时脱盐率
             filters_out: list[dict[str, Any]] = []
@@ -1259,6 +1298,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     "sub": sub_text or "状态正常",
                     "active": active,
                     "warn": is_warn,
+                    "alert_level": alert_level,
                 }
             )
 
@@ -1564,6 +1604,51 @@ async def _ensure_beszel_token(client: httpx.AsyncClient, base_url: str, email: 
     return ""
 
 
+async def _fetch_beszel_traffic_total(
+    client: httpx.AsyncClient, base_url: str, token: str, system_id: str
+) -> str:
+    """从 Beszel system_stats 最新记录中提取主网卡开机累计总流量（60秒缓存）"""
+    if not system_id:
+        return ""
+    now = time.time()
+    cached = state.beszel_traffic_cache.get(system_id)
+    if cached and (now - cached[0]) < 60.0:
+        return cached[1]
+    result = cached[1] if cached else ""
+    try:
+        r = await client.get(
+            f"{base_url}/api/collections/system_stats/records",
+            params={
+                "perPage": 1,
+                "sort": "-created",
+                "filter": f'system="{system_id}" && type="1m"',
+            },
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=4.0,
+        )
+        if r.status_code == 200:
+            items = (r.json() or {}).get("items") or []
+            ni = ((items[0].get("stats") or {}).get("ni") or {}) if items else {}
+            if isinstance(ni, dict) and ni:
+                skip_prefixes = ("lo", "docker", "veth", "br-", "virbr", "tailscale", "tun", "wg")
+                best_bytes = 0.0
+                for ifname, arr in ni.items():
+                    if not isinstance(arr, list) or len(arr) < 4:
+                        continue
+                    low = str(ifname).lower()
+                    if any(low.startswith(p) for p in skip_prefixes):
+                        continue
+                    total_b = float(arr[2] or 0) + float(arr[3] or 0)
+                    if total_b > best_bytes:
+                        best_bytes = total_b
+                if best_bytes > 0:
+                    result = f"流量 {_format_bytes_compact(best_bytes)}"
+    except Exception:
+        pass
+    state.beszel_traffic_cache[system_id] = (now, result)
+    return result
+
+
 async def fetch_beszel(client: httpx.AsyncClient) -> None:
     bz_cfg = state.config.get("beszel", {}) or {}
     base_url = str(bz_cfg.get("url", "")).rstrip("/")
@@ -1642,6 +1727,12 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                 load_str = f"负载 {float(info['l1']):.2f}"
 
             uptime_str = _format_uptime(info.get("u"))
+            # 无温度传感器的主机（如云 VPS），补充网卡开机累计总流量
+            traffic_total = ""
+            if temp_val is None:
+                traffic_total = await _fetch_beszel_traffic_total(
+                    client, base_url, token, str(rec.get("id", ""))
+                )
 
             servers_out.append(
                 {
@@ -1651,9 +1742,11 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "mem": round(mem, 1),
                     "disk": round(disk, 1),
                     "temp": f"{temp_val}°C" if temp_val is not None else "",
+                    "temp_c": temp_val,
                     "temp_warn": bool(temp_val is not None and temp_val >= 75),
                     "disk_warn": bool(disk >= 85.0),
                     "mem_warn": bool(mem >= 90.0),
+                    "traffic_total": traffic_total,
                     "uptime": uptime_str,
                     "load": load_str,
                     "net": net_str,
@@ -1990,9 +2083,22 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
                 hero_label = ""
                 right_lines = [ip]
             elif dtype in ("ugw", "udm", "uxg"):
-                hero_val = f"{int(round(float(cpu)))}%" if cpu is not None else "在线"
-                hero_label = "CPU" if cpu is not None else ""
-                right_lines = [x for x in (mem_tag, up_tag or ip) if x]
+                # 优先展示网关本次运行累计 WAN 总流量（下行/上行），无流量数据时回退 CPU
+                wan_obj = d.get("wan1") or d.get("uplink") or {}
+                gw_rx = float(wan_obj.get("rx_bytes") or 0)
+                gw_tx = float(wan_obj.get("tx_bytes") or 0)
+                gw_total = gw_rx + gw_tx if (gw_rx > 0 or gw_tx > 0) else float(d.get("bytes") or 0)
+                if gw_total > 0:
+                    hero_val = _format_bytes_compact(gw_total, with_space=True)
+                    hero_label = "总流量"
+                    flow_detail = ""
+                    if gw_rx > 0 or gw_tx > 0:
+                        flow_detail = f"↓{_format_bytes_compact(gw_rx)} ↑{_format_bytes_compact(gw_tx)}"
+                    right_lines = [x for x in (flow_detail, up_tag or mem_tag or ip) if x]
+                else:
+                    hero_val = f"{int(round(float(cpu)))}%" if cpu is not None else "在线"
+                    hero_label = "CPU" if cpu is not None else ""
+                    right_lines = [x for x in (mem_tag, up_tag or ip) if x]
             elif dtype == "usw":
                 p_str = f"{active_ports}口活跃" if active_ports > 0 else ""
                 hero_val = f"{dev_poe:.1f}W" if dev_poe > 0 else "在线"
@@ -2027,7 +2133,7 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             wifi_clients = uap_clients_sum
         total_clients = wifi_clients + lan_clients if (wifi_clients or lan_clients) else uap_clients_sum
 
-        rx_hist, tx_hist = _record_wan_rate(
+        rx_hist, tx_hist, ts_hist = _record_wan_rate(
             wan_rx_bytes * 8.0 / 1_000_000.0,
             wan_tx_bytes * 8.0 / 1_000_000.0,
         )
@@ -2044,6 +2150,7 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             "wan_tx": wan_tx or "0 Kbps",
             "wan_rx_history": rx_hist,
             "wan_tx_history": tx_hist,
+            "wan_ts_history": ts_hist,
             "wan_latency_ms": wan_latency_ms,
             "poe_total_w": round(poe_total_w, 1),
             "devices": devices_out[:6],
@@ -2263,7 +2370,7 @@ async def background_poller() -> None:
 async def lifespan(_: FastAPI):
     state.cache["reminders"]["countdowns"] = compute_countdowns(state.config)
     task = asyncio.create_task(background_poller())
-    logger.info("BOE Dashboard V3.3 后端启动完成，配置文件: %s", CONFIG_PATH)
+    logger.info("BOE Dashboard V3.4 后端启动完成，配置文件: %s", CONFIG_PATH)
     try:
         yield
     finally:
