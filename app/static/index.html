@@ -87,7 +87,7 @@
     body::before {
       content: "";
       position: fixed;
-      inset: 0;
+      top: 0; right: 0; bottom: 0; left: 0;
       pointer-events: none;
       opacity: 0.03;
       background-image: radial-gradient(#000 0.6px, transparent 0.6px);
@@ -122,12 +122,12 @@
       border: 1px solid var(--border-hairline);
     }
 
-    .photo-slide { position: absolute; inset: 0; opacity: 0; transition: opacity 1.6s ease-in-out; overflow: hidden; }
+    .photo-slide { position: absolute; top: 0; right: 0; bottom: 0; left: 0; opacity: 0; transition: opacity 1.6s ease-in-out; overflow: hidden; }
     .photo-slide.active { opacity: 1; z-index: 1; }
 
     .photo-bg-blur {
       position: absolute;
-      inset: -24px;
+      top: -24px; right: -24px; bottom: -24px; left: -24px;
       background-size: cover;
       background-position: center;
       filter: blur(30px) brightness(0.68) saturate(0.95);
@@ -136,7 +136,7 @@
     }
     .photo-slide.landscape .photo-bg-blur { display: block; }
 
-    .photo-fg-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+    .photo-fg-wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; }
     .photo-fg-img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; transform: scale(1.02); transition: transform 14s ease-out; }
     .photo-slide.active .photo-fg-img { transform: scale(1); }
     .photo-slide.landscape .photo-fg-wrap { padding: 56px 24px 245px 24px; }
@@ -145,9 +145,9 @@
       object-fit: contain; border-radius: 12px; box-shadow: 0 18px 46px rgba(0, 0, 0, 0.45); transform: none;
     }
 
-    .photo-night-dim { position: absolute; inset: 0; background: #000; opacity: var(--photo-dim); pointer-events: none; z-index: 2; transition: opacity 0.9s ease; }
+    .photo-night-dim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; opacity: var(--photo-dim); pointer-events: none; z-index: 2; transition: opacity 0.9s ease; }
     .photo-vignette {
-      position: absolute; inset: 0;
+      position: absolute; top: 0; right: 0; bottom: 0; left: 0;
       background: linear-gradient(180deg, rgba(15,14,12,0.16) 0%, rgba(15,14,12,0.0) 28%, rgba(15,14,12,0.16) 60%, rgba(12,11,10,0.89) 100%);
       pointer-events: none; z-index: 3;
     }
@@ -590,7 +590,7 @@
        23:00 纯黑极简助眠休息屏
        ========================================================================== */
     .sleep-overlay {
-      position: fixed; inset: 0; z-index: 800; background: #000000; color: #a8a093;
+      position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 800; background: #000000; color: #a8a093;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       opacity: 0; pointer-events: none; transition: opacity 1.2s ease;
     }
@@ -614,6 +614,60 @@
     .ctrl-dock:hover { opacity: 1; }
     .ctrl-btn { border: none; background: rgba(255, 255, 255, 0.14); color: #f5f2eb; font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
     .ctrl-btn:hover { background: rgba(255, 255, 255, 0.25); }
+
+    /* Chrome 78 WebView 兼容：电视高 DPI (960x540 @ 2x) 自动按 1920x1080 点对点等比渲染 */
+    html.tv-scaled body { overflow: hidden; }
+    html.tv-scaled .board {
+      width: 1920px;
+      height: 1080px;
+      transform-origin: 0 0;
+    }
+    html.tv-scaled .sleep-overlay {
+      width: 1920px;
+      height: 1080px;
+      right: auto;
+      bottom: auto;
+      transform-origin: 0 0;
+    }
+    /* Chrome 78 Flex gap 兼容兜底 */
+    .header-badges > * + * { margin-left: 6px; }
+    .header-badges { gap: 0; }
+    .svc-left > * + * { margin-left: 5.5px; }
+    .svc-left { gap: 0; }
+    .svc-right > * + * { margin-left: 5px; }
+    .svc-right { gap: 0; }
+    .hb-bars > * + * { margin-left: 1.2px; }
+    .hb-bars { gap: 0; }
+    .dk-item > * + * { margin-left: 5px; }
+    .dk-item { gap: 0; }
+    .card-title > * + * { margin-left: 7px; }
+    .card-title { gap: 0; }
+    .srv-meta > * + * { margin-left: 8px; }
+    .srv-meta { gap: 0; }
+    .srv-name-wrap > * + * { margin-left: 6px; }
+    .srv-name-wrap { gap: 0; }
+    .wan-rates > * + * { margin-left: 9px; }
+    .wan-rates { gap: 0; }
+    .net-top-left > * + * { margin-left: 5px; }
+    .net-top-left { gap: 0; }
+    .climate-dots > * + * { margin-left: 3px; }
+    .climate-dots { gap: 0; }
+    .ha-v32 > * + * { margin-top: 8px; }
+    .ha-v32 { gap: 0; }
+    .infra-wrap > * + * { margin-top: 8px; }
+    .infra-wrap { gap: 0; }
+    .hero-right > * + * { margin-top: 7px; }
+    .hero-right { gap: 0; }
+    .sub-col-list > * + * { margin-top: 5px; }
+    .sub-col-list { gap: 0; }
+    .photo-bottom-stack > * + * { margin-top: 11px; }
+    .photo-bottom-stack { gap: 0; }
+    .w-now-top > * + * { margin-left: 6px; }
+    .w-now-top { gap: 0; }
+    .clock-date > * + * { margin-left: 7px; }
+    .clock-date { gap: 0; }
+    .p-main-row > * + * { margin-left: 4px; }
+    .p-main-row { gap: 0; }
   </style>
 </head>
 <body>
@@ -854,7 +908,7 @@
     slideA.querySelector(".photo-fg-img").src = FALLBACK_BG;
 
     function esc(str) {
-      return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      return String((str != null ? str : "")).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
     function fmtPing(ms) {
@@ -1137,12 +1191,12 @@
       const w = data.weather || {};
       const city = w.city || "武汉";
       document.getElementById("weatherCond").textContent = `${city} ${w.condition || "--"}`;
-      document.getElementById("weatherTemp").textContent = `${w.temp ?? "--"}°`;
+      document.getElementById("weatherTemp").textContent = `${(w.temp != null ? w.temp : "--")}°`;
       const uvTxt = w.uv_index != null ? `UV ${w.uv_index}${w.uv_label || ""}` : "UV --";
-      document.getElementById("weatherSub").textContent = `体感 ${w.feels_like ?? "--"}° · ${uvTxt}`;
-      document.getElementById("weatherSub2").textContent = `湿度 ${w.humidity ?? "--"}% · PM2.5 ${w.pm25 ?? "--"}`;
+      document.getElementById("weatherSub").textContent = `体感 ${(w.feels_like != null ? w.feels_like : "--")}° · ${uvTxt}`;
+      document.getElementById("weatherSub2").textContent = `湿度 ${(w.humidity != null ? w.humidity : "--")}% · PM2.5 ${(w.pm25 != null ? w.pm25 : "--")}`;
       document.getElementById("sunTimes").textContent = `☀ ${w.sunrise || "--:--"}   ☾ ${w.sunset || "--:--"}`;
-      document.getElementById("todayRange").textContent = `今日 ${w.today_min ?? "--"}° ~ ${w.today_max ?? "--"}°`;
+      document.getElementById("todayRange").textContent = `今日 ${(w.today_min != null ? w.today_min : "--")}° ~ ${(w.today_max != null ? w.today_max : "--")}°`;
 
       const fc = w.forecast || [];
       if (fc.length) {
@@ -1161,8 +1215,8 @@
       const tm = w.tomorrow || {};
       document.getElementById("sleepTomorrowLabel").textContent = `明日天气 · ${city}`;
       document.getElementById("sleepTomorrowCond").textContent = tm.condition || "--";
-      document.getElementById("sleepTomorrowTemp").textContent = `${tm.temp_min ?? "--"}° ~ ${tm.temp_max ?? "--"}°`;
-      document.getElementById("sleepTomorrowPrecip").textContent = `降水 ${tm.precip_prob ?? "--"}%`;
+      document.getElementById("sleepTomorrowTemp").textContent = `${(tm.temp_min != null ? tm.temp_min : "--")}° ~ ${(tm.temp_max != null ? tm.temp_max : "--")}°`;
+      document.getElementById("sleepTomorrowPrecip").textContent = `降水 ${(tm.precip_prob != null ? tm.precip_prob : "--")}%`;
       document.getElementById("sleepTomorrowTip").textContent = tm.tip || "祝你今夜好梦";
 
       // 2. 服务与容器（仅公网服务中断描整卡红框；容器自动灰/红分明）
@@ -1262,11 +1316,11 @@
 
       // 3. 家居环境（左主右副均衡）
       const ha = data.home_assistant || {};
-      document.getElementById("powerW").textContent = ha.power_w ?? "--";
+      document.getElementById("powerW").textContent = (ha.power_w != null ? ha.power_w : "--");
       document.getElementById("powerElec").textContent = [ha.voltage_v, ha.current_a].filter(Boolean).join(" · ");
       const r1Parts = [];
       if (ha.today_cost) r1Parts.push(`<strong>${esc(ha.today_cost)}</strong>`);
-      r1Parts.push(`${esc(ha.energy_label || "昨日")} <strong>${esc(ha.energy_today_kwh ?? "--")}度</strong>`);
+      r1Parts.push(`${esc(ha.energy_label || "昨日")} <strong>${esc((ha.energy_today_kwh != null ? ha.energy_today_kwh : "--"))}度</strong>`);
       document.getElementById("billRow1").innerHTML = r1Parts.join(" · ");
       const r2Parts = [ha.month_short || ha.month_charge, ha.year_charge_short || (ha.year_summary ? `年 ${ha.year_summary}` : "")].filter(Boolean);
       document.getElementById("billRow2").textContent = r2Parts.join(" · ");
@@ -1449,15 +1503,15 @@
             <div class="solar-top">
               <div class="solar-term-badge">
                 <span class="solar-term-pill">${esc(dn.term || "节气")}</span>
-                <span>第 ${dn.term_day ?? "--"} 天</span>
+                <span>第 ${(dn.term_day != null ? dn.term_day : "--")} 天</span>
               </div>
-              <div class="solar-next">距${esc(dn.next_term || "下节气")} ${dn.days_to_next ?? "--"} 天</div>
+              <div class="solar-next">距${esc(dn.next_term || "下节气")} ${(dn.days_to_next != null ? dn.days_to_next : "--")} 天</div>
             </div>
             <div class="solar-quote">“${esc(dn.quote || "日日是好日，顺时安好")}”</div>
             <div class="year-progress-wrap">
               <div class="year-progress-meta">
                 <span>${dn.year || ""} 年${wkTag ? ` · ${wkTag}` : ""} · 第 ${dn.day_of_year || "--"} 天</span>
-                <span>年度 ${dn.year_progress ?? "--"}%</span>
+                <span>年度 ${(dn.year_progress != null ? dn.year_progress : "--")}%</span>
               </div>
               <div class="progress-track">
                 <div class="progress-fill fill-year" style="width:${Math.min(100, dn.year_progress || 0)}%"></div>
@@ -1519,14 +1573,40 @@
       }
     }
 
+    let burnOffset = [0, 0];
+    function applyViewportScale() {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const root = document.documentElement;
+      const board = document.getElementById("board");
+      const sleep = document.getElementById("sleepOverlay");
+      const sleepInner = document.getElementById("sleepInner");
+      const ox = burnOffset[0], oy = burnOffset[1];
+      if (vw > vh && vw < 1500) {
+        const sc = Math.min(vw / 1920, vh / 1080);
+        const leftPad = Math.max(0, (vw - 1920 * sc) / 2);
+        const topPad = Math.max(0, (vh - 1080 * sc) / 2);
+        root.classList.add("tv-scaled");
+        board.style.transform = `translate(${leftPad + ox}px, ${topPad + oy}px) scale(${sc})`;
+        sleep.style.transform = `translate(${leftPad}px, ${topPad}px) scale(${sc})`;
+        sleepInner.style.transform = `translate(${ox * 2}px, ${oy * 2}px)`;
+      } else {
+        root.classList.remove("tv-scaled");
+        board.style.transform = `translate(${ox}px, ${oy}px)`;
+        sleep.style.transform = "";
+        sleepInner.style.transform = `translate(${ox * 2}px, ${oy * 2}px)`;
+      }
+    }
+
     const offsets = [[0,0], [2,1], [-1,2], [-2,-1], [1,-2]];
     let offIdx = 0;
     setInterval(() => {
       offIdx = (offIdx + 1) % offsets.length;
-      const [x, y] = offsets[offIdx];
-      document.getElementById("board").style.transform = `translate(${x}px, ${y}px)`;
-      document.getElementById("sleepInner").style.transform = `translate(${x * 2}px, ${y * 2}px)`;
+      burnOffset = offsets[offIdx];
+      applyViewportScale();
     }, 600000);
+    window.addEventListener("resize", applyViewportScale);
+    applyViewportScale();
 
     updateClock();
     fetchData();
