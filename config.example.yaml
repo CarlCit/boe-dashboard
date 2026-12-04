@@ -15,6 +15,7 @@ alerts:
   power_warn_w: 4500                       # 全屋功率持续超载阈值 (W)
   co2_warn_ppm: 1000                       # 室内 CO2 偏高提醒阈值 (ppm)
   pm25_warn: 75                            # 室内 PM2.5 提醒阈值 (ug/m3)
+  balance_warn_cny: 5.0                    # 电费余额低于该值时提醒 (元)
 
 refresh:
   fast_seconds: 15                         # Home Assistant & Beszel & UniFi & Docker 轮询间隔（秒）
@@ -139,6 +140,7 @@ beszel:
   url: "http://127.0.0.1:8090"
   email: "your-email@example.com"
   password: "YOUR_BESZEL_PASSWORD"
+  monthly_limit_gb: 1536                   # 可选：VPS 月度流量上限 (GB, 如 1.5TB=1536)
 
 # 3B. UniFi Controller API（WAN 双曲线波动 + 出口延迟 + 4台核心设备卡）
 unifi:

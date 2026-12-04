@@ -318,11 +318,14 @@ class DashboardState:
         self.service_history: dict[str, deque[int]] = {}
         self.power_history: deque[int] = deque(maxlen=72)
         self.power_hist_ts: float = 0.0
-        self.wan_rx_history: deque[float] = deque(maxlen=60)
-        self.wan_tx_history: deque[float] = deque(maxlen=60)
-        self.wan_ts_history: deque[str] = deque(maxlen=60)
+        self.wan_rx_history: deque[float] = deque(maxlen=120)
+        self.wan_tx_history: deque[float] = deque(maxlen=120)
+        self.wan_ts_history: deque[str] = deque(maxlen=120)
         self.wan_hist_ts: float = 0.0
+        self.wan_backfilled: bool = False
+        self.ep_midnight_baseline: dict[str, float] = {}
         self.beszel_traffic_cache: dict[str, tuple[float, str]] = {}
+        self.beszel_monthly_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         # 洗衣机 / 烘干机运行与完工 30 分钟提醒状态机
         self.washer_running: bool = False
         self.washer_done_ts: float = 0.0
@@ -552,7 +555,8 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                     "api_key": ur_key,
                     "format": "json",
                     "response_times": "1",
-                    "response_times_limit": "1",
+                    "response_times_limit": "24",
+                    "custom_uptime_ratios": "1-7-30",
                 },
                 timeout=10.0,
             )
@@ -566,8 +570,20 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                     if is_paused and not show_paused:
                         continue
                     is_up = status_code == 2
-                    rt_list = m.get("response_times") or []
-                    ping_ms = int(rt_list[0].get("value", 0)) if (rt_list and is_up) else None
+                    rt_raw = m.get("response_times") or []
+                    rt_sorted = sorted(
+                        [
+                            {
+                                "ts": int(pt.get("datetime", 0)),
+                                "ms": int(pt.get("value", 0)),
+                            }
+                            for pt in rt_raw
+                            if pt.get("value") is not None
+                        ],
+                        key=lambda x: x["ts"],
+                    )
+                    ping_ms = rt_sorted[-1]["ms"] if (rt_sorted and is_up) else None
+                    ratios = [x.strip() for x in str(m.get("custom_uptime_ratio", "")).split("-") if x.strip()]
                     hist = (
                         [2] * 8
                         if is_paused
@@ -581,6 +597,11 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                             "up": is_up,
                             "paused": is_paused,
                             "ping_ms": ping_ms,
+                            "interval_sec": int(m.get("interval") or 600),
+                            "uptime_1d": ratios[0] if len(ratios) > 0 else "",
+                            "uptime_7d": ratios[1] if len(ratios) > 1 else "",
+                            "uptime_30d": ratios[2] if len(ratios) > 2 else "",
+                            "response_times": rt_sorted[-24:],
                             "history": hist,
                         }
                     )
@@ -997,6 +1018,56 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         apparent_va = _fmt_num_unit(apparent_raw, ".0f", " VA")
         reactive_var = _fmt_num_unit(reactive_raw, ".0f", " var")
         total_ep_kwh = _fmt_num_unit(total_ep_raw, ".1f", " kWh")
+
+        # 计算「真·今日实时用电与电费」：基于 total_ep_entity 每日 00:00 HA 历史基准
+        today_live_kwh = ""
+        today_live_cost = ""
+        unit_price = 0.60
+        try:
+            if _valid(month_raw) and _valid(prev_month_u_raw):
+                pm_charge = float(month_raw["state"])
+                pm_usage = float(prev_month_u_raw["state"])
+                if pm_usage > 10 and pm_charge > 0:
+                    unit_price = round(pm_charge / pm_usage, 4)
+        except (TypeError, ValueError):
+            pass
+        if ha_cfg.get("electricity_price") is not None:
+            try:
+                unit_price = float(ha_cfg["electricity_price"])
+            except (TypeError, ValueError):
+                pass
+
+        if total_ep_ent and _valid(total_ep_raw):
+            try:
+                cur_ep = float(total_ep_raw["state"])
+                today_key = datetime.now(TZ_CN).strftime("%Y-%m-%d")
+                if today_key not in state.ep_midnight_baseline:
+                    base_val = cur_ep
+                    midnight_iso = f"{today_key}T00:00:00+08:00"
+                    try:
+                        hr = await client.get(
+                            f"{base_url}/api/history/period/{midnight_iso}",
+                            params={"filter_entity_id": total_ep_ent, "minimal_responses": "1"},
+                            headers=headers,
+                            timeout=5.0,
+                        )
+                        if hr.status_code == 200:
+                            arr = hr.json() or []
+                            if arr and isinstance(arr[0], list):
+                                for pt in arr[0]:
+                                    st_s = pt.get("state")
+                                    if st_s not in (None, "", "unavailable", "unknown"):
+                                        base_val = float(st_s)
+                                        break
+                    except Exception:
+                        pass
+                    state.ep_midnight_baseline = {today_key: base_val}
+                base_ep = state.ep_midnight_baseline[today_key]
+                diff_kwh = max(0.0, cur_ep - base_ep)
+                today_live_kwh = f"{diff_kwh:.2f} 度"
+                today_live_cost = f"¥{diff_kwh * unit_price:.2f}"
+            except (TypeError, ValueError):
+                pass
 
         devices_out: list[dict[str, Any]] = []
         dev_cfgs = (ha_cfg.get("devices", []) or [])[:8]
@@ -1456,6 +1527,9 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "voltage_v": voltage_v,
             "current_a": current_a,
             "today_cost": today_cost,
+            "today_live_kwh": today_live_kwh,
+            "today_live_cost": today_live_cost,
+            "unit_price": f"¥{unit_price:.3f}/度",
             "ep_cost_reset": ep_cost_reset,
             "account_balance": balance_str,
             "balance_num": balance_num,
@@ -1797,6 +1871,86 @@ async def _fetch_beszel_traffic_total(
     return result
 
 
+async def _fetch_beszel_monthly_traffic(
+    client: httpx.AsyncClient, base_url: str, token: str, system_id: str, limit_gb: float
+) -> dict[str, Any]:
+    """从 Beszel type='120m' 历史序列汇总本月 ↑上行 / ↓下行分开流量及月配额进度（5分钟缓存）"""
+    if not system_id:
+        return {}
+    now_ts = time.time()
+    cached = state.beszel_monthly_cache.get(system_id)
+    if cached and (now_ts - cached[0]) < 300.0:
+        return cached[1]
+    res: dict[str, Any] = cached[1] if cached else {}
+    try:
+        now_cn = datetime.now(TZ_CN)
+        month_start_utc = datetime(now_cn.year, now_cn.month, 1, 0, 0, tzinfo=TZ_CN).astimezone(timezone.utc)
+        filter_str = f'system="{system_id}" && type="120m" && created>="{month_start_utc.strftime("%Y-%m-%d %H:%M:%S")}"'
+        r120, r1m = await asyncio.gather(
+            client.get(
+                f"{base_url}/api/collections/system_stats/records",
+                params={"perPage": 400, "sort": "created", "filter": filter_str},
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=6.0,
+            ),
+            client.get(
+                f"{base_url}/api/collections/system_stats/records",
+                params={"perPage": 1, "sort": "-created", "filter": f'system="{system_id}" && type="1m"'},
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=4.0,
+            ),
+        )
+        pts: list[dict[str, Any]] = []
+        if r120.status_code == 200:
+            pts.extend((r120.json() or {}).get("items") or [])
+        if r1m.status_code == 200:
+            pts.extend((r1m.json() or {}).get("items") or [])
+
+        skip_prefixes = ("lo", "docker", "veth", "br-", "virbr", "tailscale", "tun", "wg")
+        # 选出主网卡累计字节序列并累加正向增量（兼容 VPS 月中重启计数归零）
+        iface_series: dict[str, list[tuple[float, float]]] = {}
+        for rec in pts:
+            ni = (rec.get("stats") or {}).get("ni") or {}
+            if not isinstance(ni, dict):
+                continue
+            for ifname, arr in ni.items():
+                if not isinstance(arr, list) or len(arr) < 4:
+                    continue
+                low = str(ifname).lower()
+                if any(low.startswith(p) for p in skip_prefixes):
+                    continue
+                iface_series.setdefault(ifname, []).append((float(arr[2] or 0), float(arr[3] or 0)))
+
+        best_tx, best_rx = 0.0, 0.0
+        for _, seq in iface_series.items():
+            if len(seq) < 2:
+                continue
+            tx_sum, rx_sum = 0.0, 0.0
+            prev_tx, prev_rx = seq[0]
+            for cur_tx, cur_rx in seq[1:]:
+                tx_sum += (cur_tx - prev_tx) if cur_tx >= prev_tx else cur_tx
+                rx_sum += (cur_rx - prev_rx) if cur_rx >= prev_rx else cur_rx
+                prev_tx, prev_rx = cur_tx, cur_rx
+            if (tx_sum + rx_sum) > (best_tx + best_rx):
+                best_tx, best_rx = tx_sum, rx_sum
+
+        if best_tx > 0 or best_rx > 0:
+            total_b = best_tx + best_rx
+            total_gb = total_b / (1024 ** 3)
+            pct = round(min(100.0, total_gb / limit_gb * 100.0), 1) if limit_gb > 0 else 0.0
+            res = {
+                "month_tx": f"↑{_format_bytes_compact(best_tx)}",
+                "month_rx": f"↓{_format_bytes_compact(best_rx)}",
+                "month_total": _format_bytes_compact(total_b, with_space=True),
+                "month_limit_tb": f"{limit_gb / 1024:.1f}TB" if limit_gb >= 1024 else f"{int(limit_gb)}GB",
+                "month_pct": pct,
+            }
+    except Exception:
+        pass
+    state.beszel_monthly_cache[system_id] = (now_ts, res)
+    return res
+
+
 async def fetch_beszel(client: httpx.AsyncClient) -> None:
     bz_cfg = state.config.get("beszel", {}) or {}
     base_url = str(bz_cfg.get("url", "")).rstrip("/")
@@ -1878,11 +2032,15 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                 load_all = f"{float(info['l1']):.2f}"
 
             uptime_str = _format_uptime(info.get("u"))
-            # 无温度传感器的主机（如云 VPS），补充网卡开机累计总流量
+            # 无温度传感器的主机（如云 VPS），补充网卡开机累计总流量 + 本月上下行分离流量
             traffic_total = ""
+            monthly_net: dict[str, Any] = {}
             if temp_val is None:
-                traffic_total = await _fetch_beszel_traffic_total(
-                    client, base_url, token, str(rec.get("id", ""))
+                sys_id = str(rec.get("id", ""))
+                limit_gb = float(bz_cfg.get("monthly_limit_gb", 1536))
+                traffic_total, monthly_net = await asyncio.gather(
+                    _fetch_beszel_traffic_total(client, base_url, token, sys_id),
+                    _fetch_beszel_monthly_traffic(client, base_url, token, sys_id, limit_gb),
                 )
 
             sv_arr = info.get("sv") or []
@@ -1904,6 +2062,11 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "disk_warn": bool(disk >= 85.0),
                     "mem_warn": bool(mem >= 90.0),
                     "traffic_total": traffic_total,
+                    "month_tx": monthly_net.get("month_tx", ""),
+                    "month_rx": monthly_net.get("month_rx", ""),
+                    "month_total": monthly_net.get("month_total", ""),
+                    "month_limit_tb": monthly_net.get("month_limit_tb", ""),
+                    "month_pct": monthly_net.get("month_pct"),
                     "uptime": uptime_str,
                     "load": load_str,
                     "load_all": load_all,
@@ -2315,6 +2478,41 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
         if wifi_clients == 0 and uap_clients_sum > 0:
             wifi_clients = uap_clients_sum
         total_clients = wifi_clients + lan_clients if (wifi_clients or lan_clients) else uap_clients_sum
+
+        # 刚启动不足 20 点时，从 UniFi 5minutes.site 报表补齐过去 1 小时真实 WAN 历史
+        if not state.wan_backfilled and len(state.wan_rx_history) < 20 and cookies:
+            state.wan_backfilled = True
+            try:
+                end_ms = int(time.time() * 1000)
+                start_ms = end_ms - 3600 * 1000
+                rep_url = f"{base_url}{api_prefix}/api/s/{site}/stat/report/5minutes.site"
+                req_headers_rep = {"Accept": "application/json", "Content-Type": "application/json"}
+                if csrf:
+                    req_headers_rep["X-Csrf-Token"] = csrf
+                async with httpx.AsyncClient(verify=False, follow_redirects=False) as rclient:
+                    rr = await rclient.post(
+                        rep_url,
+                        cookies=cookies,
+                        headers=req_headers_rep,
+                        json={"attrs": ["wan-rx_bytes", "wan-tx_bytes", "time"], "start": start_ms, "end": end_ms},
+                        timeout=5.0,
+                    )
+                if rr.status_code == 200:
+                    rep_rows = sorted((rr.json() or {}).get("data") or [], key=lambda x: x.get("time", 0))
+                    if rep_rows:
+                        state.wan_rx_history.clear()
+                        state.wan_tx_history.clear()
+                        state.wan_ts_history.clear()
+                        for row in rep_rows:
+                            ts_ms = int(row.get("time") or 0)
+                            hm = datetime.fromtimestamp(ts_ms / 1000.0, TZ_CN).strftime("%H:%M") if ts_ms else "--:--"
+                            rx_mbps = round(max(0.0, float(row.get("wan-rx_bytes") or 0) * 8.0 / 300.0 / 1_000_000.0), 3)
+                            tx_mbps = round(max(0.0, float(row.get("wan-tx_bytes") or 0) * 8.0 / 300.0 / 1_000_000.0), 3)
+                            state.wan_rx_history.append(rx_mbps)
+                            state.wan_tx_history.append(tx_mbps)
+                            state.wan_ts_history.append(hm)
+            except Exception as exc:
+                logger.debug("UniFi 5分钟历史回填跳过: %s", exc)
 
         rx_hist, tx_hist, ts_hist = _record_wan_rate(
             wan_rx_bytes * 8.0 / 1_000_000.0,
@@ -2883,21 +3081,21 @@ def build_events_and_summary(
             }
         )
 
-    # --- P1/P2: 国网电费余额不足提醒 ---
+    # --- P1/P2: 国网电费余额过低提醒（默认 <= 5 元才触发）---
+    bal_warn_cny = float(alerts_cfg.get("balance_warn_cny", 5.0))
     bal_num = _parse_float(ha.get("balance_num"))
-    if bal_num is not None and bal_num <= 30.0:
-        is_crit_bal = bal_num <= 10.0
+    if bal_num is not None and bal_num <= bal_warn_cny:
         events.append(
             {
                 "id": "power_balance_low",
-                "priority": "P1" if is_crit_bal else "P2",
+                "priority": "P1",
                 "level": "warn",
-                "takeover": "focus" if is_crit_bal else "none",
+                "takeover": "focus",
                 "category": "power",
-                "title": "电费余额预警" if is_crit_bal else "电费余额偏低",
+                "title": "电费余额预警",
                 "headline": f"当前余额 ¥{bal_num:.2f}",
-                "detail": "国网账户余额即将耗尽，请及时充值缴费" if is_crit_bal else "建议近期安排电费充值",
-                "badge": f"余额 ¥{bal_num:.0f}",
+                "detail": f"国网账户余额已低于 ¥{bal_warn_cny:.0f}，请留意自动充值或手动续费",
+                "badge": f"余额 ¥{bal_num:.1f}",
                 "metric": f"¥{bal_num:.2f}",
             }
         )
