@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import os
 import random
@@ -327,6 +328,9 @@ class DashboardState:
         self.washer_done_ts: float = 0.0
         self.dryer_running: bool = False
         self.dryer_done_ts: float = 0.0
+        # 情境事件回差防抖状态
+        self.hysteresis: dict[str, bool] = {}
+        self.high_power_streak: int = 0
         self.beszel_token: str = ""
         self.beszel_token_ts: float = 0.0
         self.unifi_cookies: dict[str, str] = {}
@@ -524,6 +528,14 @@ _DEFAULT_SERVICE_SHORT: dict[str, str] = {
 }
 
 
+def _sanitize_http_url(raw_url: Any) -> str:
+    u = str(raw_url or "").strip()
+    if not (u.startswith("http://") or u.startswith("https://")):
+        return ""
+    # 剥离可能存在的基本认证凭据，防止通过接口泄露
+    return re.sub(r"^(https?://)[^/@]+@", r"\1", u)
+
+
 async def fetch_services(client: httpx.AsyncClient) -> None:
     cfg = state.config.get("monitoring", {}) or {}
     items: list[dict[str, Any]] = []
@@ -565,6 +577,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                         {
                             "name": name,
                             "full_name": raw_name,
+                            "url": _sanitize_http_url(m.get("url")),
                             "up": is_up,
                             "paused": is_paused,
                             "ping_ms": ping_ms,
@@ -597,6 +610,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
             {
                 "name": name,
                 "full_name": raw_name,
+                "url": _sanitize_http_url(lm.get("web_url") or url),
                 "up": is_up,
                 "paused": False,
                 "ping_ms": ping_ms,
@@ -1030,17 +1044,20 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 )
                 continue
 
-            # 3) 阳台洗烘智能提醒状态机（工作中绿框高亮，完工 30 分钟内琥珀高亮提醒晾衣/取衣）
+            # 3) 阳台洗烘智能提醒状态机（工作中高亮提醒，完工 30 分钟内强提醒晾衣/取衣）
             if kind == "laundry":
-                w_st_raw, w_rem_raw, d_st_raw, d_temp_raw = await asyncio.gather(
+                w_st_raw, w_prog_raw, w_rem_raw, d_st_raw, d_temp_raw = await asyncio.gather(
                     get_state(str(dc.get("washer_entity", "")).strip()),
+                    get_state(str(dc.get("washer_progress_entity", "")).strip()),
                     get_state(str(dc.get("washer_remaining_entity", "")).strip()),
                     get_state(str(dc.get("dryer_entity", "")).strip()),
                     get_state(str(dc.get("dryer_temp_entity", "")).strip()),
                 )
                 remind_sec = int(dc.get("done_remind_minutes", 30)) * 60
                 w_state = str(w_st_raw.get("state", "")).lower() if _valid(w_st_raw) else "idle"
-                w_active_now = w_state not in ("off", "idle", "standby", "unavailable", "unknown", "")
+                w_prog = str(w_prog_raw.get("state", "")).lower() if _valid(w_prog_raw) else ""
+                w_idle_states = ("off", "idle", "standby", "unavailable", "unknown", "end", "finish", "finished", "")
+                w_active_now = w_state not in w_idle_states
 
                 if w_active_now:
                     state.washer_running = True
@@ -1053,7 +1070,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 d_temp_val: float | None = None
                 if _valid(d_st_raw):
                     ds = str(d_st_raw["state"]).lower()
-                    d_active_now = ds not in ("off", "idle", "standby", "unavailable", "unknown", "")
+                    d_active_now = ds not in w_idle_states
                 if _valid(d_temp_raw):
                     try:
                         d_temp_val = float(d_temp_raw["state"])
@@ -1079,11 +1096,33 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     state.dryer_done_ts = 0.0
 
                 w_rem_txt = ""
+                w_rem_min: int | None = None
                 if _valid(w_rem_raw):
                     rem_u = (w_rem_raw.get("attributes") or {}).get("unit_of_measurement", "分")
                     w_rem_txt = f"剩余 {w_rem_raw['state']}{rem_u}"
+                    try:
+                        w_rem_min = int(round(float(w_rem_raw["state"])))
+                    except (TypeError, ValueError):
+                        pass
+
+                w_stage_map = {
+                    "weight": "称重检测中",
+                    "weighing": "称重检测中",
+                    "soak": "浸泡工作中",
+                    "wash": "洗衣洗涤中",
+                    "washing": "洗衣洗涤中",
+                    "rinse": "洗衣漂洗中",
+                    "rinsing": "洗衣漂洗中",
+                    "spin": "洗衣脱水中",
+                    "spinning": "洗衣脱水中",
+                    "dry": "洗烘一体烘干中",
+                    "drying": "洗烘一体烘干中",
+                }
+                w_label = w_stage_map.get(w_prog) or w_stage_map.get(w_state) or "洗衣机工作中"
 
                 alert_kind = "idle"
+                done_target = ""
+                done_left_min = 0
                 if w_active_now and d_active_now:
                     alert_kind = "running"
                     main_text = "洗烘同时工作中"
@@ -1092,8 +1131,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     ) or "阳台设备运行中"
                 elif w_active_now:
                     alert_kind = "running"
-                    w_map = {"washing": "洗衣工作中", "rinse": "漂洗工作中", "spin": "脱水工作中"}
-                    main_text = w_map.get(w_state, "洗衣机工作中")
+                    main_text = w_label
                     sub_text = w_rem_txt or "洗涤程序进行中"
                 elif d_active_now:
                     alert_kind = "running"
@@ -1101,12 +1139,16 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     sub_text = f"筒内 {int(round(d_temp_val))}°C" if d_temp_val else "烘干程序进行中"
                 elif d_done_left >= 0:
                     alert_kind = "done"
+                    done_target = "dryer"
+                    done_left_min = max(1, d_done_left)
                     main_text = "烘干完成 · 请取衣"
-                    sub_text = f"请及时取出（提示剩 {max(1, d_done_left)} 分钟）"
+                    sub_text = f"请及时取出防皱（提示剩 {done_left_min} 分钟）"
                 elif w_done_left >= 0:
                     alert_kind = "done"
+                    done_target = "washer"
+                    done_left_min = max(1, w_done_left)
                     main_text = "洗衣完成 · 请晾衣"
-                    sub_text = f"请及时晾晒（提示剩 {max(1, w_done_left)} 分钟）"
+                    sub_text = f"请及时前往阳台晾晒（提示剩 {done_left_min} 分钟）"
                 else:
                     main_text = "待机"
                     sub_text = str(dc.get("static_sub", "洗衣 / 烘干"))
@@ -1119,8 +1161,71 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "main": main_text,
                         "sub": sub_text,
                         "alert_kind": alert_kind,
+                        "washer_active": w_active_now,
+                        "dryer_active": d_active_now,
+                        "washer_remaining_min": w_rem_min,
+                        "dryer_temp_c": int(round(d_temp_val)) if d_temp_val is not None else None,
+                        "done_target": done_target,
+                        "done_left_min": done_left_min,
                         "active": alert_kind == "running",
                         "warn": alert_kind == "done",
+                    }
+                )
+                continue
+
+            # 3B) 智能功率插座卡片（开关状态 + 实时功率 W + 累计电量 kWh）
+            if kind == "plug":
+                p_raw, sw_raw, en_raw = await asyncio.gather(
+                    get_state(str(dc.get("entity", "")).strip()),
+                    get_state(str(dc.get("switch_entity", "")).strip()),
+                    get_state(str(dc.get("energy_entity", "")).strip()),
+                )
+                sw_state = str(sw_raw.get("state", "")).lower() if _valid(sw_raw) else ""
+                p_num: float | None = None
+                if _valid(p_raw):
+                    try:
+                        p_num = float(p_raw["state"])
+                    except (TypeError, ValueError):
+                        pass
+                en_str = ""
+                if _valid(en_raw):
+                    try:
+                        en_v = float(en_raw["state"])
+                        en_str = f"累计 {en_v:.1f} kWh" if en_v < 10 else f"累计 {int(round(en_v))} kWh"
+                    except (TypeError, ValueError):
+                        pass
+                active_above = float(dc.get("active_above", 2.0))
+                warn_above_plug = dc.get("warn_above")
+                is_on = (sw_state == "on") or (p_num is not None and p_num >= active_above)
+                is_working = p_num is not None and p_num >= active_above
+                is_plug_warn = bool(warn_above_plug is not None and p_num is not None and p_num >= float(warn_above_plug))
+                if p_num is None and sw_state in ("", "unavailable", "unknown"):
+                    main_text = "离线"
+                elif sw_state == "off" and (p_num is None or p_num < active_above):
+                    main_text = "已关闭"
+                elif is_working:
+                    main_text = f"{int(round(p_num))} W"
+                else:
+                    main_text = "待机 0W"
+                sub_parts_plug: list[str] = []
+                if sw_state == "on":
+                    sub_parts_plug.append("通电中" if is_working else "待机中")
+                elif sw_state == "off":
+                    sub_parts_plug.append("插座断开")
+                if en_str:
+                    sub_parts_plug.append(en_str)
+                devices_out.append(
+                    {
+                        "type": "plug",
+                        "priority": priority,
+                        "name": name,
+                        "main": main_text,
+                        "sub": " · ".join(sub_parts_plug) or "功率监测",
+                        "power_w": round(p_num, 1) if p_num is not None else None,
+                        "switch_on": is_on,
+                        "active": is_working,
+                        "warn": is_plug_warn,
+                        "alert_level": "warn" if is_plug_warn else "",
                     }
                 )
                 continue
@@ -2326,11 +2431,490 @@ async def background_poller() -> None:
             await asyncio.sleep(fast_sec)
 
 
+def _parse_float(val: Any) -> float | None:
+    if val in (None, "", "--", "unavailable", "unknown"):
+        return None
+    try:
+        return float(str(val).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _hysteresis_check(key: str, val: float | None, enter_ge: float, exit_lt: float) -> bool:
+    """带回差的阈值判定，防止临界值附近频繁闪烁接管状态"""
+    prev = state.hysteresis.get(key, False)
+    if val is None:
+        state.hysteresis[key] = False
+        return False
+    active = (val >= exit_lt) if prev else (val >= enter_ge)
+    state.hysteresis[key] = active
+    return active
+
+
+def build_quick_links(cfg: dict[str, Any], services_cache: dict[str, Any]) -> list[dict[str, str]]:
+    """汇总 Web 端可直达的域名/内网服务快捷入口（严格不含任何密钥）"""
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    for ql in cfg.get("quick_links", []) or []:
+        name = str(ql.get("name", "")).strip()
+        url = _sanitize_http_url(ql.get("url"))
+        lan_url = _sanitize_http_url(ql.get("lan_url"))
+        if not name or (not url and not lan_url):
+            continue
+        key = name.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(
+                {
+                    "name": name,
+                    "url": url or lan_url,
+                    "lan_url": lan_url,
+                    "category": str(ql.get("category", "服务")).strip() or "服务",
+                }
+            )
+
+    for s in services_cache.get("items") or []:
+        sname = str(s.get("name", "")).strip()
+        surl = _sanitize_http_url(s.get("url"))
+        if sname and surl and sname.lower() not in seen:
+            seen.add(sname.lower())
+            out.append(
+                {
+                    "name": sname,
+                    "url": surl,
+                    "lan_url": "",
+                    "category": "监控",
+                }
+            )
+    return out[:16]
+
+
+def build_events_and_summary(
+    payload: dict[str, Any], cfg: dict[str, Any], use_hysteresis: bool = True
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """计算统一三态情境事件列表 (P0/P1/P2) 与全局基础设施摘要"""
+    events: list[dict[str, Any]] = []
+    alerts_cfg = cfg.get("alerts", {}) or {}
+    power_warn_w = float(alerts_cfg.get("power_warn_w", 4500))
+    co2_warn = float(alerts_cfg.get("co2_warn_ppm", 1000))
+    pm25_warn = float(alerts_cfg.get("pm25_warn", 75))
+
+    def check_thresh(key: str, val: float | None, enter_ge: float, exit_lt: float) -> bool:
+        if use_hysteresis:
+            return _hysteresis_check(key, val, enter_ge, exit_lt)
+        return val is not None and val >= enter_ge
+
+    svc = payload.get("services") or {}
+    svc_items = svc.get("items") or []
+    svc_active = [x for x in svc_items if not x.get("paused")]
+    svc_up = sum(1 for x in svc_active if x.get("up"))
+    svc_down_names = [str(x.get("full_name") or x.get("name")) for x in svc_active if not x.get("up")]
+
+    dk = payload.get("containers") or {}
+    dk_items = dk.get("items") or []
+    dk_down_items = [
+        f"{c.get('label') or c.get('name')}"
+        + (f" ({c.get('state')})" if c.get("state") else "")
+        for c in dk_items
+        if c.get("level") == "down"
+    ]
+
+    srv_items = (payload.get("servers") or {}).get("items") or []
+    net_items = (payload.get("network") or {}).get("devices") or []
+    nodes_all = srv_items + net_items
+    nodes_up = sum(1 for n in nodes_all if n.get("online"))
+    nodes_down_names = [str(n.get("name", "节点")) for n in nodes_all if not n.get("online")]
+
+    # --- P0: 基础设施故障 ---
+    if svc_down_names:
+        events.append(
+            {
+                "id": "svc_down",
+                "priority": "P0",
+                "level": "err",
+                "takeover": "full",
+                "category": "infra",
+                "title": "线上服务中断",
+                "headline": " · ".join(svc_down_names[:4]),
+                "detail": f"共 {len(svc_down_names)} 项监控探测异常，请检查对应服务或网络通道",
+                "badge": f"P0 · {len(svc_down_names)} 项中断",
+                "metric": f"{len(svc_down_names)} 异常",
+            }
+        )
+    if dk_down_items:
+        events.append(
+            {
+                "id": "docker_down",
+                "priority": "P0",
+                "level": "err",
+                "takeover": "full",
+                "category": "infra",
+                "title": "NAS 容器异常退出",
+                "headline": " · ".join(dk_down_items[:4]),
+                "detail": f"共有 {len(dk_down_items)} 个 Docker 容器非正常停机或健康检查失败",
+                "badge": f"P0 · {len(dk_down_items)} 容器故障",
+                "metric": f"{len(dk_down_items)} 故障",
+            }
+        )
+    if nodes_down_names:
+        events.append(
+            {
+                "id": "node_down",
+                "priority": "P0",
+                "level": "err",
+                "takeover": "full",
+                "category": "infra",
+                "title": "主机或网络节点离线",
+                "headline": " · ".join(nodes_down_names[:4]),
+                "detail": f"{len(nodes_down_names)} 台关键设备失去心跳响应",
+                "badge": f"P0 · {len(nodes_down_names)} 节点离线",
+                "metric": f"{len(nodes_down_names)} 离线",
+            }
+        )
+
+    # --- P0: 硬件高温 ---
+    hot_alerts: list[str] = []
+    for n in srv_items:
+        tc = _parse_float(n.get("temp_c"))
+        if check_thresh(f"srv_hot:{n.get('name')}", tc, 75.0, 72.0):
+            hot_alerts.append(f"{n.get('name')} {int(round(tc))}°C")
+    for n in net_items:
+        tc = _parse_float(n.get("temp_c"))
+        if check_thresh(f"net_hot:{n.get('name')}", tc, 70.0, 67.0):
+            hot_alerts.append(f"{n.get('name')} {int(round(tc))}°C")
+
+    ha = payload.get("home_assistant") or {}
+    ha_devs = ha.get("devices") or []
+    low_batt_rooms: list[str] = []
+    for d in ha_devs:
+        if d.get("type") == "rooms":
+            for r in d.get("rooms") or []:
+                t_num = _parse_float(str(r.get("temp", "")).replace("°", ""))
+                if r.get("warn") and not r.get("low_batt") and t_num is not None:
+                    hot_alerts.append(f"{r.get('name')} {r.get('temp')}")
+                if r.get("low_batt"):
+                    low_batt_rooms.append(f"{r.get('name')} {r.get('low_batt')}")
+
+    if hot_alerts:
+        events.append(
+            {
+                "id": "hw_overheat",
+                "priority": "P0",
+                "level": "err",
+                "takeover": "full",
+                "category": "safety",
+                "title": "设备温度过高告警",
+                "headline": " · ".join(hot_alerts[:3]),
+                "detail": "请检查机柜散热风扇或设备通风口",
+                "badge": "P0 · 高温告警",
+                "metric": hot_alerts[0],
+            }
+        )
+
+    # --- P0: 全屋高功率持续预警 ---
+    p_now = _parse_float(ha.get("power_w"))
+    if use_hysteresis:
+        if p_now is not None and p_now >= power_warn_w:
+            state.high_power_streak += 1
+        elif p_now is not None and p_now < power_warn_w * 0.85:
+            state.high_power_streak = 0
+        power_alert = state.high_power_streak >= 2
+    else:
+        power_alert = p_now is not None and p_now >= power_warn_w
+    if power_alert and p_now is not None:
+        events.append(
+            {
+                "id": "power_overload",
+                "priority": "P0",
+                "level": "err",
+                "takeover": "full",
+                "category": "power",
+                "title": "全屋高功率持续预警",
+                "headline": f"{int(round(p_now))} W",
+                "detail": f"实时功率持续超过 {int(round(power_warn_w))} W 安全阈值，请留意大功率电器叠加",
+                "badge": "P0 · 用电高载",
+                "metric": f"{int(round(p_now))} W",
+            }
+        )
+
+    # --- P0 / P1: 净水 TDS 与室内空气与洗烘 ---
+    for d in ha_devs:
+        dtype = d.get("type")
+        dname = str(d.get("name", ""))
+
+        if dtype == "laundry":
+            ak = d.get("alert_kind")
+            if ak == "done":
+                is_dryer = d.get("done_target") == "dryer"
+                left_m = int(d.get("done_left_min") or 30)
+                events.append(
+                    {
+                        "id": "laundry_done",
+                        "priority": "P1",
+                        "level": "warn",
+                        "takeover": "full",
+                        "category": "laundry",
+                        "title": "阳台洗烘",
+                        "headline": "烘干完成 · 请及时取衣" if is_dryer else "洗衣完成 · 请去阳台晾衣",
+                        "detail": str(d.get("sub") or f"请及时处理（提示剩 {left_m} 分钟）"),
+                        "badge": f"P1 · 剩 {left_m} 分",
+                        "metric": "待取衣" if is_dryer else "待晾晒",
+                    }
+                )
+            elif ak == "running":
+                events.append(
+                    {
+                        "id": "laundry_running",
+                        "priority": "P1",
+                        "level": "ok",
+                        "takeover": "focus",
+                        "category": "laundry",
+                        "title": "阳台洗烘进行中",
+                        "headline": str(d.get("main") or "洗烘工作中"),
+                        "detail": str(d.get("sub") or "运行中，完成后将大字提醒"),
+                        "badge": "运行中",
+                        "metric": str(d.get("sub") or "运行中"),
+                    }
+                )
+
+        elif dtype == "standard" and ("tds" in dname.lower() or "净水" in dname or "tds" in str(d.get("main", "")).lower()):
+            m_tds = re.search(r"([\d.]+)", str(d.get("main", "")))
+            tds_v = _parse_float(m_tds.group(1)) if m_tds else None
+            if check_thresh("tds_err", tds_v, 30.0, 25.0):
+                events.append(
+                    {
+                        "id": "tds_err",
+                        "priority": "P0",
+                        "level": "err",
+                        "takeover": "full",
+                        "category": "water",
+                        "title": "净水器出水 TDS 严重超标",
+                        "headline": f"出水 TDS {int(round(tds_v))}",
+                        "detail": "水质已超出 30 安全线，建议暂停直饮并更换滤芯",
+                        "badge": "P0 · 水质异常",
+                        "metric": f"TDS {int(round(tds_v))}",
+                    }
+                )
+            elif check_thresh("tds_warn", tds_v, 20.0, 18.0):
+                events.append(
+                    {
+                        "id": "tds_warn",
+                        "priority": "P1",
+                        "level": "warn",
+                        "takeover": "focus",
+                        "category": "water",
+                        "title": "净水器出水 TDS 偏高",
+                        "headline": f"出水 TDS {int(round(tds_v))}",
+                        "detail": "接近滤芯寿命临界值，请近期安排更换",
+                        "badge": "P1 · 水质关注",
+                        "metric": f"TDS {int(round(tds_v))}",
+                    }
+                )
+
+        elif dtype == "standard" and d.get("sub_items"):
+            co2_v: float | None = None
+            pm25_v: float | None = None
+            for si in d.get("sub_items") or []:
+                lbl = str(si.get("label", "")).lower()
+                if "co2" in lbl:
+                    co2_v = _parse_float(si.get("raw"))
+                elif "pm2.5" in lbl or "pm25" in lbl:
+                    pm25_v = _parse_float(si.get("raw"))
+            if co2_v is not None or pm25_v is not None:
+                is_sev = check_thresh("air_sev_co2", co2_v, 1500.0, 1200.0) or check_thresh("air_sev_pm", pm25_v, 150.0, 115.0)
+                is_mod = check_thresh("air_mod_co2", co2_v, co2_warn, 850.0) or check_thresh("air_mod_pm", pm25_v, pm25_warn, 50.0)
+                if is_sev or is_mod:
+                    parts = []
+                    if co2_v is not None:
+                        parts.append(f"CO₂ {int(round(co2_v))} ppm")
+                    if pm25_v is not None:
+                        parts.append(f"PM2.5 {int(round(pm25_v))}")
+                    events.append(
+                        {
+                            "id": "air_bad",
+                            "priority": "P1",
+                            "level": "err" if is_sev else "warn",
+                            "takeover": "full" if is_sev else "focus",
+                            "category": "air",
+                            "title": "室内空气质量严重偏高" if is_sev else "室内空气偏闷 · 宜通风",
+                            "headline": " · ".join(parts),
+                            "detail": "建议立即开启新风机强力换气或开窗通风",
+                            "badge": "P1 · 空气严重" if is_sev else "P1 · 宜通风",
+                            "metric": parts[0] if parts else "空气预警",
+                        }
+                    )
+
+    if low_batt_rooms:
+        events.append(
+            {
+                "id": "low_batt",
+                "priority": "P1",
+                "level": "warn",
+                "takeover": "focus",
+                "category": "safety",
+                "title": "传感器低电量提醒",
+                "headline": " · ".join(low_batt_rooms),
+                "detail": "请准备纽扣电池更换",
+                "badge": "P1 · 低电量",
+                "metric": low_batt_rooms[0],
+            }
+        )
+
+    # --- P2: 家庭待办 & 近期关键节点（不强行接管画廊）---
+    rem = payload.get("reminders") or {}
+    todos = rem.get("todos") or []
+    if todos:
+        events.append(
+            {
+                "id": "todos_active",
+                "priority": "P2",
+                "level": "info",
+                "takeover": "none",
+                "category": "todo",
+                "title": f"待办事项 ({len(todos)} 项)",
+                "headline": str(todos[0].get("summary", "")),
+                "detail": " · ".join(str(t.get("summary", "")) for t in todos[:3]),
+                "badge": f"待办 {len(todos)}",
+                "metric": todos[0].get("due") or "待处理",
+            }
+        )
+
+    for r_ev in payload.get("rhythm") or []:
+        if r_ev.get("urgent"):
+            events.append(
+                {
+                    "id": f"rhythm:{r_ev.get('title')}",
+                    "priority": "P2",
+                    "level": "warn",
+                    "takeover": "none",
+                    "category": "rhythm",
+                    "title": str(r_ev.get("title", "近期节点")),
+                    "headline": f"{r_ev.get('title')} · {r_ev.get('label')}",
+                    "detail": str(r_ev.get("sub") or ""),
+                    "badge": str(r_ev.get("label") or "临近"),
+                    "metric": str(r_ev.get("label") or ""),
+                }
+            )
+
+    prio_rank = {"P0": 0, "P1": 1, "P2": 2}
+    take_rank = {"full": 0, "focus": 1, "none": 2}
+    events.sort(key=lambda e: (prio_rank.get(e["priority"], 9), take_rank.get(e["takeover"], 9)))
+
+    has_err = any(e["level"] == "err" for e in events)
+    has_warn = any(e["level"] == "warn" for e in events)
+    summary_level = "err" if has_err else ("warn" if has_warn else "ok")
+    active_takeover_cnt = sum(1 for e in events if e["takeover"] in ("full", "focus"))
+
+    summary = {
+        "level": summary_level,
+        "services_up": svc_up,
+        "services_total": len(svc_active),
+        "services_down": len(svc_down_names),
+        "containers_running": int(dk.get("running") or 0),
+        "containers_stopped": int(dk.get("stopped") or 0),
+        "containers_down": int(dk.get("down_count") or 0),
+        "containers_total": int(dk.get("total") or 0),
+        "nodes_up": nodes_up,
+        "nodes_total": len(nodes_all),
+        "nodes_down": len(nodes_down_names),
+        "active_events_count": active_takeover_cnt,
+    }
+    return events, summary
+
+
+def _apply_simulation(payload: dict[str, Any], simulate: str) -> dict[str, Any]:
+    """仅在内存副本中注入场景仿真数据，供三端无头截图验收与预览，绝不污染真实缓存"""
+    sim = str(simulate or "").strip().lower()
+    if not sim:
+        return payload
+    data = copy.deepcopy(payload)
+    ha = data.setdefault("home_assistant", {})
+    devs = ha.setdefault("devices", [])
+
+    if sim == "calm":
+        for d in devs:
+            if d.get("type") == "laundry":
+                d.update({"main": "待机", "sub": "洗衣 / 烘干", "alert_kind": "idle", "active": False, "warn": False})
+            if d.get("sub_items"):
+                for si in d["sub_items"]:
+                    if "co2" in str(si.get("label", "")).lower():
+                        si["raw"] = "620"
+                    if "pm2.5" in str(si.get("label", "")).lower():
+                        si["raw"] = "22"
+                d["air_grade"] = "空气优"
+                d["sub"] = "CO2 620ppm · PM2.5 22μg/m³"
+    elif sim == "laundry_run":
+        for d in devs:
+            if d.get("type") == "laundry":
+                d.update(
+                    {
+                        "main": "洗衣脱水中",
+                        "sub": "剩余 9 分钟",
+                        "alert_kind": "running",
+                        "washer_active": True,
+                        "washer_remaining_min": 9,
+                        "active": True,
+                        "warn": False,
+                    }
+                )
+    elif sim == "laundry_done":
+        for d in devs:
+            if d.get("type") == "laundry":
+                d.update(
+                    {
+                        "main": "洗衣完成 · 请晾衣",
+                        "sub": "请及时前往阳台晾晒（提示剩 26 分钟）",
+                        "alert_kind": "done",
+                        "done_target": "washer",
+                        "done_left_min": 26,
+                        "active": False,
+                        "warn": True,
+                    }
+                )
+    elif sim == "incident":
+        for d in devs:
+            if d.get("type") == "laundry":
+                d.update(
+                    {
+                        "main": "洗衣完成 · 请晾衣",
+                        "sub": "请及时前往阳台晾晒（提示剩 18 分钟）",
+                        "alert_kind": "done",
+                        "done_target": "washer",
+                        "done_left_min": 18,
+                        "active": False,
+                        "warn": True,
+                    }
+                )
+        dk = data.setdefault("containers", {})
+        for c in dk.get("items") or []:
+            if c.get("label") in ("immich", "alist"):
+                c["level"] = "down"
+                c["state"] = "exited (137)"
+        dk["down_count"] = 2
+        svcs = data.setdefault("services", {})
+        for s in svcs.get("items") or []:
+            if s.get("name") == "HA":
+                s["up"] = False
+        svcs["down_count"] = 1
+    elif sim == "air_warn":
+        for d in devs:
+            if d.get("sub_items"):
+                for si in d["sub_items"]:
+                    if "co2" in str(si.get("label", "")).lower():
+                        si["raw"] = "1280"
+                    if "pm2.5" in str(si.get("label", "")).lower():
+                        si["raw"] = "84"
+                d["air_grade"] = "宜通风"
+                d["sub"] = "CO2 1280ppm · PM2.5 84μg/m³"
+    return data
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     state.cache["reminders"]["countdowns"] = compute_countdowns(state.config)
     task = asyncio.create_task(background_poller())
-    logger.info("BOE Dashboard V3.4 后端启动完成，配置文件: %s", CONFIG_PATH)
+    logger.info("BOE Dashboard V4.0 后端启动完成，配置文件: %s", CONFIG_PATH)
     try:
         yield
     finally:
@@ -2341,7 +2925,7 @@ app = FastAPI(title="BOE E1s Dashboard", lifespan=lifespan)
 
 
 @app.get("/api/dashboard")
-async def get_dashboard() -> dict[str, Any]:
+async def get_dashboard(simulate: str = "") -> dict[str, Any]:
     now = datetime.now(TZ_CN)
     ui_defaults = {
         "day_start": "07:00",
@@ -2349,15 +2933,25 @@ async def get_dashboard() -> dict[str, Any]:
         "sleep_start": "23:00",
         "sleep_title": "夜深了，该准备休息了",
         "sleep_title_late": "已经很晚了，早点睡吧",
+        "frame_brief_every_photos": 4,
+        "frame_brief_seconds": 15,
     }
     ui_merged = {**ui_defaults, **(state.config.get("ui") or {})}
-    return {
+    payload = {
         "updated_at": state.updated_at,
         "ui": ui_merged,
         "daily_note": build_daily_note(now),
         "rhythm": compute_rhythm(now, state.config),
+        "quick_links": build_quick_links(state.config, state.cache.get("services") or {}),
         **state.cache,
     }
+    is_sim = bool(simulate.strip())
+    if is_sim:
+        payload = _apply_simulation(payload, simulate)
+    events, summary = build_events_and_summary(payload, state.config, use_hysteresis=not is_sim)
+    payload["events"] = events
+    payload["summary"] = summary
+    return payload
 
 
 @app.get("/api/photo/{asset_id}")
