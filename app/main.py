@@ -516,7 +516,7 @@ def compute_countdowns(
             result.append({"title": title, "label": label, "urgent": urgent})
         except ValueError:
             continue
-    return result[:5]
+    return result[:10]
 
 
 # =============================================================================
@@ -785,10 +785,15 @@ async def fetch_docker_containers() -> None:
                     level = "down"
                     down_cnt += 1
 
+                c_label = _shorten_container_name(raw_name, aliases)
+                c_links_cfg = state.config.get("container_links") or {}
+                lk_entry = c_links_cfg.get(raw_name) or c_links_cfg.get(c_label) or {}
                 items_out.append(
                     {
                         "name": raw_name,
-                        "label": _shorten_container_name(raw_name, aliases),
+                        "label": c_label,
+                        "url": _sanitize_http_url(lk_entry.get("url")),
+                        "lan_url": _sanitize_http_url(lk_entry.get("lan_url")),
                         "state": "unhealthy" if is_unhealthy else c_state,
                         "exit_code": exit_code,
                         "oom_killed": oom_killed,
@@ -864,6 +869,15 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         energy_ent = str(ha_cfg.get("energy_today_entity", "")).strip()
         month_ent = str(ha_cfg.get("month_charge_entity", "")).strip()
         year_charge_ent = str(ha_cfg.get("year_charge_entity", "")).strip()
+        balance_ent = str(ha_cfg.get("balance_entity", "")).strip()
+        month_usage_ent = str(ha_cfg.get("month_usage_entity", "")).strip()
+        prev_month_usage_ent = str(ha_cfg.get("prev_month_usage_entity", "")).strip()
+        year_usage_ent = str(ha_cfg.get("year_usage_entity", "")).strip()
+        pf_ent = str(ha_cfg.get("pf_entity", "")).strip()
+        freq_ent = str(ha_cfg.get("freq_entity", "")).strip()
+        apparent_ent = str(ha_cfg.get("apparent_power_entity", "")).strip()
+        reactive_ent = str(ha_cfg.get("reactive_power_entity", "")).strip()
+        total_ep_ent = str(ha_cfg.get("total_ep_entity", "")).strip()
         energy_label = str(ha_cfg.get("energy_label", "昨日用电")).strip() or "昨日用电"
 
         (
@@ -874,6 +888,15 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             energy_raw,
             month_raw,
             year_c_raw,
+            balance_raw,
+            month_u_raw,
+            prev_month_u_raw,
+            year_u_raw,
+            pf_raw,
+            freq_raw,
+            apparent_raw,
+            reactive_raw,
+            total_ep_raw,
         ) = await asyncio.gather(
             get_state(power_ent),
             get_state(voltage_ent),
@@ -882,6 +905,15 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             get_state(energy_ent),
             get_state(month_ent),
             get_state(year_charge_ent),
+            get_state(balance_ent),
+            get_state(month_usage_ent),
+            get_state(prev_month_usage_ent),
+            get_state(year_usage_ent),
+            get_state(pf_ent),
+            get_state(freq_ent),
+            get_state(apparent_ent),
+            get_state(reactive_ent),
+            get_state(total_ep_ent),
         )
 
         power_val = "--"
@@ -909,9 +941,22 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 pass
 
         today_cost = ""
+        ep_cost_reset = ""
         if _valid(today_cost_raw):
             try:
-                today_cost = f"今日 ¥{float(today_cost_raw['state']):.2f}"
+                today_cost = f"¥{float(today_cost_raw['state']):.2f}"
+                lr = str((today_cost_raw.get("attributes") or {}).get("last_reset", "")).strip()
+                if len(lr) >= 10:
+                    ep_cost_reset = lr[:10]
+            except ValueError:
+                pass
+
+        balance_str = ""
+        balance_num: float | None = None
+        if _valid(balance_raw):
+            try:
+                balance_num = round(float(balance_raw["state"]), 2)
+                balance_str = f"余额 ¥{balance_num:.2f}"
             except ValueError:
                 pass
 
@@ -935,6 +980,23 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 year_charge_short = f"年 ¥{int(round(float(year_c_raw['state'])))}"
             except ValueError:
                 pass
+
+        def _fmt_num_unit(st_obj: dict[str, Any] | None, fmt: str, unit: str) -> str:
+            if not _valid(st_obj):
+                return ""
+            try:
+                return f"{format(float(st_obj['state']), fmt)}{unit}"
+            except (TypeError, ValueError):
+                return ""
+
+        month_usage_kwh = _fmt_num_unit(month_u_raw, ".1f", " kWh")
+        prev_month_usage_kwh = _fmt_num_unit(prev_month_u_raw, ".1f", " kWh")
+        year_usage_kwh = _fmt_num_unit(year_u_raw, ".0f", " kWh")
+        pf_val = _fmt_num_unit(pf_raw, ".3f", "")
+        freq_hz = _fmt_num_unit(freq_raw, ".2f", " Hz")
+        apparent_va = _fmt_num_unit(apparent_raw, ".0f", " VA")
+        reactive_var = _fmt_num_unit(reactive_raw, ".0f", " var")
+        total_ep_kwh = _fmt_num_unit(total_ep_raw, ".1f", " kWh")
 
         devices_out: list[dict[str, Any]] = []
         dev_cfgs = (ha_cfg.get("devices", []) or [])[:8]
@@ -1394,10 +1456,21 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "voltage_v": voltage_v,
             "current_a": current_a,
             "today_cost": today_cost,
+            "ep_cost_reset": ep_cost_reset,
+            "account_balance": balance_str,
+            "balance_num": balance_num,
             "energy_label": energy_label,
             "energy_today_kwh": energy_val,
+            "month_usage_kwh": month_usage_kwh,
+            "prev_month_usage_kwh": prev_month_usage_kwh,
+            "year_usage_kwh": year_usage_kwh,
             "month_short": month_short,
             "year_charge_short": year_charge_short,
+            "pf": pf_val,
+            "freq_hz": freq_hz,
+            "apparent_va": apparent_va,
+            "reactive_var": reactive_var,
+            "total_ep_kwh": total_ep_kwh,
             "devices": devices_out,
         }
 
@@ -1796,10 +1869,13 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
 
             load_arr = info.get("la") or []
             load_str = ""
+            load_all = ""
             if isinstance(load_arr, list) and load_arr:
                 load_str = f"负载 {float(load_arr[0]):.2f}"
+                load_all = " / ".join(f"{float(x):.2f}" for x in load_arr[:3])
             elif info.get("l1") is not None:
                 load_str = f"负载 {float(info['l1']):.2f}"
+                load_all = f"{float(info['l1']):.2f}"
 
             uptime_str = _format_uptime(info.get("u"))
             # 无温度传感器的主机（如云 VPS），补充网卡开机累计总流量
@@ -1808,6 +1884,13 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                 traffic_total = await _fetch_beszel_traffic_total(
                     client, base_url, token, str(rec.get("id", ""))
                 )
+
+            sv_arr = info.get("sv") or []
+            sv_count = int(sv_arr[0]) if isinstance(sv_arr, list) and sv_arr else None
+            cpu_threads = info.get("t")
+            host_str = str(rec.get("host", "") or "").strip()
+            if host_str.startswith("/"):
+                host_str = "本机 Socket"
 
             servers_out.append(
                 {
@@ -1823,7 +1906,13 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "traffic_total": traffic_total,
                     "uptime": uptime_str,
                     "load": load_str,
+                    "load_all": load_all,
                     "net": net_str,
+                    "host": host_str,
+                    "port": rec.get("port") or "",
+                    "agent_ver": str(info.get("v", "") or ""),
+                    "cpu_threads": int(cpu_threads) if cpu_threads is not None else None,
+                    "services_num": sv_count,
                 }
             )
 
@@ -2124,12 +2213,24 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             # 计算交换机 PoE 实时总供电瓦数与活跃端口数
             dev_poe = 0.0
             active_ports = 0
+            total_ports = 0
+            poe_ports: list[dict[str, Any]] = []
             for p in d.get("port_table") or []:
+                total_ports += 1
                 if p.get("up"):
                     active_ports += 1
                 if p.get("poe_enable"):
                     try:
-                        dev_poe += float(p.get("poe_power", 0) or 0)
+                        pw = float(p.get("poe_power", 0) or 0)
+                        dev_poe += pw
+                        if pw > 0:
+                            poe_ports.append(
+                                {
+                                    "idx": p.get("port_idx"),
+                                    "name": str(p.get("name") or f"Port {p.get('port_idx')}"),
+                                    "watts": round(pw, 1),
+                                }
+                            )
                     except (TypeError, ValueError):
                         pass
             if dev_poe > 0:
@@ -2175,15 +2276,36 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
                 hero_label = ""
                 right_lines = [ip]
 
+            dev_rx_b = float(d.get("rx_bytes") or 0)
+            dev_tx_b = float(d.get("tx_bytes") or 0)
+            if dtype in ("ugw", "udm", "uxg"):
+                wan_obj = d.get("wan1") or d.get("uplink") or {}
+                if wan_obj.get("rx_bytes") or wan_obj.get("tx_bytes"):
+                    dev_rx_b = float(wan_obj.get("rx_bytes") or 0)
+                    dev_tx_b = float(wan_obj.get("tx_bytes") or 0)
+
             devices_out.append(
                 {
                     "name": name,
                     "ip": ip,
+                    "mac": str(d.get("mac", "") or ""),
+                    "model": str(d.get("model", "") or ""),
+                    "version": str(d.get("version", "") or ""),
                     "type": dtype,
                     "order": type_order.get(dtype, 9),
                     "online": online,
                     "upgradable": upgradable,
                     "temp_c": temp_c,
+                    "cpu_pct": int(round(float(cpu))) if cpu is not None else None,
+                    "mem_pct": int(round(float(mem))) if mem is not None else None,
+                    "uptime_str": up_tag,
+                    "num_sta": num_sta,
+                    "active_ports": active_ports,
+                    "total_ports": total_ports,
+                    "poe_total_w": round(dev_poe, 1) if dev_poe > 0 else 0.0,
+                    "poe_ports": poe_ports,
+                    "rx_fmt": _format_bytes_compact(dev_rx_b, with_space=True),
+                    "tx_fmt": _format_bytes_compact(dev_tx_b, with_space=True),
                     "hero_val": hero_val,
                     "hero_label": hero_label,
                     "right_lines": right_lines[:2],
@@ -2201,7 +2323,7 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
 
         devices_out.sort(key=lambda x: (x["order"], x["ip"]))
         clean_devices = [
-            {k: v for k, v in item.items() if k not in ("order", "ip")}
+            {k: v for k, v in item.items() if k != "order"}
             for item in devices_out[:6]
         ]
         state.unifi_last_error = ""
@@ -2761,6 +2883,25 @@ def build_events_and_summary(
             }
         )
 
+    # --- P1/P2: 国网电费余额不足提醒 ---
+    bal_num = _parse_float(ha.get("balance_num"))
+    if bal_num is not None and bal_num <= 30.0:
+        is_crit_bal = bal_num <= 10.0
+        events.append(
+            {
+                "id": "power_balance_low",
+                "priority": "P1" if is_crit_bal else "P2",
+                "level": "warn",
+                "takeover": "focus" if is_crit_bal else "none",
+                "category": "power",
+                "title": "电费余额预警" if is_crit_bal else "电费余额偏低",
+                "headline": f"当前余额 ¥{bal_num:.2f}",
+                "detail": "国网账户余额即将耗尽，请及时充值缴费" if is_crit_bal else "建议近期安排电费充值",
+                "badge": f"余额 ¥{bal_num:.0f}",
+                "metric": f"¥{bal_num:.2f}",
+            }
+        )
+
     # --- P2: 家庭待办 & 近期关键节点（不强行接管画廊）---
     rem = payload.get("reminders") or {}
     todos = rem.get("todos") or []
@@ -2836,7 +2977,7 @@ def _apply_simulation(payload: dict[str, Any], simulate: str) -> dict[str, Any]:
         for d in devs:
             if d.get("type") == "laundry":
                 d.update({"main": "待机", "sub": "洗衣 / 烘干", "alert_kind": "idle", "active": False, "warn": False})
-            if d.get("sub_items"):
+            if d.get("name") == "室内空气" and d.get("sub_items"):
                 for si in d["sub_items"]:
                     if "co2" in str(si.get("label", "")).lower():
                         si["raw"] = "620"
@@ -2945,6 +3086,16 @@ async def get_dashboard(simulate: str = "") -> dict[str, Any]:
         "quick_links": build_quick_links(state.config, state.cache.get("services") or {}),
         **state.cache,
     }
+    # 为容器补充实时配置外链（支持 config.yaml 热改 container_links）
+    c_links_cfg = state.config.get("container_links") or {}
+    if c_links_cfg and isinstance(payload.get("containers"), dict):
+        dk_copy = copy.deepcopy(payload["containers"])
+        for c in dk_copy.get("items") or []:
+            lk = c_links_cfg.get(c.get("name")) or c_links_cfg.get(c.get("label")) or {}
+            if lk:
+                c["url"] = _sanitize_http_url(lk.get("url"))
+                c["lan_url"] = _sanitize_http_url(lk.get("lan_url"))
+        payload["containers"] = dk_copy
     is_sim = bool(simulate.strip())
     if is_sim:
         payload = _apply_simulation(payload, simulate)

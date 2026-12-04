@@ -46,8 +46,7 @@
       --spark-rx-fill: rgba(47, 122, 83, 0.13);
       --spark-tx: #9d6a3e;
       --photo-dim: 0;
-      --card-shadow: 0 2px 12px rgba(33, 31, 28, 0.036);
-      --frame-shadow: 0 12px 32px rgba(33, 31, 28, 0.09);
+      --card-shadow: 0 2px 10px rgba(33, 31, 28, 0.035);
     }
 
     [data-theme="night-oled"] {
@@ -78,7 +77,6 @@
       --spark-tx: #b8824d;
       --photo-dim: 0.54;
       --card-shadow: none;
-      --frame-shadow: none;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -114,10 +112,10 @@
     [data-mode="sleep"] .profile-view { opacity: 0; pointer-events: none; }
 
     /* ==========================================================================
-       通用组件与语义胶囊（Chrome 78 兼容：Flex 间距全用 margin，Grid 用 gap）
+       通用原子组件（Chrome 78 兼容）
        ========================================================================== */
     .badge {
-      display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
+      display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
       font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap;
     }
     .badge > * + * { margin-left: 5px; }
@@ -126,18 +124,16 @@
     .badge-err { color: var(--status-err); background: var(--status-err-bg); }
     .badge-muted { color: var(--text-secondary); background: var(--bg-pill); }
 
-    .dot-accent { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; margin-right: 7px; }
-    .svc-led { width: 6.5px; height: 6.5px; border-radius: 50%; background: var(--status-ok-soft); flex-shrink: 0; }
+    .dot-accent { width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; margin-right: 7px; }
+    .svc-led { width: 6px; height: 6px; border-radius: 50%; background: var(--status-ok-soft); flex-shrink: 0; }
     .svc-led.off { background: var(--status-err); }
     .svc-led.paused { background: var(--text-muted); }
-
-    @keyframes pulse-gentle { 0%, 100% { opacity: 1; } 50% { opacity: 0.42; } }
 
     .card {
       background: var(--bg-card);
       border: 1px solid var(--border-hairline);
-      border-radius: 16px;
-      padding: 14px 18px;
+      border-radius: 14px;
+      padding: 13px 16px;
       display: flex;
       flex-direction: column;
       box-shadow: var(--card-shadow);
@@ -149,13 +145,9 @@
       border-color: var(--status-err);
       box-shadow: 0 0 0 1px var(--status-err), 0 8px 24px rgba(194, 59, 43, 0.14);
     }
-    .card.warn-mode {
-      border-color: var(--status-warn);
-      box-shadow: 0 0 0 1px rgba(184, 111, 29, 0.32);
-    }
-    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 11px; flex-shrink: 0; }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-shrink: 0; }
     .card-header > * + * { margin-left: 8px; }
-    .card-title { display: flex; align-items: center; font-size: 13.5px; font-weight: 600; letter-spacing: 0.4px; color: var(--text-secondary); min-width: 0; }
+    .card-title { display: flex; align-items: center; font-size: 13.5px; font-weight: 600; letter-spacing: 0.3px; color: var(--text-secondary); min-width: 0; }
     .header-badges { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
     .header-badges > * + * { margin-left: 6px; }
 
@@ -175,28 +167,28 @@
     .net-temp.temp-warm { color: var(--status-warn); background: var(--status-warn-bg); }
     .net-temp.temp-hot { color: var(--status-err); background: var(--status-err-bg); }
     .val-warn { color: var(--status-warn) !important; font-weight: 600; }
-    .empty-hint { font-size: 12.5px; color: var(--text-muted); text-align: center; padding: 10px 0; }
+    .empty-hint { font-size: 12px; color: var(--text-muted); text-align: center; padding: 8px 0; }
+    .ext-ico { width: 11px; height: 11px; opacity: 0.72; flex-shrink: 0; }
 
     /* ==========================================================================
-       PROFILE 1: WEB 端（电脑 + 手机全响应式高密控制台，无相册）
+       PROFILE 1: WEB 端（无留白铺满全屏 + 外链嵌于容器与卡片旁 + 丰富弹窗明细）
        ========================================================================== */
     .web-shell {
       width: 100%;
-      max-width: 1520px;
-      margin: 0 auto;
-      padding: 16px 22px 32px 22px;
+      max-width: none;
+      padding: 10px 14px 18px 14px;
       display: flex;
       flex-direction: column;
       min-width: 0;
     }
-    .web-shell > * + * { margin-top: 14px; }
+    .web-shell > * + * { margin-top: 10px; }
     .web-shell > * { min-width: 0; max-width: 100%; }
 
     .web-topbar {
       background: var(--bg-card);
       border: 1px solid var(--border-hairline);
-      border-radius: 16px;
-      padding: 12px 18px;
+      border-radius: 14px;
+      padding: 9px 16px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -204,18 +196,18 @@
       flex-wrap: wrap;
     }
     .web-top-left { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; }
-    .web-top-left > * + * { margin-left: 16px; }
+    .web-top-left > * + * { margin-left: 14px; }
     .web-clock-block { display: flex; align-items: baseline; }
     .web-clock-block > * + * { margin-left: 10px; }
     .web-clock {
       font-family: "SF Pro Display", "Roboto", sans-serif;
-      font-size: 32px; font-weight: 300; letter-spacing: -1px; font-variant-numeric: tabular-nums;
+      font-size: 30px; font-weight: 300; letter-spacing: -1px; font-variant-numeric: tabular-nums;
     }
     .web-date-txt { font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
 
     .web-weather-pill {
       display: inline-flex; align-items: center; flex-wrap: wrap;
-      padding: 5px 12px; border-radius: 10px; background: var(--bg-card-subtle);
+      padding: 4px 11px; border-radius: 9px; background: var(--bg-card-subtle);
       font-size: 12.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums;
       max-width: 100%; min-width: 0;
     }
@@ -224,97 +216,63 @@
     .web-w-sep { opacity: 0.45; }
 
     .web-top-right { display: flex; align-items: center; flex-wrap: wrap; max-width: 100%; }
-    .web-top-right > * { margin-top: 4px; margin-bottom: 4px; }
+    .web-top-right > * { margin-top: 2px; margin-bottom: 2px; }
     .web-top-right > * + * { margin-left: 8px; }
 
     .seg-group {
       display: inline-flex; background: var(--bg-card-subtle); border-radius: 999px;
-      padding: 3px; border: 1px solid var(--border-hairline);
+      padding: 2.5px; border: 1px solid var(--border-hairline);
     }
     .seg-btn {
       border: none; background: transparent; color: var(--text-secondary);
-      font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 500; padding: 3.5px 10px; border-radius: 999px;
       cursor: pointer; text-decoration: none; white-space: nowrap;
-      transition: background-color 0.2s ease, color 0.2s ease;
     }
-    .seg-btn:hover { color: var(--text-primary); }
     .seg-btn.active { background: var(--bg-card); color: var(--text-primary); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
 
     .icon-btn {
       border: 1px solid var(--border-hairline); background: var(--bg-card-subtle); color: var(--text-secondary);
-      font-size: 12px; font-weight: 500; padding: 5px 11px; border-radius: 999px; cursor: pointer;
-      display: inline-flex; align-items: center; white-space: nowrap;
+      font-size: 12px; font-weight: 500; padding: 4.5px 10px; border-radius: 999px; cursor: pointer;
+      display: inline-flex; align-items: center; white-space: nowrap; text-decoration: none;
     }
     .icon-btn:hover { background: var(--bg-pill); color: var(--text-primary); }
     .icon-btn > * + * { margin-left: 4px; }
 
-    /* 快捷直达条 */
-    .web-links-bar {
-      display: flex; align-items: center; flex-wrap: wrap;
-      background: var(--bg-card); border: 1px solid var(--border-hairline);
-      border-radius: 13px; padding: 8px 14px; box-shadow: var(--card-shadow);
+    .hdr-link-pill {
+      display: inline-flex; align-items: center; padding: 2.5px 8px; border-radius: 999px;
+      background: var(--bg-card-subtle); border: 1px solid var(--border-hairline);
+      font-size: 11px; font-weight: 500; color: var(--text-secondary); text-decoration: none; white-space: nowrap;
     }
-    .web-links-label { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-right: 10px; white-space: nowrap; }
-    .web-links-list { display: flex; align-items: center; flex-wrap: wrap; flex: 1; min-width: 0; }
-    .link-chip-group {
-      display: inline-flex; align-items: center; margin: 3px 6px 3px 0;
-      background: var(--bg-card-subtle); border: 1px solid var(--border-hairline); border-radius: 999px;
-      overflow: hidden;
-    }
-    .link-chip-main {
-      display: inline-flex; align-items: center; padding: 4px 10px;
-      font-size: 12px; font-weight: 500; color: var(--text-primary); text-decoration: none;
-    }
-    .link-chip-main:hover { background: var(--bg-pill); }
-    .link-chip-main > * + * { margin-left: 4px; }
-    .link-chip-alt {
-      display: inline-flex; align-items: center; padding: 4px 8px;
-      font-size: 10.5px; font-weight: 600; color: var(--text-muted); text-decoration: none;
-      border-left: 1px solid var(--border-hairline); background: rgba(0,0,0,0.02);
-    }
-    .link-chip-alt:hover { color: var(--status-ok); background: var(--bg-pill); }
-    .ext-ico { width: 11px; height: 11px; opacity: 0.65; flex-shrink: 0; }
+    .hdr-link-pill:hover { background: var(--bg-pill); color: var(--status-ok); }
+    .hdr-link-pill > * + * { margin-left: 3px; }
 
-    /* 手机端分段切换标签 */
     .web-mobile-tabs { display: none; }
 
-    /* 活跃情境提示横幅（Web 端顶部醒目汇总） */
-    .web-events-banner {
-      display: none;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 10px;
-    }
+    .web-events-banner { display: none; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
     .web-events-banner.visible { display: grid; }
     .web-ev-pill {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 10px 14px; border-radius: 12px; background: var(--bg-card);
+      padding: 9px 14px; border-radius: 12px; background: var(--bg-card);
       border: 1px solid var(--border-hairline); box-shadow: var(--card-shadow);
     }
     .web-ev-pill.ev-err { background: var(--status-err-bg); border-color: rgba(194, 59, 43, 0.45); }
     .web-ev-pill.ev-warn { background: var(--status-warn-bg); border-color: rgba(184, 111, 29, 0.45); }
     .web-ev-pill.ev-ok { background: var(--status-ok-bg); border-color: rgba(47, 122, 83, 0.4); }
     .web-ev-left { display: flex; flex-direction: column; min-width: 0; }
-    .web-ev-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+    .web-ev-title { font-size: 13px; font-weight: 600; }
     .web-ev-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; }
 
-    /* Web 主网格（12 栏精密排版） */
-    .web-grid {
-      display: grid;
-      grid-template-columns: 7fr 5fr;
-      gap: 14px;
-      align-items: start;
-    }
+    .web-grid { display: grid; grid-template-columns: 7fr 5fr; gap: 12px; align-items: start; }
     .web-col { display: flex; flex-direction: column; min-width: 0; }
-    .web-col > * + * { margin-top: 14px; }
+    .web-col > * + * { margin-top: 12px; }
 
-    /* Web 家居内部排版 */
-    .web-ha-top { display: grid; grid-template-columns: 1.35fr 1fr 1fr; gap: 10px; }
-    .web-ha-sub { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 9px; margin-top: 10px; }
-
+    /* Web 家居内部 */
+    .web-ha-top { display: grid; grid-template-columns: 1.38fr 1fr 1fr; gap: 9px; }
+    .web-ha-sub { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-top: 9px; }
     .ha-primary-card {
-      padding: 11px 13px; border-radius: 12px; background: var(--bg-card-subtle);
+      padding: 10px 12px; border-radius: 11px; background: var(--bg-card-subtle);
       border: 1px solid transparent; display: flex; flex-direction: column; justify-content: space-between;
-      min-width: 0; cursor: pointer; transition: border-color 0.2s ease, transform 0.15s ease;
+      min-width: 0; cursor: pointer;
     }
     .ha-primary-card:hover { border-color: var(--border-hairline); }
     .ha-primary-card.filter-warn { border-color: rgba(184, 111, 29, 0.36); }
@@ -323,34 +281,29 @@
     .p-tag-ok { padding: 1.5px 7px; border-radius: 999px; background: var(--status-ok-bg); color: var(--status-ok); font-size: 10.5px; font-weight: 600; }
     .p-tag-warn { padding: 1.5px 7px; border-radius: 999px; background: var(--status-warn-bg); color: var(--status-warn); font-size: 10.5px; font-weight: 600; }
 
-    .power-split { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
-    .p-big-num { font-size: 34px; font-weight: 600; line-height: 1; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+    .power-split { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+    .p-big-num { font-size: 32px; font-weight: 600; line-height: 1; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
     .p-unit { font-size: 13px; color: var(--text-secondary); margin-left: 3px; }
     .power-bills { display: flex; flex-direction: column; align-items: flex-end; font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; text-align: right; }
-    .power-bills > * + * { margin-top: 4px; }
+    .power-bills > * + * { margin-top: 3px; }
     .power-bills strong { color: var(--text-primary); }
     .bill-sep { margin: 0 5px; opacity: 0.45; }
-
-    .power-spark-wrap { position: relative; width: 100%; height: 42px; margin-top: 8px; }
+    .bal-warn { color: var(--status-warn); font-weight: 600; }
+    .power-spark-wrap { position: relative; width: 100%; height: 38px; margin-top: 6px; }
     .power-spark-wrap svg { width: 100%; height: 100%; display: block; overflow: visible; }
-    .chart-hover-tip {
-      position: absolute; top: -22px; right: 0; font-size: 11px; font-weight: 600;
-      padding: 2px 7px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-hairline);
-      color: var(--text-primary); pointer-events: none; display: none; font-variant-numeric: tabular-nums;
-    }
 
     .hero-split { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 11px; padding-top: 6px; }
-    .hero-val-num { font-size: 34px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+    .hero-val-num { font-size: 32px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
     .hero-val-txt { font-size: 24px; font-weight: 600; line-height: 1.08; }
     .hero-val-txt.running { color: var(--status-ok); }
     .hero-val-txt.is-idle { color: var(--text-secondary); font-weight: 500; }
     .hero-right { display: flex; flex-direction: column; padding-left: 11px; border-left: 1px solid var(--border-hairline); min-width: 0; }
-    .hero-right > * + * { margin-top: 7px; }
+    .hero-right > * + * { margin-top: 6px; }
     .kv-line { display: flex; justify-content: space-between; align-items: baseline; font-variant-numeric: tabular-nums; }
     .kv-k { font-size: 11.5px; color: var(--text-muted); }
-    .kv-num { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+    .kv-num { font-size: 13.5px; font-weight: 600; }
     .kv-unit { font-size: 10.5px; color: var(--text-muted); margin-left: 2px; }
-    .filter-col > * + * { margin-top: 4px; }
+    .filter-col > * + * { margin-top: 3px; }
     .filter-head { display: flex; justify-content: space-between; font-size: 11.5px; font-variant-numeric: tabular-nums; }
     .filter-bar { width: 100%; height: 4.5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
     .filter-fill { height: 100%; border-radius: 999px; background: var(--status-ok-soft); }
@@ -358,7 +311,7 @@
     .filter-col.warn .filter-fill { background: var(--status-warn); }
 
     .ha-mini {
-      padding: 9px 11px; border-radius: 11px; background: var(--bg-card-subtle);
+      padding: 8px 10px; border-radius: 10px; background: var(--bg-card-subtle);
       border: 1px solid transparent; display: flex; flex-direction: column; justify-content: space-between;
       min-width: 0; cursor: pointer;
     }
@@ -368,24 +321,20 @@
     .ha-mini.running { background: var(--status-ok-bg); border-color: rgba(47, 122, 83, 0.36); }
     .ha-mini.done { background: var(--status-warn-bg); border-color: var(--status-warn); }
     .mini-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
-    .mini-split { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; min-width: 0; }
-    .mini-split > * + * { margin-left: 6px; }
-    .mini-main { font-size: 16.5px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .mini-split { display: flex; justify-content: space-between; align-items: center; margin-top: 5px; min-width: 0; }
+    .mini-main { font-size: 16px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .mini-main.is-idle { color: var(--text-secondary); font-weight: 500; }
     .ha-mini.running .mini-main { color: var(--status-ok); }
     .ha-mini.done .mini-main, .ha-mini.warn .mini-main { color: var(--status-warn); }
     .ha-mini.err .mini-main { color: var(--status-err); }
-    .mini-kv-grid { display: grid; grid-template-columns: auto auto; gap: 4px 10px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-    .mkv-k { color: var(--text-muted); }
-    .mkv-v { color: var(--text-primary); font-weight: 500; text-align: right; }
-    .mkv-v.soft { color: var(--text-secondary); }
-    .mini-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .dev-status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+    .mkv-v { font-size: 11.5px; color: var(--text-primary); font-weight: 500; }
+    .mini-sub { font-size: 11px; color: var(--text-secondary); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .dev-status-dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
     .dev-status-dot.ok { background: var(--status-ok); }
     .dev-status-dot.warn { background: var(--status-warn); }
     .dev-status-dot.err { background: var(--status-err); }
-    .rooms-compact { display: flex; flex-direction: column; margin-top: 6px; }
-    .rooms-compact > * + * { margin-top: 5px; }
+    .rooms-compact { display: flex; flex-direction: column; margin-top: 5px; }
+    .rooms-compact > * + * { margin-top: 4px; }
     .room-line { display: flex; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
     .room-line .rn { color: var(--text-secondary); }
     .room-line .rv { font-weight: 600; }
@@ -396,43 +345,55 @@
     .c-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--text-muted); opacity: 0.45; }
     .c-dot.on { background: var(--status-ok); opacity: 1; }
 
-    /* Web 服务器与网络 */
-    .servers-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .srv-compact { padding: 10px 12px; border-radius: 11px; background: var(--bg-card-subtle); display: flex; flex-direction: column; min-width: 0; }
-    .srv-compact > * + * { margin-top: 8px; }
+    /* Web 服务器与网络（全高叠加时间轴波形 + 点击详情） */
+    .servers-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .srv-compact {
+      padding: 9px 11px; border-radius: 10px; background: var(--bg-card-subtle);
+      border: 1px solid transparent; display: flex; flex-direction: column; min-width: 0; cursor: pointer;
+    }
+    .srv-compact:hover { border-color: var(--border-hairline); }
+    .srv-compact > * + * { margin-top: 7px; }
     .srv-head { display: flex; justify-content: space-between; align-items: center; }
     .srv-name-wrap { display: flex; align-items: center; font-size: 13px; font-weight: 600; }
     .srv-name-wrap .svc-led { margin-right: 6px; }
-    .srv-meta { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; display: flex; align-items: center; }
-    .srv-meta > * + * { margin-left: 6px; }
-    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-    .metric-col > * + * { margin-top: 4px; }
+    .srv-meta { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; display: flex; align-items: center; }
+    .srv-meta > * + * { margin-left: 5px; }
+    .metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .metric-col > * + * { margin-top: 3px; }
     .metric-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
     .metric-val { font-weight: 600; color: var(--text-primary); }
 
     .wan-wave-bar {
-      display: grid; grid-template-columns: 220px 1fr; gap: 14px; align-items: stretch;
-      padding: 10px 13px; border-radius: 11px; background: var(--bg-card-subtle); margin-top: 10px;
+      display: grid; grid-template-columns: 210px 1fr; gap: 12px; align-items: stretch;
+      padding: 8px 12px; border-radius: 10px; background: var(--bg-card-subtle); margin-top: 9px;
     }
     .wan-stats { display: flex; flex-direction: column; justify-content: center; font-variant-numeric: tabular-nums; }
-    .wan-stats > * + * { margin-top: 8px; }
-    .wan-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--text-muted); }
-    .wan-rates { display: flex; align-items: baseline; font-size: 16px; font-weight: 600; }
-    .wan-rates > * + * { margin-left: 12px; }
+    .wan-stats > * + * { margin-top: 6px; }
+    .wan-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; color: var(--text-muted); }
+    .wan-rates { display: flex; align-items: baseline; font-size: 15.5px; font-weight: 600; }
+    .wan-rates > * + * { margin-left: 11px; }
     .wan-rx-val { color: var(--spark-rx); }
     .wan-tx-val { color: var(--spark-tx); }
-    .wan-chart-box { position: relative; height: 64px; }
+    .wan-chart-box { position: relative; height: 68px; }
     .wan-chart-box svg { width: 100%; height: 100%; display: block; overflow: visible; }
     .wan-axis {
-      position: absolute; left: 2px; right: 2px; bottom: 0;
-      display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); pointer-events: none;
+      position: absolute; left: 4px; right: 4px; bottom: 2px;
+      display: flex; justify-content: space-between; font-size: 10px; font-weight: 500;
+      color: var(--text-muted); opacity: 0.78; pointer-events: none;
+      text-shadow: 0 1px 3px var(--bg-card-subtle);
+    }
+    .chart-hover-tip {
+      position: absolute; top: -20px; right: 0; font-size: 11px; font-weight: 600;
+      padding: 2px 7px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-hairline);
+      color: var(--text-primary); pointer-events: none; display: none; font-variant-numeric: tabular-nums;
     }
 
-    .net-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
+    .net-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 9px; }
     .net-pill {
-      padding: 9px 10px; border-radius: 11px; background: var(--bg-card-subtle); border: 1px solid transparent;
-      display: flex; flex-direction: column; justify-content: space-between; min-width: 0;
+      padding: 8px 10px; border-radius: 10px; background: var(--bg-card-subtle); border: 1px solid transparent;
+      display: flex; flex-direction: column; justify-content: space-between; min-width: 0; cursor: pointer;
     }
+    .net-pill:hover { border-color: var(--border-hairline); }
     .net-pill.down { background: var(--status-err-bg); border-color: rgba(194, 59, 43, 0.42); }
     .net-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
     .net-top-left { display: flex; align-items: center; min-width: 0; }
@@ -445,11 +406,11 @@
     .net-hero-lbl { font-size: 10.5px; color: var(--text-muted); margin-left: 3px; white-space: nowrap; }
     .net-right { display: flex; flex-direction: column; align-items: flex-end; font-size: 11px; color: var(--text-secondary); text-align: right; }
 
-    /* Web 服务与 Docker 容器（支持交互筛选与点击外链） */
+    /* Web 服务与容器（无搜索框 + 容器直达外链图标） */
     .services-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 7px; }
     .svc-item {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 7px 10px; border-radius: 9px; background: var(--bg-card-subtle); border: 1px solid transparent; min-width: 0;
+      padding: 6.5px 9px; border-radius: 9px; background: var(--bg-card-subtle); border: 1px solid transparent; min-width: 0;
     }
     .svc-item.down { background: var(--status-err-bg); border-color: rgba(194, 59, 43, 0.42); }
     .svc-item.paused { opacity: 0.58; }
@@ -458,7 +419,7 @@
     .svc-name { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .svc-right { display: flex; align-items: center; flex-shrink: 0; }
     .svc-right > * + * { margin-left: 6px; }
-    .svc-open-a { color: var(--text-muted); display: inline-flex; align-items: center; padding: 2px; border-radius: 4px; }
+    .svc-open-a { color: var(--text-muted); display: inline-flex; align-items: center; padding: 2px; border-radius: 4px; flex-shrink: 0; }
     .svc-open-a:hover { color: var(--status-ok); background: var(--bg-pill); }
     .hb-bars { display: inline-flex; align-items: flex-end; height: 9px; }
     .hb-bars > * + * { margin-left: 1.5px; }
@@ -470,7 +431,7 @@
 
     .docker-toolbar {
       display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
-      margin: 12px 0 8px 0; padding-top: 10px; border-top: 1px solid var(--border-hairline);
+      margin: 10px 0 8px 0; padding-top: 9px; border-top: 1px solid var(--border-hairline);
     }
     .docker-filters { display: flex; align-items: center; flex-wrap: wrap; }
     .docker-filters > * + * { margin-left: 4px; }
@@ -479,41 +440,39 @@
       font-size: 11px; font-weight: 500; padding: 3px 9px; border-radius: 999px; cursor: pointer;
     }
     .dk-filter-btn.active { background: var(--bg-pill); color: var(--text-primary); font-weight: 600; border-color: var(--border-hairline); }
-    .dk-search {
-      border: 1px solid var(--border-hairline); background: var(--bg-card-subtle); color: var(--text-primary);
-      font-size: 11.5px; padding: 4px 10px; border-radius: 999px; outline: none; width: 136px;
-    }
-    .docker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
+
+    .docker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
     .dk-item {
-      display: flex; align-items: center; padding: 5px 8px; border-radius: 7px;
+      display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 7px;
       background: var(--bg-card-subtle); border: 1px solid transparent; cursor: pointer; min-width: 0;
     }
     .dk-item:hover { border-color: var(--border-hairline); }
-    .dk-item > * + * { margin-left: 6px; }
     .dk-item.down { background: var(--status-err-bg); border-color: rgba(194, 59, 43, 0.45); }
     .dk-item.stopped { opacity: 0.56; }
+    .dk-left { display: flex; align-items: center; min-width: 0; }
+    .dk-left > * + * { margin-left: 6px; }
     .dk-dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--status-ok-soft); flex-shrink: 0; }
     .dk-item.down .dk-dot { background: var(--status-err); }
     .dk-item.stopped .dk-dot { background: var(--text-muted); }
     .dk-name { font-size: 11.5px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-    /* Web 日程与提醒 */
-    .web-rem-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    /* Web 日程与周期维保 */
+    .web-rem-grid { display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 12px; }
     .solar-card {
-      padding: 11px 13px; border-radius: 11px; background: var(--bg-card-subtle);
-      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 11px 13px; border-radius: 10px; background: var(--bg-card-subtle);
+      display: flex; flex-direction: column; justify-content: space-between; height: 100%;
     }
     .solar-card > * + * { margin-top: 8px; }
     .solar-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
     .solar-term-pill { padding: 2px 7px; border-radius: 5px; background: var(--bg-pill); font-weight: 600; }
-    .solar-quote { font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 15.5px; line-height: 1.4; }
+    .solar-quote { font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 15.5px; line-height: 1.45; }
     .year-progress-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
     .sub-col-list { display: flex; flex-direction: column; }
-    .sub-col-list > * + * { margin-top: 7px; }
-    .cd-item { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; }
+    .sub-col-list > * + * { margin-top: 6px; }
+    .cd-item { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
     .cd-title { color: var(--text-secondary); font-weight: 500; }
-    .cd-sub { font-size: 11px; color: var(--text-muted); margin-left: 5px; }
-    .cd-days { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 5px; background: var(--bg-pill); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .cd-sub { font-size: 10.5px; color: var(--text-muted); margin-left: 5px; }
+    .cd-days { font-size: 11px; font-weight: 600; padding: 1.5px 7px; border-radius: 5px; background: var(--bg-pill); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .cd-days.urgent { background: var(--status-warn-bg); color: var(--status-warn); }
     .todo-item { display: flex; align-items: center; font-size: 13px; padding: 5px 8px; border-radius: 8px; background: var(--bg-card-subtle); }
     .todo-item > * + * { margin-left: 8px; }
@@ -527,17 +486,20 @@
     }
     .modal-mask.open { display: flex; }
     .modal-card {
-      width: 100%; max-width: 440px; background: var(--bg-card); border: 1px solid var(--border-hairline);
-      border-radius: 16px; padding: 18px 20px; box-shadow: 0 20px 50px rgba(0,0,0,0.28);
+      width: 100%; max-width: 500px; max-height: 86vh; overflow-y: auto;
+      background: var(--bg-card); border: 1px solid var(--border-hairline);
+      border-radius: 16px; padding: 16px 18px; box-shadow: 0 20px 50px rgba(0,0,0,0.28);
     }
     .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
     .modal-title { font-size: 16px; font-weight: 600; }
     .modal-close { border: none; background: var(--bg-pill); color: var(--text-secondary); width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-size: 14px; }
     .modal-rows { display: flex; flex-direction: column; }
-    .modal-rows > * + * { margin-top: 8px; }
-    .modal-row { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--bg-card-subtle); }
-    .modal-rk { color: var(--text-muted); }
-    .modal-rv { font-weight: 600; color: var(--text-primary); text-align: right; max-width: 65%; word-break: break-all; }
+    .modal-rows > * + * { margin-top: 6px; }
+    .modal-row { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; padding: 6px 10px; border-radius: 8px; background: var(--bg-card-subtle); }
+    .modal-rk { color: var(--text-muted); flex-shrink: 0; }
+    .modal-rv { font-weight: 600; color: var(--text-primary); text-align: right; max-width: 68%; word-break: break-all; font-variant-numeric: tabular-nums; }
+    .modal-actions { display: flex; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-hairline); }
+    .modal-actions > * { margin-right: 8px; margin-bottom: 4px; }
 
     /* Web 响应式断点（平板与手机自适应） */
     @media (max-width: 1160px) {
@@ -547,8 +509,8 @@
     }
     @media (max-width: 760px) {
       html.profile-web, html.profile-web body { max-width: 100vw; overflow-x: hidden; }
-      .web-shell { padding: 10px 12px 26px 12px; width: 100%; max-width: 100%; overflow-x: hidden; }
-      .web-topbar { padding: 11px 13px; border-radius: 14px; }
+      .web-shell { padding: 10px 12px 24px 12px; width: 100%; max-width: 100%; overflow-x: hidden; }
+      .web-topbar { padding: 10px 12px; }
       .web-top-left { width: 100%; min-width: 0; }
       .web-top-left > * + * { margin-left: 10px; }
       .web-clock { font-size: 26px; }
@@ -559,9 +521,6 @@
       .web-top-right { width: 100%; margin-top: 6px; justify-content: flex-start; }
       .web-top-right > * + * { margin-left: 0; }
       .web-top-right > * { margin-right: 6px; }
-      .web-links-bar { width: 100%; max-width: 100%; padding: 8px 10px; overflow-x: auto; flex-wrap: nowrap; }
-      .web-links-list { flex-wrap: nowrap; min-width: 0; }
-      .link-chip-group { flex-shrink: 0; }
       .web-events-banner { grid-template-columns: minmax(0, 1fr); }
       .web-ev-pill { flex-direction: column; align-items: flex-start; min-width: 0; }
       .web-ev-pill .badge { margin-top: 6px; }
@@ -575,7 +534,7 @@
         font-size: 12.5px; font-weight: 500; padding: 6px 12px; border-radius: 8px; white-space: nowrap; flex-shrink: 0;
       }
       .m-tab-btn.active { background: var(--bg-card-subtle); color: var(--text-primary); font-weight: 600; }
-      .card { padding: 12px 13px; min-width: 0; }
+      .card { padding: 12px; min-width: 0; }
       .card-header { flex-wrap: wrap; }
       .web-ha-top { grid-template-columns: minmax(0, 1fr); }
       .web-ha-sub { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -585,8 +544,6 @@
       .wan-wave-bar { grid-template-columns: minmax(0, 1fr); }
       .net-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .web-rem-grid { grid-template-columns: minmax(0, 1fr); }
-      .docker-toolbar { flex-direction: column; align-items: stretch; }
-      .dk-search { width: 100%; margin-top: 8px; }
       .web-section-hidden { display: none !important; }
     }
     @media (max-width: 440px) {
@@ -595,19 +552,12 @@
     }
 
     /* ==========================================================================
-       PROFILE 2: FRAME 端（BOE 画屏 E1s 1920x1080 横屏，动态三态画廊引擎）
+       PROFILE 2: FRAME 端（BOE 画屏 E1s 1920x1080，四周零留白全屏 + 丰富底栏）
        ========================================================================== */
-    .fixed-canvas {
-      position: relative;
-      width: 1920px;
-      height: 1080px;
-      padding: 20px 24px;
-      overflow: hidden;
-    }
-    html.scaled-canvas .fixed-canvas {
-      position: fixed; left: 0; top: 0;
-    }
+    .fixed-canvas { position: relative; width: 1920px; height: 1080px; overflow: hidden; }
+    html.scaled-canvas .fixed-canvas { position: fixed; left: 0; top: 0; }
 
+    #viewFrame { padding: 0; }
     .frame-shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
     .frame-state-panel { display: none; width: 100%; height: 100%; }
     .frame-shell[data-fstate="gallery"] #frameGalleryView { display: block; }
@@ -615,11 +565,7 @@
     .frame-shell[data-fstate="split"] #frameSplitView { display: grid; }
     .frame-shell[data-fstate="urgent"] #frameUrgentView { display: flex; }
 
-    /* 共享照片舞台 */
-    .photo-stage {
-      position: relative; width: 100%; height: 100%; border-radius: 20px; overflow: hidden;
-      background: #171614; box-shadow: var(--frame-shadow); border: 1px solid var(--border-hairline);
-    }
+    .photo-stage { position: relative; width: 100%; height: 100%; overflow: hidden; background: #141311; }
     .photo-slide { position: absolute; top: 0; right: 0; bottom: 0; left: 0; opacity: 0; transition: opacity 1.6s ease-in-out; overflow: hidden; }
     .photo-slide.active { opacity: 1; z-index: 1; }
     .photo-bg-blur {
@@ -631,17 +577,14 @@
     .photo-fg-wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; }
     .photo-fg-img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; transform: scale(1.02); transition: transform 14s ease-out; }
     .photo-slide.active .photo-fg-img { transform: scale(1); }
-    .photo-slide.landscape .photo-fg-wrap { padding: 28px 34px 146px 34px; }
-    .photo-slide.landscape .photo-fg-img {
-      width: auto; height: auto; max-width: 100%; max-height: 100%;
-      object-fit: contain; border-radius: 14px; box-shadow: 0 20px 54px rgba(0,0,0,0.48); transform: none;
-    }
+    .photo-slide.landscape .photo-fg-wrap { padding: 0; }
+    .photo-slide.landscape .photo-fg-img { width: 100%; height: 100%; object-fit: cover; transform: none; }
     .photo-night-dim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; opacity: var(--photo-dim); pointer-events: none; z-index: 2; }
     .photo-vignette {
       position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 3;
-      background: linear-gradient(180deg, rgba(15,14,12,0.16) 0%, rgba(15,14,12,0.0) 32%, rgba(15,14,12,0.18) 65%, rgba(12,11,10,0.88) 100%);
+      background: linear-gradient(180deg, rgba(15,14,12,0.16) 0%, rgba(15,14,12,0.0) 30%, rgba(15,14,12,0.16) 62%, rgba(12,11,10,0.86) 100%);
     }
-    .photo-top-bar { position: absolute; top: 20px; left: 22px; right: 22px; display: flex; justify-content: space-between; align-items: center; z-index: 4; }
+    .photo-top-bar { position: absolute; top: 20px; left: 24px; right: 24px; display: flex; justify-content: space-between; align-items: center; z-index: 4; }
     .photo-tag {
       display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 999px;
       background: rgba(18, 17, 15, 0.46); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
@@ -653,32 +596,33 @@
       color: rgba(250, 247, 241, 0.85); font-size: 13px; border: 1px solid rgba(255,255,255,0.12);
     }
 
-    /* Frame 态 A1：全幅画廊底部极简浮带 */
     .frame-gallery-dock {
-      position: absolute; left: 24px; right: 24px; bottom: 22px; z-index: 4;
+      position: absolute; left: 26px; right: 26px; bottom: 22px; z-index: 4;
       display: flex; justify-content: space-between; align-items: flex-end; color: #faf7f1;
     }
     [data-theme="night-oled"] .frame-gallery-dock { color: #c4bdb1; }
     .fg-clock-wrap { display: flex; align-items: flex-end; }
-    .fg-clock-wrap > * + * { margin-left: 22px; }
+    .fg-clock-wrap > * + * { margin-left: 20px; }
     .fg-time { font-family: "SF Pro Display", "Roboto", sans-serif; font-size: 92px; font-weight: 200; line-height: 0.86; letter-spacing: -3px; font-variant-numeric: tabular-nums; }
     .fg-meta { display: flex; flex-direction: column; padding-bottom: 4px; }
     .fg-meta > * + * { margin-top: 6px; }
-    .fg-date { font-size: 19px; font-weight: 400; opacity: 0.94; }
-    .fg-weather { font-size: 20px; font-weight: 500; opacity: 0.95; }
+    .fg-date { font-size: 19px; font-weight: 400; opacity: 0.95; }
+    .fg-weather { font-size: 20px; font-weight: 500; opacity: 0.96; }
 
-    .fg-vitals-pill {
-      display: flex; align-items: center; padding: 12px 20px; border-radius: 16px;
-      background: rgba(18, 17, 15, 0.52); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 255, 255, 0.14); font-size: 17px; font-variant-numeric: tabular-nums;
+    .fg-vitals-panel {
+      display: flex; flex-direction: column; align-items: flex-end; padding: 12px 18px; border-radius: 16px;
+      background: rgba(18, 17, 15, 0.56); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.15); font-variant-numeric: tabular-nums;
     }
-    .fg-vitals-pill > * + * { margin-left: 18px; }
-    .fg-v-item { display: inline-flex; align-items: baseline; }
-    .fg-v-k { opacity: 0.72; font-size: 14px; margin-right: 6px; }
+    .fg-vitals-panel > * + * { margin-top: 7px; }
+    .fg-v-row { display: flex; align-items: center; font-size: 16.5px; }
+    .fg-v-row > * + * { margin-left: 16px; }
+    .fg-v-item { display: inline-flex; align-items: baseline; white-space: nowrap; }
+    .fg-v-k { opacity: 0.72; font-size: 14px; margin-right: 5px; }
     .fg-v-v { font-weight: 600; }
 
-    /* Frame 态 A2：温和交替的类纸家居简报 */
-    #frameBriefView { flex-direction: column; justify-content: space-between; padding: 8px 10px; }
+    /* Frame 态 A2：类纸简报 */
+    #frameBriefView { flex-direction: column; justify-content: space-between; padding: 24px 28px; }
     .fb-top { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 18px; border-bottom: 1px solid var(--border-hairline); }
     .fb-clock { font-family: "SF Pro Display", "Roboto", sans-serif; font-size: 86px; font-weight: 200; line-height: 0.9; letter-spacing: -2.5px; }
     .fb-date { font-size: 22px; color: var(--text-secondary); margin-top: 8px; }
@@ -695,25 +639,25 @@
     .fb-quote { font-family: "Songti SC", "STSong", serif; font-size: 26px; line-height: 1.5; color: var(--text-primary); }
     .fb-footer { display: flex; justify-content: space-between; align-items: center; padding: 14px 22px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-hairline); font-size: 18px; color: var(--text-secondary); }
 
-    /* Frame 态 B：半屏伴随态（左 45% 照片 + 右 55% 动态提示与环境） */
-    #frameSplitView { grid-template-columns: 45fr 55fr; gap: 22px; }
-    .fs-right { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; }
+    /* Frame 态 B：半屏伴随 */
+    #frameSplitView { grid-template-columns: 45fr 55fr; gap: 0; }
+    .fs-right { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; padding: 20px 24px; }
     .fs-right > * + * { margin-top: 16px; }
     .fs-events-wrap { display: flex; flex-direction: column; flex: 1.25; min-height: 0; }
     .fs-events-wrap > * + * { margin-top: 14px; }
     .fs-ev-card {
-      flex: 1; padding: 24px 28px; border-radius: 20px; background: var(--bg-card);
+      flex: 1; padding: 26px 30px; border-radius: 20px; background: var(--bg-card);
       border: 2px solid var(--border-hairline); display: flex; flex-direction: column; justify-content: center;
     }
     .fs-ev-card.lv-ok { background: var(--status-ok-bg); border-color: var(--status-ok); }
     .fs-ev-card.lv-warn { background: var(--status-warn-bg); border-color: var(--status-warn); }
     .fs-ev-card.lv-err { background: var(--status-err-bg); border-color: var(--status-err); }
-    .fs-ev-badge { font-size: 18px; font-weight: 600; color: var(--text-secondary); margin-bottom: 12px; }
+    .fs-ev-badge { font-size: 18px; font-weight: 600; color: var(--text-secondary); margin-bottom: 10px; }
     .fs-ev-title { font-size: 50px; font-weight: 700; line-height: 1.15; }
-    .fs-ev-sub { font-size: 25px; color: var(--text-secondary); margin-top: 12px; }
+    .fs-ev-sub { font-size: 25px; color: var(--text-secondary); margin-top: 10px; }
 
-    /* Frame 态 C：全屏大字强接管（照片隐藏） */
-    #frameUrgentView { flex-direction: column; justify-content: space-between; padding: 6px; }
+    /* Frame 态 C：全屏强接管 */
+    #frameUrgentView { flex-direction: column; justify-content: space-between; padding: 20px 24px; }
     .fu-top { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; border-radius: 18px; background: var(--bg-card); border: 1px solid var(--border-hairline); }
     .fu-top-badge { font-size: 20px; font-weight: 700; padding: 6px 18px; border-radius: 999px; }
     .fu-top-clock { font-family: "SF Pro Display", "Roboto", sans-serif; font-size: 36px; font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -732,109 +676,136 @@
     .fu-card-k { font-size: 24px; font-weight: 600; color: var(--text-secondary); margin-bottom: 16px; }
     .fu-card-h { font-size: 74px; font-weight: 700; line-height: 1.15; letter-spacing: -1px; }
     .fu-cards.cnt-2 .fu-card-h, .fu-cards.cnt-3 .fu-card-h { font-size: 46px; }
-    .fu-card-d { font-size: 28px; color: var(--text-secondary); margin-top: 18px; line-height: 1.4; }
+    .fu-card-d { font-size: 28px; color: var(--text-secondary); margin-top: 16px; line-height: 1.4; }
     .fu-bottom { display: flex; justify-content: space-between; align-items: center; padding: 16px 26px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-hairline); font-size: 21px; font-variant-numeric: tabular-nums; }
 
     /* ==========================================================================
-       PROFILE 3: TV 端（65寸 4K 3米远距，无相册纯大字情境大盘，最小字号 >= 18px）
+       PROFILE 3: TV 端（65寸4K 3米远距无照片最高信息密度全景大盘 + 情境接管）
        ========================================================================== */
+    #viewTv { padding: 12px 16px; }
     .tv-shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
-    .tv-shell > * + * { margin-top: 16px; }
+    .tv-shell > * + * { margin-top: 12px; }
 
     .tv-header {
       display: flex; justify-content: space-between; align-items: center;
-      padding: 16px 26px; border-radius: 20px; background: var(--bg-card);
+      padding: 11px 20px; border-radius: 16px; background: var(--bg-card);
       border: 1px solid var(--border-hairline); flex-shrink: 0;
     }
     .tv-clock-wrap { display: flex; align-items: baseline; }
-    .tv-clock-wrap > * + * { margin-left: 22px; }
-    .tv-clock { font-family: "SF Pro Display", "Roboto", sans-serif; font-size: 76px; font-weight: 300; line-height: 0.9; letter-spacing: -2.2px; font-variant-numeric: tabular-nums; }
-    .tv-date { font-size: 22px; font-weight: 500; color: var(--text-secondary); }
+    .tv-clock-wrap > * + * { margin-left: 16px; }
+    .tv-clock { font-family: "SF Pro Display", "Roboto", sans-serif; font-size: 62px; font-weight: 300; line-height: 0.9; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+    .tv-date { font-size: 19px; font-weight: 500; color: var(--text-secondary); }
+
+    .tv-forecast-strip { display: flex; align-items: center; }
+    .tv-forecast-strip > * + * { margin-left: 16px; }
+    .tv-fc-item {
+      padding: 6px 12px; border-radius: 10px; background: var(--bg-card-subtle);
+      font-size: 16px; font-weight: 500; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap;
+    }
+    .tv-fc-item strong { color: var(--text-primary); }
 
     .tv-weather-wrap { display: flex; align-items: center; text-align: right; }
-    .tv-weather-wrap > * + * { margin-left: 22px; }
-    .tv-w-temp { font-size: 54px; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
-    .tv-w-info { display: flex; flex-direction: column; align-items: flex-end; }
-    .tv-w-cond { font-size: 24px; font-weight: 600; }
-    .tv-w-sub { font-size: 18px; color: var(--text-secondary); margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .tv-weather-wrap > * + * { margin-left: 16px; }
+    .tv-w-temp { font-size: 46px; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; }
+    .tv-w-cond { font-size: 20px; font-weight: 600; }
+    .tv-w-sub { font-size: 15.5px; color: var(--text-secondary); margin-top: 3px; font-variant-numeric: tabular-nums; }
 
-    .tv-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-    .tv-stage > * + * { margin-top: 16px; }
-
-    /* TV 模式 1：最大级强接管区（完成待晾取 / P0 故障） */
-    .tv-hero-takeover { display: grid; gap: 16px; flex: 1.25; min-height: 0; }
-    .tv-hero-takeover.cnt-1 { grid-template-columns: 1fr; }
-    .tv-hero-takeover.cnt-2 { grid-template-columns: 1fr 1fr; }
-    .tv-hero-takeover.cnt-3 { grid-template-columns: 1fr 1fr; }
-    .tv-hero-card {
-      padding: 28px 34px; border-radius: 22px; background: var(--bg-card); border: 3px solid var(--status-warn);
-      display: flex; flex-direction: column; justify-content: center; min-width: 0;
+    /* TV 顶部情境接管横幅 */
+    .tv-alert-strip { display: none; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 10px; flex-shrink: 0; }
+    .tv-alert-strip.visible { display: grid; }
+    .tv-alert-card {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 13px 22px; border-radius: 16px; border: 2.5px solid var(--status-ok); background: var(--status-ok-bg);
     }
-    .tv-hero-card.lv-err { background: var(--status-err-bg); border-color: var(--status-err); }
-    .tv-hero-card.lv-warn { background: var(--status-warn-bg); border-color: var(--status-warn); }
-    .tv-hero-takeover.cnt-3 .tv-hero-card:first-child { grid-column: 1 / -1; }
-    .tv-hc-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
-    .tv-hc-tag { font-size: 22px; font-weight: 700; color: var(--text-secondary); }
-    .tv-hc-pill { font-size: 19px; font-weight: 700; padding: 5px 16px; border-radius: 999px; }
-    .tv-hc-headline { font-size: 70px; font-weight: 700; line-height: 1.15; letter-spacing: -1px; }
-    .tv-hero-takeover.cnt-2 .tv-hc-headline,
-    .tv-hero-takeover.cnt-3 .tv-hc-headline { font-size: 40px; }
-    .tv-hc-detail { font-size: 25px; color: var(--text-secondary); margin-top: 12px; line-height: 1.35; }
+    .tv-alert-card.lv-warn { border-color: var(--status-warn); background: var(--status-warn-bg); }
+    .tv-alert-card.lv-err { border-color: var(--status-err); background: var(--status-err-bg); }
+    .tv-alert-card.is-full { padding: 18px 26px; }
+    .tv-ac-k { font-size: 16px; font-weight: 700; color: var(--text-secondary); }
+    .tv-ac-main { font-size: 32px; font-weight: 700; line-height: 1.15; margin-top: 2px; }
+    .tv-alert-card.is-full .tv-ac-main { font-size: 42px; }
+    .tv-ac-sub { font-size: 17px; color: var(--text-secondary); margin-top: 3px; }
+    .tv-ac-pill { font-size: 18px; font-weight: 700; padding: 6px 16px; border-radius: 999px; background: var(--bg-card); white-space: nowrap; }
 
-    /* TV 常规与运行中网格 */
-    .tv-grid-2x2 { display: grid; grid-template-columns: 1.05fr 1fr; grid-template-rows: 1fr 1fr; gap: 16px; flex: 1; min-height: 0; }
-    .tv-grid-takeover-context { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; flex: 0.9; min-height: 0; }
+    /* TV 三栏最高密度主网格 */
+    .tv-cols { display: grid; grid-template-columns: 1.04fr 1.18fr 0.88fr; gap: 12px; flex: 1; min-height: 0; }
+    .tv-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .tv-col > * + * { margin-top: 12px; }
+
     .tv-card {
-      padding: 20px 24px; border-radius: 20px; background: var(--bg-card); border: 1px solid var(--border-hairline);
+      padding: 14px 18px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-hairline);
       display: flex; flex-direction: column; justify-content: space-between; min-width: 0; min-height: 0;
     }
-    .tv-card.focus-ok { background: var(--status-ok-bg); border: 2px solid var(--status-ok); }
-    .tv-card.focus-warn { background: var(--status-warn-bg); border: 2px solid var(--status-warn); }
-    .tv-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .tv-card-title { font-size: 20px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; }
-    .tv-card-badge { font-size: 18px; font-weight: 600; padding: 4px 14px; border-radius: 999px; }
+    .tv-card.grow { flex: 1; justify-content: flex-start; }
+    .tv-card.alert-mode { border-color: var(--status-err); box-shadow: 0 0 0 1px var(--status-err); }
+    .tv-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; flex-shrink: 0; }
+    .tv-card-title { font-size: 17px; font-weight: 600; color: var(--text-secondary); display: flex; align-items: center; }
+    .tv-card-badge { font-size: 14.5px; font-weight: 600; padding: 3px 11px; border-radius: 999px; }
 
-    .tv-hero-split { display: flex; justify-content: space-between; align-items: center; flex: 1; }
-    .tv-hero-split > * + * { margin-left: 24px; }
-    .tv-big-num { font-size: 66px; font-weight: 600; line-height: 1; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; }
-    .tv-big-unit { font-size: 24px; color: var(--text-secondary); margin-left: 4px; }
-    .tv-kv-stack { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-    .tv-kv-stack > * + * { margin-top: 12px; }
-    .tv-kv-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 23px; font-variant-numeric: tabular-nums; }
-    .tv-kv-k { color: var(--text-secondary); }
-    .tv-kv-v { font-weight: 600; color: var(--text-primary); text-align: right; }
+    .tv-power-row { display: flex; justify-content: space-between; align-items: center; }
+    .tv-big-num { font-size: 46px; font-weight: 600; line-height: 1; letter-spacing: -1.2px; font-variant-numeric: tabular-nums; }
+    .tv-big-unit { font-size: 18px; color: var(--text-secondary); margin-left: 4px; }
+    .tv-bill-stack { text-align: right; font-size: 16px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .tv-bill-stack > * + * { margin-top: 3px; }
+    .tv-bill-stack strong { color: var(--text-primary); }
 
-    .tv-dev-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
-    .tv-dev-item { padding: 10px 14px; border-radius: 12px; background: var(--bg-card-subtle); display: flex; justify-content: space-between; align-items: center; font-size: 19px; min-width: 0; }
-    .tv-dev-item > * + * { margin-left: 8px; }
-    .tv-dev-item.hi-ok { background: var(--status-ok-bg); border: 1px solid rgba(47,122,83,0.4); }
-    .tv-dev-item.hi-warn { background: var(--status-warn-bg); border: 1px solid rgba(184,111,29,0.45); }
-    .tv-dev-k { color: var(--text-secondary); font-weight: 500; white-space: nowrap; }
-    .tv-dev-v { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-    .tv-focus-banner {
-      padding: 18px 24px; border-radius: 18px; display: flex; justify-content: space-between; align-items: center;
-      border: 2px solid var(--status-ok); background: var(--status-ok-bg);
+    .tv-air-box {
+      display: grid; grid-template-columns: auto 1fr 1fr; gap: 14px; align-items: center;
+      padding: 10px 14px; border-radius: 12px; background: var(--bg-card-subtle); margin-top: 8px;
     }
-    .tv-focus-banner.lv-warn { border-color: var(--status-warn); background: var(--status-warn-bg); }
-    .tv-fb-left { display: flex; flex-direction: column; }
-    .tv-fb-title { font-size: 20px; font-weight: 600; color: var(--text-secondary); }
-    .tv-fb-main { font-size: 38px; font-weight: 700; margin-top: 4px; }
-    .tv-fb-right { font-size: 26px; font-weight: 600; padding: 8px 20px; border-radius: 14px; background: var(--bg-card); }
+    .tv-air-temp { font-size: 38px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+    .tv-kv-pair { display: flex; justify-content: space-between; font-size: 16.5px; font-variant-numeric: tabular-nums; }
+    .tv-kv-pair + .tv-kv-pair { margin-top: 5px; }
+    .tv-kv-k { color: var(--text-secondary); }
+    .tv-kv-v { font-weight: 600; }
 
-    .tv-quote { font-family: "Songti SC", "STSong", serif; font-size: 26px; line-height: 1.45; }
-    .tv-cd-badge { font-size: 18px; font-weight: 600; padding: 3px 12px; border-radius: 8px; background: var(--bg-pill); }
+    .tv-dev-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; }
+    .tv-dev-tile {
+      padding: 9px 12px; border-radius: 11px; background: var(--bg-card-subtle); border: 1px solid transparent;
+      display: flex; flex-direction: column; justify-content: space-between; min-width: 0;
+    }
+    .tv-dev-tile.hi-ok { background: var(--status-ok-bg); border-color: rgba(47,122,83,0.42); }
+    .tv-dev-tile.hi-warn { background: var(--status-warn-bg); border-color: var(--status-warn); }
+    .tv-dev-tile.hi-err { background: var(--status-err-bg); border-color: var(--status-err); }
+    .tv-dt-top { display: flex; justify-content: space-between; font-size: 14.5px; color: var(--text-secondary); font-weight: 500; }
+    .tv-dt-main { font-size: 20px; font-weight: 600; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tv-dt-sub { font-size: 14.5px; color: var(--text-secondary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* TV 第2栏：主机 + WAN + UniFi + 服务容器 */
+    .tv-srv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tv-srv-card { padding: 9px 12px; border-radius: 11px; background: var(--bg-card-subtle); }
+    .tv-srv-head { display: flex; justify-content: space-between; align-items: center; font-size: 15.5px; font-weight: 600; margin-bottom: 6px; }
+    .tv-srv-bars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+    .tv-wan-box {
+      display: grid; grid-template-columns: 185px 1fr; gap: 12px; align-items: stretch;
+      padding: 8px 12px; border-radius: 11px; background: var(--bg-card-subtle); margin-top: 8px;
+    }
+    .tv-net-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-top: 8px; }
+    .tv-net-pill { padding: 8px 10px; border-radius: 10px; background: var(--bg-card-subtle); display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+    .tv-net-pill.down { background: var(--status-err-bg); border: 1px solid var(--status-err); }
+    .tv-svc-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px; }
+    .tv-svc-chip {
+      padding: 8px 12px; border-radius: 9px; background: var(--bg-card-subtle);
+      display: flex; justify-content: space-between; align-items: center; font-size: 16px; font-weight: 500; min-width: 0;
+    }
+    .tv-svc-chip.down { background: var(--status-err-bg); color: var(--status-err); font-weight: 600; }
+    .tv-dk-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; flex: 1; align-content: start; }
+    .tv-dk-pill {
+      padding: 7px 9px; border-radius: 8px; background: var(--bg-card-subtle);
+      display: flex; align-items: center; font-size: 14.5px; font-weight: 500; color: var(--text-secondary); min-width: 0;
+    }
+    .tv-dk-pill > * + * { margin-left: 5px; }
+    .tv-dk-pill.down { background: var(--status-err-bg); color: var(--status-err); font-weight: 600; }
+    .tv-dk-pill.stopped { opacity: 0.54; }
+    .tv-dk-pill span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* TV 第3栏：日程与全量维保 */
+    .tv-quote { font-family: "Songti SC", "STSong", serif; font-size: 20px; line-height: 1.45; margin: 6px 0; }
+    .tv-rem-row { display: flex; justify-content: space-between; align-items: center; font-size: 16px; padding: 3px 0; }
+    .tv-cd-badge { font-size: 14.5px; font-weight: 600; padding: 2px 9px; border-radius: 6px; background: var(--bg-pill); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .tv-cd-badge.urgent { background: var(--status-warn-bg); color: var(--status-warn); }
 
-    .tv-infra-bar {
-      padding: 14px 24px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-hairline);
-      display: flex; justify-content: space-between; align-items: center; font-size: 19px;
-      color: var(--text-secondary); font-variant-numeric: tabular-nums; flex-shrink: 0;
-    }
-    .tv-infra-bar.err { background: var(--status-err-bg); border-color: var(--status-err); color: var(--status-err); font-weight: 600; }
-
     /* ==========================================================================
-       23:00 纯黑极简助眠休息屏 + 悬浮 Dock
+       23:00 纯黑极简助眠休息屏（零按钮）
        ========================================================================== */
     .sleep-overlay {
       position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 800; background: #000000; color: #a8a093;
@@ -854,30 +825,9 @@
     .sleep-tomorrow-tip { margin-top: 14px; font-size: 18px; color: #676158; }
     .sleep-alert-corner { position: absolute; left: 36px; right: 36px; bottom: 28px; text-align: center; font-size: 20px; font-weight: 600; color: #d16852; display: none; }
     .sleep-alert-corner.visible { display: block; }
-
-    .ctrl-dock {
-      position: fixed; top: 10px; right: 14px; z-index: 1000; display: flex;
-      padding: 5px 8px; border-radius: 999px; background: rgba(28, 26, 23, 0.86); opacity: 0; transition: opacity 0.25s ease;
-    }
-    html.profile-web .ctrl-dock { display: none; }
-    .ctrl-dock > * + * { margin-left: 6px; }
-    .ctrl-dock:hover { opacity: 1; }
-    .ctrl-btn { border: none; background: rgba(255,255,255,0.14); color: #f5f2eb; font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer; text-decoration: none; }
-    .ctrl-btn:hover { background: rgba(255,255,255,0.25); }
   </style>
 </head>
 <body>
-  <!-- TV / Frame 端鼠标悬停隐形调试 Dock -->
-  <div class="ctrl-dock">
-    <a class="ctrl-btn" href="?profile=web">Web台</a>
-    <a class="ctrl-btn" href="?profile=frame">画屏</a>
-    <a class="ctrl-btn" href="?profile=tv">电视</a>
-    <button class="ctrl-btn" id="btnModeDock" onclick="cycleMode()">自动节律</button>
-    <button class="ctrl-btn" onclick="nextPhoto(true)">换图</button>
-    <button class="ctrl-btn" onclick="fetchData()">刷新</button>
-    <button class="ctrl-btn" onclick="toggleFullscreen()">全屏</button>
-  </div>
-
   <!-- 23:00 纯黑助眠休息屏 -->
   <section class="sleep-overlay" id="sleepOverlay">
     <div class="sleep-inner" id="sleepInner">
@@ -896,7 +846,7 @@
     <div class="sleep-alert-corner" id="sleepAlertCorner"></div>
   </section>
 
-  <!-- ==================== 1. WEB 端：响应式高密运维台 ==================== -->
+  <!-- ==================== 1. WEB 端（无留白全屏 + 嵌入式外链 + 交互弹窗） ==================== -->
   <main class="profile-view" id="viewWeb">
     <div class="web-shell">
       <header class="web-topbar">
@@ -905,7 +855,7 @@
             <span class="web-clock" id="webClock">--:--</span>
             <span class="web-date-txt" id="webDate">--月--日 · 农历--</span>
           </div>
-          <div class="web-weather-pill" id="webWeatherPill">
+          <div class="web-weather-pill">
             <span class="web-w-temp" id="webWTemp">--°</span>
             <span id="webWCond">武汉 --</span>
             <span class="web-w-sep">|</span>
@@ -924,11 +874,6 @@
         </div>
       </header>
 
-      <nav class="web-links-bar" id="webLinksBar" style="display:none;">
-        <span class="web-links-label">快捷直达</span>
-        <div class="web-links-list" id="webLinksList"></div>
-      </nav>
-
       <div class="web-events-banner" id="webEventsBanner"></div>
 
       <div class="web-mobile-tabs" id="webMobileTabs">
@@ -936,12 +881,12 @@
         <button class="m-tab-btn" onclick="setWebTab('ha', this)">家居能源</button>
         <button class="m-tab-btn" onclick="setWebTab('svc', this)">服务容器</button>
         <button class="m-tab-btn" onclick="setWebTab('infra', this)">主机网络</button>
-        <button class="m-tab-btn" onclick="setWebTab('rem', this)">日程提醒</button>
+        <button class="m-tab-btn" onclick="setWebTab('rem', this)">日程维保</button>
       </div>
 
       <div class="web-grid">
         <div class="web-col">
-          <!-- 家居能源与设备 -->
+          <!-- 家居环境与能源 -->
           <article class="card" data-wsec="ha">
             <div class="card-header">
               <div class="card-title"><span class="dot-accent"></span>家居环境与能源</div>
@@ -955,7 +900,7 @@
                 <div class="power-split">
                   <div><span class="p-big-num" id="webPowerW">--</span><span class="p-unit">W</span></div>
                   <div class="power-bills">
-                    <span id="webBill1">昨日 -- 度</span>
+                    <span id="webBill1">--</span>
                     <span id="webBill2"></span>
                   </div>
                 </div>
@@ -971,7 +916,7 @@
           <article class="card" id="webInfraCard" data-wsec="infra">
             <div class="card-header">
               <div class="card-title"><span class="dot-accent"></span>服务器与网络</div>
-              <div class="header-badges">
+              <div class="header-badges" id="webInfraBadges">
                 <span class="badge badge-muted" id="webPoeBadge" style="display:none;"></span>
                 <span class="badge badge-muted" id="webClientsBadge" style="display:none;"></span>
                 <span class="badge badge-muted" id="webInfraBadge">连接中…</span>
@@ -1014,7 +959,6 @@
                 <button class="dk-filter-btn" onclick="setDockerFilter('ok', this)">运行</button>
                 <button class="dk-filter-btn" onclick="setDockerFilter('stopped', this)">停用</button>
               </div>
-              <input class="dk-search" id="dkSearchInput" type="text" placeholder="筛选容器名…" oninput="renderDockerList()" />
             </div>
             <div id="webDockerArea"></div>
           </article>
@@ -1022,15 +966,17 @@
           <!-- 日程、节气与周期提醒 -->
           <article class="card" data-wsec="rem">
             <div class="card-header">
-              <div class="card-title"><span class="dot-accent"></span>日程、节气与周期提醒</div>
+              <div class="card-title"><span class="dot-accent"></span>日程、节气与周期维保</div>
               <div class="header-badges"><span class="badge badge-muted" id="webTodoBadge">节气物候</span></div>
             </div>
             <div class="web-rem-grid">
-              <div id="webTodoArea"></div>
               <div style="display:flex;flex-direction:column;">
-                <div style="font-size:11.5px;font-weight:600;color:var(--text-muted);margin-bottom:6px;">本月节奏</div>
+                <div id="webTodoArea" style="flex:1;"></div>
+                <div style="font-size:11.5px;font-weight:600;color:var(--text-muted);margin:10px 0 6px 0;">本月节奏</div>
                 <div class="sub-col-list" id="webRhythmList"></div>
-                <div style="font-size:11.5px;font-weight:600;color:var(--text-muted);margin:14px 0 6px 0;">周期维保</div>
+              </div>
+              <div style="display:flex;flex-direction:column;">
+                <div style="font-size:11.5px;font-weight:600;color:var(--text-muted);margin-bottom:6px;">周期维保与提醒</div>
                 <div class="sub-col-list" id="webCountdownList"></div>
               </div>
             </div>
@@ -1048,15 +994,15 @@
         <button class="modal-close" onclick="closeModal()">✕</button>
       </div>
       <div class="modal-rows" id="modalRows"></div>
+      <div class="modal-actions" id="modalActions" style="display:none;"></div>
     </div>
   </div>
 
-  <!-- ==================== 2. FRAME 端：BOE 画屏动态三态画廊 ==================== -->
+  <!-- ==================== 2. FRAME 端（全屏无留白三态动态画廊，零交互按钮） ==================== -->
   <main class="profile-view fixed-canvas" id="viewFrame">
     <div class="frame-shell" id="frameShell" data-fstate="gallery">
-      <!-- 态 A1：全幅画廊主态 -->
       <section class="frame-state-panel" id="frameGalleryView">
-        <div class="photo-stage" id="frameGalleryStage">
+        <div class="photo-stage">
           <div class="photo-slide active" id="fgSlideA"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div></div>
           <div class="photo-slide" id="fgSlideB"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div></div>
           <div class="photo-night-dim"></div>
@@ -1076,12 +1022,11 @@
                 <div class="fg-weather" id="fgWeather">武汉 --</div>
               </div>
             </div>
-            <div class="fg-vitals-pill" id="fgVitalsPill"></div>
+            <div class="fg-vitals-panel" id="fgVitalsPanel"></div>
           </div>
         </div>
       </section>
 
-      <!-- 态 A2：温和交替的类纸家居简报 -->
       <section class="frame-state-panel" id="frameBriefView">
         <div class="fb-top">
           <div>
@@ -1097,16 +1042,13 @@
         <div class="fb-footer" id="fbFooter"></div>
       </section>
 
-      <!-- 态 B：半屏伴随态（左 45% 照片 + 右 55% 变动与待办） -->
       <section class="frame-state-panel" id="frameSplitView">
         <div class="photo-stage">
           <div class="photo-slide active" id="fsSlideA"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div></div>
           <div class="photo-slide" id="fsSlideB"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div></div>
           <div class="photo-night-dim"></div>
           <div class="photo-vignette"></div>
-          <div class="photo-top-bar">
-            <div class="photo-tag"><span id="fsPhotoMeta">精选相册</span></div>
-          </div>
+          <div class="photo-top-bar"><div class="photo-tag"><span id="fsPhotoMeta">精选相册</span></div></div>
           <div class="frame-gallery-dock" style="left:20px;right:20px;bottom:18px;">
             <div class="fg-meta">
               <div class="fg-time" id="fsClock" style="font-size:74px;">--:--</div>
@@ -1118,7 +1060,6 @@
         <div class="fs-right" id="fsRightCol"></div>
       </section>
 
-      <!-- 态 C：全屏大字强接管（照片退隐） -->
       <section class="frame-state-panel" id="frameUrgentView">
         <div class="fu-top">
           <span class="fu-top-badge badge-warn" id="fuTopBadge">需立即关注</span>
@@ -1130,7 +1071,7 @@
     </div>
   </main>
 
-  <!-- ==================== 3. TV 端：65寸4K 3米远距无照片大字看板 ==================== -->
+  <!-- ==================== 3. TV 端（65寸4K 3米远距无照片最高密度一屏全显，零交互按钮） ==================== -->
   <main class="profile-view fixed-canvas" id="viewTv">
     <div class="tv-shell">
       <header class="tv-header">
@@ -1138,18 +1079,19 @@
           <div class="tv-clock" id="tvClock">--:--</div>
           <div class="tv-date" id="tvDate">--月--日 · 星期- · 农历--</div>
         </div>
+        <div class="tv-forecast-strip" id="tvForecastStrip"></div>
         <div class="tv-weather-wrap">
-          <div class="tv-w-info">
+          <div>
             <div class="tv-w-cond" id="tvWCond">武汉 · --</div>
-            <div class="tv-w-sub" id="tvWSub">体感 --° · PM2.5 -- · 明日 --</div>
+            <div class="tv-w-sub" id="tvWSub">体感 --° · 湿度 --% · PM2.5 --</div>
           </div>
           <div class="tv-w-temp" id="tvWTemp">--°</div>
         </div>
       </header>
 
-      <section class="tv-stage" id="tvStage"></section>
+      <div class="tv-alert-strip" id="tvAlertStrip"></div>
 
-      <footer class="tv-infra-bar" id="tvInfraBar">● 系统检测中…</footer>
+      <section class="tv-cols" id="tvCols"></section>
     </div>
   </main>
 
@@ -1174,7 +1116,6 @@
     var briefTimer = null;
 
     var dkFilter = "all";
-    var webTab = "all";
     var manualMode = "auto";
     var MODE_CYCLE = ["auto", "day", "night", "sleep"];
     var MODE_LABELS = { auto: "自动节律", day: "日间预览", night: "暗夜预览", sleep: "助眠预览" };
@@ -1193,10 +1134,7 @@
 
     function esc(str) {
       return String(str != null ? str : "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
     function fmtMetricLabel(label) {
@@ -1214,6 +1152,17 @@
       if (mbps >= 1000) return "峰值 " + (mbps / 1000).toFixed(2) + " Gbps";
       if (mbps >= 1) return "峰值 " + (mbps < 100 ? mbps.toFixed(1) : Math.round(mbps)) + " Mbps";
       return "峰值 " + Math.max(1, Math.round(mbps * 1000)) + " Kbps";
+    }
+
+    function isLanHost() {
+      var h = window.location.hostname || "";
+      return h.indexOf("192.168.") === 0 || h.indexOf("10.") === 0 || h === "localhost" || h === "127.0.0.1";
+    }
+
+    function pickBestUrl(item) {
+      if (!item) return "";
+      if (isLanHost() && item.lan_url) return item.lan_url;
+      return item.url || item.lan_url || "";
     }
 
     function tempLevelClass(tempC) {
@@ -1275,27 +1224,12 @@
     }
 
     function cycleMode() {
+      if (PROFILE !== "web") return;
       var idx = (MODE_CYCLE.indexOf(manualMode) + 1) % MODE_CYCLE.length;
       manualMode = MODE_CYCLE[idx];
-      var lbl = MODE_LABELS[manualMode];
       var bWeb = document.getElementById("btnModeWeb");
-      var bDock = document.getElementById("btnModeDock");
-      if (bWeb) bWeb.textContent = lbl;
-      if (bDock) bDock.textContent = lbl;
+      if (bWeb) bWeb.textContent = MODE_LABELS[manualMode];
       updateClock();
-    }
-
-    function toggleFullscreen() {
-      var doc = document;
-      var el = doc.documentElement;
-      var isFs = doc.fullscreenElement || doc.webkitFullscreenElement;
-      if (!isFs) {
-        var req = el.requestFullscreen || el.webkitRequestFullscreen;
-        if (req) req.call(el);
-      } else {
-        var exit = doc.exitFullscreen || doc.webkitExitFullscreen;
-        if (exit) exit.call(doc);
-      }
     }
 
     function updateClock() {
@@ -1305,8 +1239,10 @@
       var hm = hh + ":" + mm;
       var weeks = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
       var dateStr = (now.getMonth() + 1) + "月" + now.getDate() + "日 · " + weeks[now.getDay()];
-      var lunar = lastData && lastData.daily_note && lastData.daily_note.lunar ? ("农历" + lastData.daily_note.lunar) : "";
+      var dn = lastData && lastData.daily_note ? lastData.daily_note : null;
+      var lunar = dn && dn.lunar ? ("农历" + dn.lunar) : "";
       var dateWithLunar = lunar ? (dateStr + " · " + lunar) : dateStr;
+      var dateTv = dateWithLunar + (dn && dn.term ? (" · " + dn.term + "第" + dn.term_day + "天") : "");
 
       var idsClock = ["webClock", "fgClock", "fbClock", "fsClock", "tvClock", "sleepClock"];
       for (var i = 0; i < idsClock.length; i++) {
@@ -1322,7 +1258,7 @@
       var elFsDate = document.getElementById("fsDate");
       if (elFsDate) elFsDate.textContent = dateWithLunar;
       var elTvDate = document.getElementById("tvDate");
-      if (elTvDate) elTvDate.textContent = dateWithLunar;
+      if (elTvDate) elTvDate.textContent = dateTv;
       var elFuClock = document.getElementById("fuClock");
       if (elFuClock) elFuClock.textContent = hm + " · " + dateStr;
       var elSleepDate = document.getElementById("sleepDate");
@@ -1336,36 +1272,36 @@
     }
 
     /* ==========================================================================
-       图表 SVG 构造（Power Sparkline & WAN Dual Wave）
+       SVG 波形生成器（WAN 波形全高贴底，时间轴悬浮叠加不占位）
        ========================================================================== */
-    function buildPowerSparkSVG(values) {
-      var w = 280, h = 42, padX = 3, padY = 4;
+    function buildPowerSparkSVG(values, h) {
+      var w = 280, height = h || 38, padX = 2, padY = 3;
       var pts = Array.isArray(values) && values.length >= 2 ? values : (values && values.length === 1 ? [values[0], values[0]] : []);
-      if (!pts.length) return '<div class="empty-hint" style="padding:8px 0;">暂无实时功率波形</div>';
+      if (!pts.length) return '<div class="empty-hint" style="padding:6px 0;">暂无实时功率波形</div>';
       var minV = Math.min.apply(null, pts);
       var maxV = Math.max.apply(null, pts);
       var span = Math.max(1, maxV - minV);
       var stepX = (w - padX * 2) / Math.max(1, pts.length - 1);
       var coords = pts.map(function (v, i) {
-        return [+(padX + i * stepX).toFixed(1), +(h - padY - ((v - minV) / span) * (h - padY * 2)).toFixed(1)];
+        return [+(padX + i * stepX).toFixed(1), +(height - padY - ((v - minV) / span) * (height - padY * 2)).toFixed(1)];
       });
       var polyPoints = coords.map(function (c) { return c[0] + "," + c[1]; }).join(" ");
       var last = coords[coords.length - 1];
-      var areaD = "M" + coords[0][0] + "," + h + " L" + polyPoints.replace(/ /g, " L") + " L" + last[0] + "," + h + " Z";
-      return '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+      var areaD = "M" + coords[0][0] + "," + height + " L" + polyPoints.replace(/ /g, " L") + " L" + last[0] + "," + height + " Z";
+      return '<svg viewBox="0 0 ' + w + ' ' + height + '" preserveAspectRatio="none">' +
         '<path d="' + areaD + '" fill="var(--spark-power-fill)"/>' +
         '<polyline points="' + polyPoints + '" fill="none" stroke="var(--spark-power)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.6" fill="var(--spark-power)"/>' +
+        '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.5" fill="var(--spark-power)"/>' +
         '</svg>';
     }
 
-    function buildDualWaveSVG(rxArr, txArr) {
-      var width = 540, height = 64, padX = 3, padTop = 4, baseY = height - 14;
+    function buildDualWaveSVG(rxArr, txArr, h) {
+      var width = 540, height = h || 68, padX = 2, padTop = 3, baseY = height - 2;
       var rx = Array.isArray(rxArr) && rxArr.length >= 2 ? rxArr : [0, 0];
       var tx = Array.isArray(txArr) && txArr.length >= 2 ? txArr : [0, 0];
       var scale = function (v) { return Math.sqrt(Math.max(0, v)); };
       var allS = rx.concat(tx).map(scale);
-      var maxS = Math.max(0.28, Math.max.apply(null, allS)) * 1.08;
+      var maxS = Math.max(0.28, Math.max.apply(null, allS)) * 1.06;
       var usableW = width - padX * 2;
       var usableH = baseY - padTop;
       var toCoords = function (arr) {
@@ -1391,8 +1327,7 @@
         '</svg>';
     }
 
-    function buildWanAxisLabels(tsArr, count) {
-      var len = Math.max(2, count || (Array.isArray(tsArr) ? tsArr.length : 0) || 2);
+    function buildWanAxisLabels(tsArr) {
       var ticks = 4, out = [];
       var hasRealTs = Array.isArray(tsArr) && tsArr.length >= 2;
       for (var i = 0; i < ticks; i++) {
@@ -1400,18 +1335,15 @@
         else if (hasRealTs) {
           var idx = Math.min(tsArr.length - 1, Math.round((i * (tsArr.length - 1)) / (ticks - 1)));
           out.push(tsArr[idx] || "--:--");
-        } else {
-          out.push("--:--");
-        }
+        } else out.push("--:--");
       }
       return out;
     }
 
     /* ==========================================================================
-       WEB 端交互：Tab、容器筛选、只读详情弹窗、波形 Hover
+       WEB 端交互弹窗（电力全量 / 设备全量 / 服务器全量 / UniFi网络全量 / 容器全量）
        ========================================================================== */
     function setWebTab(tab, btn) {
-      webTab = tab;
       var btns = document.querySelectorAll("#webMobileTabs .m-tab-btn");
       for (var i = 0; i < btns.length; i++) btns[i].classList.remove("active");
       if (btn) btn.classList.add("active");
@@ -1431,41 +1363,27 @@
       renderDockerList();
     }
 
-    function showModal(title, rows) {
+    function showModal(title, rows, actions) {
       document.getElementById("modalTitle").textContent = title;
       document.getElementById("modalRows").innerHTML = rows.map(function (r) {
         return '<div class="modal-row"><span class="modal-rk">' + esc(r[0]) + '</span><span class="modal-rv">' + esc(r[1]) + '</span></div>';
       }).join("");
+      var actEl = document.getElementById("modalActions");
+      if (Array.isArray(actions) && actions.length) {
+        actEl.style.display = "flex";
+        actEl.innerHTML = actions.map(function (a) {
+          return '<a class="icon-btn" href="' + esc(a.href) + '" target="_blank" rel="noopener noreferrer">' +
+            '<span>' + esc(a.label) + '</span>' + extIconSVG() + '</a>';
+        }).join("");
+      } else {
+        actEl.style.display = "none";
+        actEl.innerHTML = "";
+      }
       document.getElementById("modalMask").classList.add("open");
     }
 
     function closeModal() {
       document.getElementById("modalMask").classList.remove("open");
-    }
-
-    function openDeviceModal(idx) {
-      if (!lastData || !lastData.home_assistant) return;
-      var devs = lastData.home_assistant.devices || [];
-      var d = devs[idx];
-      if (!d) return;
-      var rows = [["设备名称", d.name], ["类型", d.type || "standard"]];
-      if (d.main) rows.push(["当前状态", d.main]);
-      if (d.mode_badge) rows.push(["运行模式", d.mode_badge]);
-      if (d.air_grade) rows.push(["空气评价", d.air_grade]);
-      if (d.purify_rate) rows.push(["净水效率", d.purify_rate]);
-      if (d.sub) rows.push(["辅助指标", d.sub]);
-      if (Array.isArray(d.rooms)) {
-        d.rooms.forEach(function (r) {
-          rows.push([r.name, r.temp + " · 湿度 " + r.humidity + (r.low_batt ? " · " + r.low_batt : "")]);
-        });
-      }
-      if (Array.isArray(d.dots)) {
-        d.dots.forEach(function (c) { rows.push([c.name + "空调", c.on ? "运行中" : "待机"]); });
-      }
-      if (Array.isArray(d.filters)) {
-        d.filters.forEach(function (f) { rows.push([f.label + "滤芯", f.pct + "%"]); });
-      }
-      showModal(d.name + " · 实时明细", rows);
     }
 
     function openPowerModal() {
@@ -1474,32 +1392,142 @@
       var hist = ha.power_history || [];
       var maxP = hist.length ? Math.max.apply(null, hist) : "--";
       var minP = hist.length ? Math.min.apply(null, hist) : "--";
-      showModal("全屋电力实时详情", [
-        ["实时功率", (ha.power_w || "--") + " W"],
+      var avgP = hist.length ? Math.round(hist.reduce(function (a, b) { return a + b; }, 0) / hist.length) : "--";
+      var rows = [
+        ["实时有功功率", (ha.power_w || "--") + " W"],
         ["电压 / 电流", [ha.voltage_v, ha.current_a].filter(Boolean).join(" · ") || "--"],
-        ["近期峰值 / 谷值", maxP + " W / " + minP + " W"],
-        ["今日实时电费", ha.today_cost || "--"],
-        [(ha.energy_label || "昨日") + "用电", (ha.energy_today_kwh || "--") + " kWh"],
-        ["月 / 年累计电费", [ha.month_short, ha.year_charge_short].filter(Boolean).join(" · ") || "--"]
-      ]);
+        ["国网账户余额", ha.account_balance ? ha.account_balance.replace("余额 ", "") : "未配置"],
+        ["近期采样 (峰 / 均 / 谷)", maxP + " W / " + avgP + " W / " + minP + " W"],
+        [(ha.energy_label || "昨日") + "用电", (ha.energy_today_kwh || "--") + " kWh"]
+      ];
+      if (ha.month_usage_kwh) rows.push(["本月累计用电", ha.month_usage_kwh]);
+      if (ha.prev_month_usage_kwh || ha.month_short) rows.push(["上结算月电量 / 电费", [ha.prev_month_usage_kwh, ha.month_short.replace("月 ", "")].filter(Boolean).join(" · ")]);
+      if (ha.year_usage_kwh || ha.year_charge_short) rows.push(["本年累计电量 / 电费", [ha.year_usage_kwh, ha.year_charge_short.replace("年 ", "")].filter(Boolean).join(" · ")]);
+      if (ha.today_cost) rows.push(["电表累计电费" + (ha.ep_cost_reset ? " (自" + ha.ep_cost_reset + ")" : ""), ha.today_cost]);
+      if (ha.pf) rows.push(["功率因数 (PF)", ha.pf]);
+      if (ha.freq_hz) rows.push(["电网频率", ha.freq_hz]);
+      if (ha.apparent_va || ha.reactive_var) rows.push(["视在 / 无功功率", [ha.apparent_va, ha.reactive_var].filter(Boolean).join(" · ")]);
+      if (ha.total_ep_kwh) rows.push(["智能电表总读数", ha.total_ep_kwh]);
+      showModal("全屋电力与国网账单明细", rows);
+    }
+
+    function openDeviceModal(idx) {
+      if (!lastData || !lastData.home_assistant) return;
+      var d = (lastData.home_assistant.devices || [])[idx];
+      if (!d) return;
+      var rows = [["设备名称", d.name], ["类型", d.type || "standard"]];
+      if (d.main) rows.push(["当前状态", d.main]);
+      if (d.mode_badge) rows.push(["运行模式", d.mode_badge]);
+      if (d.air_grade) rows.push(["空气质量评价", d.air_grade]);
+      if (d.purify_rate) rows.push(["脱盐率", d.purify_rate]);
+      if (d.power_w != null) rows.push(["实时功率", d.power_w + " W"]);
+      if (d.washer_remaining_min != null) rows.push(["洗衣剩余时间", d.washer_remaining_min + " 分钟"]);
+      if (d.dryer_temp_c != null) rows.push(["干衣筒内温度", d.dryer_temp_c + " °C"]);
+      if (d.sub) rows.push(["附加状态", d.sub]);
+      if (Array.isArray(d.sub_items)) {
+        d.sub_items.forEach(function (si) { rows.push([si.label, si.raw + (si.unit || "")]); });
+      }
+      if (Array.isArray(d.rooms)) {
+        d.rooms.forEach(function (r) { rows.push([r.name, r.temp + " · 湿度 " + r.humidity + (r.low_batt ? " · " + r.low_batt : "")]); });
+      }
+      if (Array.isArray(d.dots)) {
+        d.dots.forEach(function (c) { rows.push([c.name + "空调", c.on ? "运行中" : "待机"]); });
+      }
+      if (Array.isArray(d.filters)) {
+        d.filters.forEach(function (f) { rows.push([f.label + "滤芯寿命", f.pct + "%"]); });
+      }
+      showModal(d.name + " · 全量明细", rows);
+    }
+
+    function openServerModal(idx) {
+      if (!lastData || !lastData.servers) return;
+      var n = (lastData.servers.items || [])[idx];
+      if (!n) return;
+      var rows = [
+        ["节点名称", n.name],
+        ["在线状态", n.online ? "在线 (Up)" : "离线 (Down)"],
+        ["CPU 占用", n.cpu + "%" + (n.cpu_threads ? " (" + n.cpu_threads + " 核/线程)" : "")],
+        ["内存占用", n.mem + "%" + (n.mem_warn ? " (偏高)" : "")],
+        ["磁盘占用", n.disk + "%" + (n.disk_warn ? " (偏高)" : "")],
+        ["系统负载 (1m/5m/15m)", n.load_all || n.load || "--"],
+        ["实时网卡速率", n.net || "--"],
+        ["连续运行时长", n.uptime || "--"]
+      ];
+      if (n.temp) rows.push(["节点温度", n.temp]);
+      if (n.traffic_total) rows.push(["开机累计总流量", n.traffic_total]);
+      if (n.services_num != null) rows.push(["监控服务数", n.services_num + " 个"]);
+      if (n.host) rows.push(["采集地址", n.host + (n.port ? ":" + n.port : "")]);
+      if (n.agent_ver) rows.push(["Beszel Agent 版本", "v" + n.agent_ver]);
+      var acts = [];
+      var qLinks = lastData.quick_links || [];
+      for (var i = 0; i < qLinks.length; i++) {
+        var ql = qLinks[i];
+        if ((n.name.indexOf("QNAP") >= 0 && ql.name.indexOf("NAS") >= 0) || ql.name.indexOf("Beszel") >= 0) {
+          var u = pickBestUrl(ql);
+          if (u) acts.push({ label: "打开 " + ql.name, href: u });
+        }
+      }
+      showModal("主机详情 · " + n.name, rows, acts);
+    }
+
+    function openNetDeviceModal(idx) {
+      if (!lastData || !lastData.network) return;
+      var d = (lastData.network.devices || [])[idx];
+      if (!d) return;
+      var rows = [
+        ["设备名称", d.name],
+        ["在线状态", d.online ? "在线" : "离线"],
+        ["设备型号 / 类型", [d.model, d.type ? d.type.toUpperCase() : ""].filter(Boolean).join(" · ") || "--"],
+        ["内网 IP", d.ip || "--"],
+        ["MAC 地址", d.mac || "--"],
+        ["固件版本", d.version || "--"],
+        ["升级状态", d.upgradable ? "有新固件可升级" : "已是最新"],
+        ["连续运行", d.uptime_str || "--"]
+      ];
+      if (d.cpu_pct != null || d.mem_pct != null) {
+        rows.push(["CPU / 内存", (d.cpu_pct != null ? d.cpu_pct + "%" : "--") + " / " + (d.mem_pct != null ? d.mem_pct + "%" : "--")]);
+      }
+      if (d.temp_c != null) rows.push(["设备温度", d.temp_c + " °C"]);
+      if (d.num_sta > 0) rows.push(["连网终端数", d.num_sta + " 台"]);
+      if (d.rx_fmt || d.tx_fmt) rows.push(["累计下行 / 上行", "↓" + (d.rx_fmt || "--") + " · ↑" + (d.tx_fmt || "--")]);
+      if (d.total_ports > 0) rows.push(["交换机端口活跃", d.active_ports + " / " + d.total_ports + " 口"]);
+      if (d.poe_total_w > 0) rows.push(["PoE 总供电", d.poe_total_w + " W"]);
+      if (Array.isArray(d.poe_ports) && d.poe_ports.length) {
+        d.poe_ports.forEach(function (pp) {
+          rows.push(["PoE 口 #" + pp.idx + " (" + pp.name + ")", pp.watts + " W"]);
+        });
+      }
+      var acts = [];
+      var qLinks = lastData.quick_links || [];
+      for (var i = 0; i < qLinks.length; i++) {
+        if (qLinks[i].name.indexOf("UniFi") >= 0) {
+          var u = pickBestUrl(qLinks[i]);
+          if (u) acts.push({ label: "打开 UniFi 控制器", href: u });
+        }
+      }
+      showModal("网络设备详情 · " + d.name, rows, acts);
     }
 
     function openContainerModal(name) {
       if (!lastData || !lastData.containers) return;
       var list = lastData.containers.items || [];
       var c = null;
-      for (var i = 0; i < list.length; i++) {
-        if (list[i].name === name) { c = list[i]; break; }
-      }
+      for (var i = 0; i < list.length; i++) { if (list[i].name === name) { c = list[i]; break; } }
       if (!c) return;
+      var acts = [];
+      var u = pickBestUrl(c);
+      if (u) acts.push({ label: "打开 " + c.label + " 页面", href: u });
+      if (c.url && c.lan_url && c.url !== c.lan_url) {
+        acts.push({ label: isLanHost() ? "公网地址" : "内网地址", href: isLanHost() ? c.url : c.lan_url });
+      }
       showModal("容器详情 · " + c.name, [
-        ["简写名", c.label],
-        ["容器状态", c.state || "--"],
-        ["健康归类", c.level === "ok" ? "正常" : (c.level === "stopped" ? "手动/长期停用" : "异常故障")],
+        ["简写名称", c.label],
+        ["运行状态", c.state || "--"],
+        ["健康归类", c.level === "ok" ? "正常运行" : (c.level === "stopped" ? "手动/长期停用" : "异常故障")],
         ["Exit Code", c.exit_code != null ? String(c.exit_code) : "无"],
         ["OOM Killed", c.oom_killed ? "是 (内存溢出)" : "否"],
         ["原始描述", c.status_text || "--"]
-      ]);
+      ], acts);
     }
 
     function bindWanHover() {
@@ -1525,30 +1553,27 @@
       if (!lastData) return;
       var dk = lastData.containers || {};
       var list = dk.items || [];
-      var q = (document.getElementById("dkSearchInput") ? document.getElementById("dkSearchInput").value : "").trim().toLowerCase();
       var area = document.getElementById("webDockerArea");
       var toolbar = document.getElementById("webDockerToolbar");
       if (!list.length) {
         toolbar.style.display = "none";
-        area.innerHTML = dk.status === "unconfigured"
-          ? '<div class="empty-hint">挂载 /var/run/docker.sock:ro 后自动展示容器矩阵</div>'
-          : '';
+        area.innerHTML = dk.status === "unconfigured" ? '<div class="empty-hint">挂载 /var/run/docker.sock:ro 后展示容器</div>' : '';
         return;
       }
       toolbar.style.display = "flex";
-      var filtered = list.filter(function (c) {
-        if (dkFilter !== "all" && c.level !== dkFilter) return false;
-        if (q && (c.label || "").toLowerCase().indexOf(q) < 0 && (c.name || "").toLowerCase().indexOf(q) < 0) return false;
-        return true;
-      });
+      var filtered = list.filter(function (c) { return dkFilter === "all" || c.level === dkFilter; });
       if (!filtered.length) {
-        area.innerHTML = '<div class="empty-hint">当前筛选条件下无匹配容器</div>';
+        area.innerHTML = '<div class="empty-hint">当前分类下无容器</div>';
         return;
       }
       area.innerHTML = '<div class="docker-grid">' + filtered.map(function (c) {
         var cls = c.level === "down" ? "down" : (c.level === "stopped" ? "stopped" : "");
+        var bestUrl = pickBestUrl(c);
+        var linkIcon = bestUrl
+          ? '<a class="svc-open-a" href="' + esc(bestUrl) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="打开 ' + esc(bestUrl) + '">' + extIconSVG() + '</a>'
+          : '';
         return '<div class="dk-item ' + cls + '" onclick="openContainerModal(\'' + esc(c.name).replace(/'/g, "\\'") + '\')" title="' + esc(c.name + ": " + (c.status_text || c.state)) + '">' +
-          '<span class="dk-dot"></span><span class="dk-name">' + esc(c.label) + '</span></div>';
+          '<div class="dk-left"><span class="dk-dot"></span><span class="dk-name">' + esc(c.label) + '</span></div>' + linkIcon + '</div>';
       }).join("") + '</div>';
     }
 
@@ -1639,39 +1664,10 @@
 
       var sum = data.summary || {};
       var sumBadge = document.getElementById("webSummaryBadge");
-      if (sum.level === "err") {
-        sumBadge.className = "badge badge-err";
-        sumBadge.textContent = "▲ 系统告警";
-      } else if (sum.level === "warn") {
-        sumBadge.className = "badge badge-warn";
-        sumBadge.textContent = "● 需关注提醒";
-      } else {
-        sumBadge.className = "badge badge-ok";
-        sumBadge.textContent = "● 全系统正常";
-      }
+      if (sum.level === "err") { sumBadge.className = "badge badge-err"; sumBadge.textContent = "▲ 系统告警"; }
+      else if (sum.level === "warn") { sumBadge.className = "badge badge-warn"; sumBadge.textContent = "● 需关注提醒"; }
+      else { sumBadge.className = "badge badge-ok"; sumBadge.textContent = "● 全系统正常"; }
 
-      // 快捷直达链接（智能识别当前是否内网访问）
-      var links = data.quick_links || [];
-      var linksBar = document.getElementById("webLinksBar");
-      if (links.length) {
-        linksBar.style.display = "flex";
-        var h = window.location.hostname || "";
-        var isLan = h.indexOf("192.168.") === 0 || h.indexOf("10.") === 0 || h === "localhost" || h === "127.0.0.1";
-        document.getElementById("webLinksList").innerHTML = links.map(function (lk) {
-          var primary = isLan && lk.lan_url ? lk.lan_url : (lk.url || lk.lan_url);
-          var alt = isLan && lk.lan_url && lk.url && lk.url !== lk.lan_url ? lk.url : (!isLan && lk.lan_url && lk.lan_url !== lk.url ? lk.lan_url : "");
-          var altLabel = isLan ? "公网" : "内网";
-          return '<div class="link-chip-group">' +
-            '<a class="link-chip-main" href="' + esc(primary) + '" target="_blank" rel="noopener noreferrer">' +
-            '<span>' + esc(lk.name) + '</span>' + extIconSVG() + '</a>' +
-            (alt ? '<a class="link-chip-alt" href="' + esc(alt) + '" target="_blank" rel="noopener noreferrer" title="切换' + altLabel + '地址">' + altLabel + '</a>' : '') +
-            '</div>';
-        }).join("");
-      } else {
-        linksBar.style.display = "none";
-      }
-
-      // 顶部事件横幅
       var events = (data.events || []).filter(function (e) { return e.takeover !== "none"; });
       var evBanner = document.getElementById("webEventsBanner");
       if (events.length) {
@@ -1689,17 +1685,30 @@
         evBanner.innerHTML = "";
       }
 
-      // 家居环境与能源
+      // 卡片标题嵌入式快捷外链（替换原独立快捷直达条）
+      var qLinks = data.quick_links || [];
+      var haBadgesEl = document.getElementById("webHaBadges");
+      var haLink = qLinks.find(function (l) { return l.name.indexOf("Home Assistant") >= 0; });
+      var haLinkHtml = haLink ? '<a class="hdr-link-pill" href="' + esc(pickBestUrl(haLink)) + '" target="_blank" rel="noopener noreferrer"><span>HA</span>' + extIconSVG() + '</a>' : '';
+
       var ha = data.home_assistant || {};
       var devs = ha.devices || [];
       document.getElementById("webPowerW").textContent = ha.power_w != null ? ha.power_w : "--";
-      document.getElementById("webPowerElec").textContent = [ha.voltage_v, ha.current_a].filter(Boolean).join(" · ");
+      document.getElementById("webPowerElec").textContent = [ha.voltage_v, ha.current_a, ha.pf ? ("PF " + ha.pf) : ""].filter(Boolean).join(" · ");
+
       var b1 = [];
-      if (ha.today_cost) b1.push("<strong>" + esc(ha.today_cost) + "</strong>");
+      if (ha.account_balance) {
+        var balLow = ha.balance_num != null && ha.balance_num <= 30;
+        b1.push('<strong class="' + (balLow ? "bal-warn" : "") + '">' + esc(ha.account_balance) + '</strong>');
+      }
       b1.push(esc(ha.energy_label || "昨日") + " <strong>" + esc(ha.energy_today_kwh != null ? ha.energy_today_kwh : "--") + " 度</strong>");
       document.getElementById("webBill1").innerHTML = b1.join('<span class="bill-sep">·</span>');
-      document.getElementById("webBill2").textContent = [ha.month_short, ha.year_charge_short].filter(Boolean).join(" · ");
-      document.getElementById("webPowerSparkWrap").innerHTML = buildPowerSparkSVG(ha.power_history || []);
+      var b2Parts = [];
+      if (ha.month_usage_kwh) b2Parts.push("本月 " + ha.month_usage_kwh.replace(" kWh", "度"));
+      if (ha.month_short) b2Parts.push(ha.month_short);
+      if (ha.year_charge_short) b2Parts.push(ha.year_charge_short);
+      document.getElementById("webBill2").textContent = b2Parts.join(" · ");
+      document.getElementById("webPowerSparkWrap").innerHTML = buildPowerSparkSVG(ha.power_history || [], 38);
 
       var pIdx1 = -1, pIdx2 = -1, secList = [];
       for (var i = 0; i < devs.length; i++) {
@@ -1711,18 +1720,13 @@
       renderWebPrimary(document.getElementById("webHaPrimary2"), pIdx2 >= 0 ? devs[pIdx2] : null, pIdx2);
       document.getElementById("webHaSubRow").innerHTML = secList.map(function (x) { return renderWebMini(x.d, x.idx); }).join("");
 
-      var haBadge = document.getElementById("webHaBadge");
-      if (sum.level === "err" && events.some(function (e) { return e.category === "water" || e.category === "power"; })) {
-        haBadge.className = "badge badge-err"; haBadge.textContent = "▲ 异常告警";
-      } else {
-        var lRun = devs.find(function (d) { return d.type === "laundry" && d.alert_kind !== "idle"; });
-        if (lRun) {
-          haBadge.className = lRun.alert_kind === "done" ? "badge badge-warn" : "badge badge-ok";
-          haBadge.textContent = "● " + lRun.main;
-        } else {
-          haBadge.className = "badge badge-muted"; haBadge.textContent = "实时监测";
-        }
+      var haBadgeTxt = "实时监测", haBadgeCls = "badge badge-muted";
+      var lRun = devs.find(function (d) { return d.type === "laundry" && d.alert_kind !== "idle"; });
+      if (lRun) {
+        haBadgeCls = lRun.alert_kind === "done" ? "badge badge-warn" : "badge badge-ok";
+        haBadgeTxt = "● " + lRun.main;
       }
+      haBadgesEl.innerHTML = haLinkHtml + '<span class="' + haBadgeCls + '" id="webHaBadge">' + esc(haBadgeTxt) + '</span>';
 
       // 服务与容器
       var svc = data.services || {};
@@ -1757,38 +1761,38 @@
         dkBadge.style.display = "inline-flex";
         if (dk.down_count > 0) { dkBadge.className = "badge badge-err"; dkBadge.textContent = "▲ 容器 " + dk.running + "/" + dk.total + " · " + dk.down_count + "故障"; }
         else { dkBadge.className = "badge badge-ok"; dkBadge.textContent = "● 容器 " + dk.running + (dk.stopped ? " · 停用 " + dk.stopped : ""); }
-      } else {
-        dkBadge.style.display = "none";
-      }
+      } else dkBadge.style.display = "none";
       renderDockerList();
 
-      // 服务器与网络
+      // 服务器与网络（附外链胶囊 + 全量点击弹窗）
       var srvList = (data.servers && data.servers.items) || [];
       var net = data.network || {};
       var netList = net.devices || [];
       var totNodes = srvList.length + netList.length;
       var upNodes = srvList.filter(function (x) { return x.online; }).length + netList.filter(function (x) { return x.online; }).length;
-      var infraBadge = document.getElementById("webInfraBadge");
       document.getElementById("webInfraCard").classList.toggle("alert-mode", totNodes > 0 && upNodes < totNodes);
-      if (totNodes) {
-        infraBadge.className = upNodes === totNodes ? "badge badge-ok" : "badge badge-err";
-        infraBadge.textContent = upNodes === totNodes ? ("● " + upNodes + "/" + totNodes + " 在线") : ("▲ " + (totNodes - upNodes) + " 台离线");
-      }
-      var poeB = document.getElementById("webPoeBadge");
-      if (net.poe_total_w > 0) { poeB.style.display = "inline-flex"; poeB.textContent = "PoE " + net.poe_total_w + "W"; } else poeB.style.display = "none";
-      var cliB = document.getElementById("webClientsBadge");
-      if (net.wifi_clients || net.lan_clients) {
-        cliB.style.display = "inline-flex";
-        cliB.textContent = [net.wifi_clients ? net.wifi_clients + "无线" : "", net.lan_clients ? net.lan_clients + "有线" : ""].filter(Boolean).join(" · ");
-      } else cliB.style.display = "none";
 
-      document.getElementById("webServersList").innerHTML = srvList.slice(0, 2).map(function (n) {
+      var infraBadgesHtml = [];
+      [["NAS", "QNAP NAS"], ["Beszel", "Beszel"], ["UniFi", "UniFi"]].forEach(function (pair) {
+        var found = qLinks.find(function (l) { return l.name.indexOf(pair[1]) >= 0; });
+        if (found) infraBadgesHtml.push('<a class="hdr-link-pill" href="' + esc(pickBestUrl(found)) + '" target="_blank" rel="noopener noreferrer"><span>' + pair[0] + '</span>' + extIconSVG() + '</a>');
+      });
+      if (net.poe_total_w > 0) infraBadgesHtml.push('<span class="badge badge-muted">PoE ' + net.poe_total_w + 'W</span>');
+      if (net.wifi_clients || net.lan_clients) {
+        infraBadgesHtml.push('<span class="badge badge-muted">' + [net.wifi_clients ? net.wifi_clients + "无线" : "", net.lan_clients ? net.lan_clients + "有线" : ""].filter(Boolean).join(" · ") + '</span>');
+      }
+      if (totNodes) {
+        infraBadgesHtml.push('<span class="badge ' + (upNodes === totNodes ? "badge-ok" : "badge-err") + '">' + (upNodes === totNodes ? ("● " + upNodes + "/" + totNodes + " 在线") : ("▲ " + (totNodes - upNodes) + " 台离线")) + '</span>');
+      }
+      document.getElementById("webInfraBadges").innerHTML = infraBadgesHtml.join("");
+
+      document.getElementById("webServersList").innerHTML = srvList.slice(0, 2).map(function (n, sIdx) {
         var metas = [];
         if (n.temp_c != null) metas.push('<span class="net-temp ' + srvTempLevelClass(n.temp_c) + '">' + n.temp_c + '°C</span>');
         else if (n.traffic_total) metas.push('<span>' + esc(n.traffic_total) + '</span>');
         if (n.load) metas.push('<span>' + esc(n.load) + '</span>');
         if (n.uptime) metas.push('<span>' + esc(n.uptime) + '</span>');
-        return '<div class="srv-compact"><div class="srv-head"><div class="srv-name-wrap"><span class="svc-led ' + (n.online ? "" : "off") + '"></span>' + esc(n.name) + '</div>' +
+        return '<div class="srv-compact" onclick="openServerModal(' + sIdx + ')"><div class="srv-head"><div class="srv-name-wrap"><span class="svc-led ' + (n.online ? "" : "off") + '"></span>' + esc(n.name) + '</div>' +
           '<div class="srv-meta">' + metas.join('<span>·</span>') + '</div></div>' +
           '<div class="metrics-grid">' +
           '<div class="metric-col"><div class="metric-labels"><span>CPU</span><span class="metric-val">' + n.cpu + '%</span></div><div class="progress-track"><div class="progress-fill fill-cpu" style="width:' + Math.min(100, n.cpu) + '%"></div></div></div>' +
@@ -1809,25 +1813,23 @@
         var pkS = fmtMbpsPeak(peakVal);
         if (pkS) pkParts.push(pkS);
         document.getElementById("webWanPeak").textContent = pkParts.join(" · ");
-        document.getElementById("webWanSvg").innerHTML = buildDualWaveSVG(rxArr, txArr);
-        document.getElementById("webWanAxis").innerHTML = buildWanAxisLabels(tsArr, rxArr.length).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join("");
+        document.getElementById("webWanSvg").innerHTML = buildDualWaveSVG(rxArr, txArr, 68);
+        document.getElementById("webWanAxis").innerHTML = buildWanAxisLabels(tsArr).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join("");
         bindWanHover();
-      } else {
-        wanBar.style.display = "none";
-      }
+      } else wanBar.style.display = "none";
 
       document.getElementById("webNetArea").innerHTML = netList.length
-        ? '<div class="net-grid">' + netList.slice(0, 4).map(function (d) {
+        ? '<div class="net-grid">' + netList.slice(0, 4).map(function (d, nIdx) {
             var tempHtml = d.temp_c != null ? '<span class="net-temp ' + tempLevelClass(d.temp_c) + '">' + d.temp_c + '°C</span>' : '';
             var rLines = (d.right_lines || []).map(function (l) { return '<span>' + esc(l) + '</span>'; }).join("");
-            return '<div class="net-pill ' + (d.online ? "" : "down") + '">' +
+            return '<div class="net-pill ' + (d.online ? "" : "down") + '" onclick="openNetDeviceModal(' + nIdx + ')">' +
               '<div class="net-top"><div class="net-top-left"><span class="svc-led ' + (d.online ? "" : "off") + '"></span><span>' + esc(d.name) + '</span></div>' + tempHtml + '</div>' +
               '<div class="net-body"><div class="net-hero"><span class="net-hero-val">' + esc(d.hero_val || "") + '</span><span class="net-hero-lbl">' + esc(d.hero_label || "") + '</span></div>' +
               '<div class="net-right">' + rLines + '</div></div></div>';
           }).join("") + '</div>'
         : '<div class="empty-hint">' + esc(net.error || "等待 UniFi 数据…") + '</div>';
 
-      // 日程与提醒
+      // 日程与全量维保
       var rem = data.reminders || {};
       var todos = rem.todos || [];
       var dn = data.daily_note || {};
@@ -1857,7 +1859,7 @@
     }
 
     /* ==========================================================================
-       IMMICH 照片轮播（仅 Frame 端激活，Web & TV 不拉取照片）
+       IMMICH 照片轮播（仅 Frame 端启用，无任何手动控制按钮）
        ========================================================================== */
     function applySlidePair(slideAId, slideBId, item, isLandscape) {
       var sA = document.getElementById(slideAId);
@@ -1885,12 +1887,11 @@
       }, sec * 1000);
     }
 
-    function nextPhoto(isManual) {
+    function nextPhoto(isInit) {
       if (PROFILE !== "frame" || !photos.length) return;
       var everyN = Number(uiConfig.frame_brief_every_photos);
-      if (!isManual && !briefActive && everyN > 0 && photoPlayCount > 0 && photoPlayCount % everyN === 0) {
-        var fstate = document.getElementById("frameShell").getAttribute("data-fstate");
-        if (fstate === "gallery") {
+      if (!isInit && !briefActive && everyN > 0 && photoPlayCount > 0 && photoPlayCount % everyN === 0) {
+        if (document.getElementById("frameShell").getAttribute("data-fstate") === "gallery") {
           photoPlayCount++;
           showBriefOverlayTemporarily();
           return;
@@ -1917,7 +1918,7 @@
     }
 
     /* ==========================================================================
-       RENDER PROFILE 2: FRAME 端（BOE 画屏三态动态画廊）
+       RENDER PROFILE 2: FRAME 端（全屏无白边 + 更丰富双行右下摘要 + 动态三态）
        ========================================================================== */
     function renderFrame(data) {
       var w = data.weather || {};
@@ -1929,29 +1930,42 @@
       var events = data.events || [];
       var rem = data.reminders || {};
 
-      var airDev = devs[0] || {};
+      var airDev = devs.find(function (d) { return d.name === "室内空气"; }) || devs[0] || {};
       var roomsDev = devs.find(function (d) { return d.type === "rooms"; });
       var livingRoom = roomsDev && roomsDev.rooms && roomsDev.rooms[0];
+      var rackRoom = roomsDev && roomsDev.rooms && roomsDev.rooms[1];
       var tdsDev = devs.find(function (d) { return String(d.name || "").indexOf("净水") >= 0; });
+      var laundryDev = devs.find(function (d) { return d.type === "laundry"; });
+      var climateDev = devs.find(function (d) { return d.type === "climates"; });
 
-      var weatherLine = (w.city || "武汉") + " · " + (w.condition || "--") + " " + (w.temp != null ? w.temp : "--") + "°  (明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + "~" + (tm.temp_max || "--") + "°)";
+      var weatherLine = (w.city || "武汉") + " · " + (w.condition || "--") + " " + (w.temp != null ? w.temp : "--") + "°  (体感 " + (w.feels_like || "--") + "° · 明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + "~" + (tm.temp_max || "--") + "°)";
       document.getElementById("fgWeather").textContent = weatherLine;
       document.getElementById("fsWeather").textContent = weatherLine;
 
-      var vHtml = '<span class="fg-v-item"><span class="fg-v-k">室内</span><span class="fg-v-v">' + esc(airDev.main || "--") + (airDev.air_grade ? " · " + esc(airDev.air_grade) : "") + '</span></span>';
-      if (livingRoom) vHtml += '<span class="fg-v-item"><span class="fg-v-k">客厅</span><span class="fg-v-v">' + esc(livingRoom.temp) + ' / ' + esc(livingRoom.humidity) + '</span></span>';
-      if (tdsDev) vHtml += '<span class="fg-v-item"><span class="fg-v-k">净水</span><span class="fg-v-v">' + esc(tdsDev.main) + '</span></span>';
-      vHtml += '<span class="fg-v-item"><span class="fg-v-k">功率</span><span class="fg-v-v">' + esc(ha.power_w || "--") + 'W</span></span>';
+      var co2Si = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("co2") >= 0; });
+      var row1 = '<div class="fg-v-row">' +
+        '<span class="fg-v-item"><span class="fg-v-k">室内</span><span class="fg-v-v">' + esc(airDev.main || "--") + (airDev.air_grade ? " " + esc(airDev.air_grade) : "") + (co2Si ? " · CO₂ " + esc(co2Si.raw) : "") + '</span></span>' +
+        (livingRoom ? '<span class="fg-v-item"><span class="fg-v-k">客厅</span><span class="fg-v-v">' + esc(livingRoom.temp) + ' / ' + esc(livingRoom.humidity) + '</span></span>' : '') +
+        (rackRoom ? '<span class="fg-v-item"><span class="fg-v-k">网络柜</span><span class="fg-v-v">' + esc(rackRoom.temp) + '</span></span>' : '') +
+        (tdsDev ? '<span class="fg-v-item"><span class="fg-v-k">净水</span><span class="fg-v-v">' + esc(tdsDev.main) + '</span></span>' : '') +
+        '</div>';
+
       var sysTxt = sum.level === "err" ? "● 需处理异常" : (sum.level === "warn" ? "● 有提醒" : "● 系统正常");
       var sysColor = sum.level === "err" ? "#f28b82" : (sum.level === "warn" ? "#f5c27a" : "#8ce0b3");
-      vHtml += '<span class="fg-v-item" style="color:' + sysColor + ';font-weight:600;">' + sysTxt + '</span>';
-      document.getElementById("fgVitalsPill").innerHTML = vHtml;
+      var row2 = '<div class="fg-v-row">' +
+        '<span class="fg-v-item"><span class="fg-v-k">全屋</span><span class="fg-v-v">' + esc(ha.power_w || "--") + ' W</span></span>' +
+        (ha.account_balance ? '<span class="fg-v-item"><span class="fg-v-k">电费</span><span class="fg-v-v">' + esc(ha.account_balance.replace("余额 ", "")) + '</span></span>' : '') +
+        (climateDev ? '<span class="fg-v-item"><span class="fg-v-k">空调</span><span class="fg-v-v">' + esc(climateDev.main) + '</span></span>' : '') +
+        (laundryDev ? '<span class="fg-v-item"><span class="fg-v-k">洗烘</span><span class="fg-v-v">' + esc(laundryDev.main) + '</span></span>' : '') +
+        '<span class="fg-v-item" style="color:' + sysColor + ';font-weight:600;">' + sysTxt + ' (' + (sum.containers_running || 0) + '容器)</span>' +
+        '</div>';
+      document.getElementById("fgVitalsPanel").innerHTML = row1 + row2;
 
       var fullEvents = events.filter(function (e) { return e.takeover === "full"; });
       var focusEvents = events.filter(function (e) { return e.takeover === "focus"; });
       var todos = rem.todos || [];
-
       var shell = document.getElementById("frameShell");
+
       if (fullEvents.length > 0) {
         briefActive = false;
         shell.setAttribute("data-fstate", "urgent");
@@ -1971,7 +1985,7 @@
         }).join("");
         document.getElementById("fuBottom").innerHTML =
           '<span>室内 ' + esc(airDev.main || "--") + ' (' + esc(airDev.air_grade || "监测中") + ') · 客厅 ' + esc(livingRoom ? livingRoom.temp : "--") + ' · 净水 ' + esc(tdsDev ? tdsDev.main : "--") + '</span>' +
-          '<span>全屋 ' + esc(ha.power_w || "--") + ' W · 服务 ' + (sum.services_up || 0) + '/' + (sum.services_total || 0) + ' · 容器 ' + (sum.containers_running || 0) + '</span>';
+          '<span>全屋 ' + esc(ha.power_w || "--") + ' W · ' + esc(ha.account_balance || "") + ' · 服务 ' + (sum.services_up || 0) + '/' + (sum.services_total || 0) + '</span>';
       } else if (focusEvents.length > 0 || todos.length > 0) {
         briefActive = false;
         shell.setAttribute("data-fstate", "split");
@@ -1984,23 +1998,21 @@
         }).join("");
         if (!evHtml && todos.length) {
           evHtml = '<div class="fs-ev-card"><div class="fs-ev-badge">家庭待办 (' + todos.length + ')</div>' +
-            todos.slice(0, 3).map(function (t) { return '<div class="fs-ev-title" style="font-size:28px;margin-top:8px;">□ ' + esc(t.summary) + '</div>'; }).join("") +
-            '</div>';
+            todos.slice(0, 3).map(function (t) { return '<div class="fs-ev-title" style="font-size:28px;margin-top:8px;">□ ' + esc(t.summary) + '</div>'; }).join("") + '</div>';
         }
         var envSummaryCard = '<div class="fb-card" style="padding:20px 24px;">' +
           '<div class="fb-card-title">家居环境与今日焦点</div>' +
           '<div class="fb-list" style="margin-top:10px;">' +
           '<div class="fb-row"><span>室内空气</span><strong>' + esc(airDev.main || "--") + ' · ' + esc(airDev.sub || "") + '</strong></div>' +
-          '<div class="fb-row"><span>全屋实时功率</span><strong>' + esc(ha.power_w || "--") + ' W (' + esc(ha.today_cost || "实时") + ')</strong></div>' +
+          '<div class="fb-row"><span>全屋功率 / 余额</span><strong>' + esc(ha.power_w || "--") + ' W · ' + esc(ha.account_balance || "") + '</strong></div>' +
           (livingRoom ? '<div class="fb-row"><span>客厅 / 净水</span><strong>' + esc(livingRoom.temp + " " + livingRoom.humidity) + ' · ' + esc(tdsDev ? tdsDev.main : "") + '</strong></div>' : '') +
           '</div></div>';
         document.getElementById("fsRightCol").innerHTML = '<div class="fs-events-wrap">' + evHtml + '</div>' + envSummaryCard;
       } else {
         shell.setAttribute("data-fstate", briefActive ? "brief" : "gallery");
-        // 更新温和交替简报内容
         document.getElementById("fbWeatherMain").textContent = (w.city || "武汉") + " " + (w.temp != null ? w.temp : "--") + "° · " + (w.condition || "--");
         document.getElementById("fbWeatherSub").textContent = "体感 " + (w.feels_like || "--") + "° · 明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + "~" + (tm.temp_max || "--") + "° (" + (tm.tip || "") + ")";
-        var cds = (rem.countdowns || []).slice(0, 3);
+        var cds = (rem.countdowns || []).slice(0, 4);
         var rhy = (data.rhythm || []).slice(0, 2);
         document.getElementById("fbGrid").innerHTML =
           '<div class="fb-card"><div class="fb-card-title">室内环境</div>' +
@@ -2011,14 +2023,14 @@
           '</div></div>' +
           '<div class="fb-card"><div class="fb-card-title">全屋能源与设备</div>' +
           '<div class="fb-big">' + esc(ha.power_w || "--") + ' <span style="font-size:24px;font-weight:400;">W</span></div>' +
-          '<div class="fb-list"><div class="fb-row"><span>电费账单</span><strong>' + esc(ha.today_cost || "--") + ' · ' + esc(ha.month_short || "") + '</strong></div>' +
+          '<div class="fb-list"><div class="fb-row"><span>账单余额</span><strong>' + esc(ha.account_balance || "--") + ' · ' + esc(ha.month_short || "") + '</strong></div>' +
           devs.filter(function (d) { return d.type === "laundry" || d.type === "climates"; }).map(function (d) {
             return '<div class="fb-row"><span>' + esc(d.name) + '</span><strong>' + esc(d.main) + '</strong></div>';
           }).join("") + '</div></div>' +
           '<div class="fb-card"><div class="fb-card-title">' + esc(dn.term || "节气") + ' · 生活节奏</div>' +
           '<div class="fb-quote">“' + esc(dn.quote || "顺时安好") + '”</div>' +
           '<div class="fb-list">' +
-          rhy.concat(cds).slice(0, 3).map(function (it) {
+          rhy.concat(cds).slice(0, 4).map(function (it) {
             return '<div class="fb-row"><span>' + esc(it.title) + '</span><span class="cd-days ' + (it.urgent ? "urgent" : "") + '" style="font-size:16px;padding:3px 10px;">' + esc(it.label) + '</span></div>';
           }).join("") + '</div></div>';
         document.getElementById("fbFooter").innerHTML =
@@ -2028,24 +2040,49 @@
     }
 
     /* ==========================================================================
-       RENDER PROFILE 3: TV 端（65寸4K 3米远距无照片大字情境看板）
+       RENDER PROFILE 3: TV 端（65寸4K 3米远距无照片最高密度一屏全显 + 情境接管）
        ========================================================================== */
     function renderTv(data) {
       var w = data.weather || {};
-      var tm = w.tomorrow || {};
       var ha = data.home_assistant || {};
       var devs = ha.devices || [];
       var sum = data.summary || {};
       var dn = data.daily_note || {};
       var events = data.events || [];
       var rem = data.reminders || {};
+      var svc = data.services || {};
+      var dk = data.containers || {};
+      var srvList = (data.servers && data.servers.items) || [];
       var net = data.network || {};
+      var netList = net.devices || [];
 
       document.getElementById("tvWTemp").textContent = (w.temp != null ? w.temp : "--") + "°";
       document.getElementById("tvWCond").textContent = (w.city || "武汉") + " · " + (w.condition || "--");
       document.getElementById("tvWSub").textContent =
-        "体感 " + (w.feels_like != null ? w.feels_like : "--") + "° · PM2.5 " + (w.pm25 != null ? w.pm25 : "--") +
-        " · 明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + "~" + (tm.temp_max || "--") + "°";
+        "体感 " + (w.feels_like != null ? w.feels_like : "--") + "° · 湿度 " + (w.humidity != null ? w.humidity : "--") +
+        "% · PM2.5 " + (w.pm25 != null ? w.pm25 : "--") + (w.uv_index != null ? " · UV " + w.uv_index : "");
+      document.getElementById("tvForecastStrip").innerHTML = (w.forecast || []).slice(0, 3).map(function (f) {
+        return '<div class="tv-fc-item">' + esc(f.label) + ' <strong>' + esc(f.condition) + '</strong> ' + esc(f.temp_min) + '~' + esc(f.temp_max) + '°' +
+          (f.precip_prob >= 40 ? ' · ' + f.precip_prob + '%' : '') + '</div>';
+      }).join("");
+
+      // 顶部情境接管条（运行中绿色提示 / 完成或P0故障超大字高亮横幅）
+      var activeEvs = events.filter(function (e) { return e.takeover !== "none"; });
+      var stripEl = document.getElementById("tvAlertStrip");
+      if (activeEvs.length) {
+        stripEl.classList.add("visible");
+        stripEl.innerHTML = activeEvs.slice(0, 3).map(function (e) {
+          var cls = (e.level === "err" ? "lv-err" : (e.level === "warn" ? "lv-warn" : "")) + (e.takeover === "full" ? " is-full" : "");
+          return '<div class="tv-alert-card ' + cls + '">' +
+            '<div><div class="tv-ac-k">' + esc(e.title) + '</div>' +
+            '<div class="tv-ac-main">' + esc(e.headline) + '</div>' +
+            '<div class="tv-ac-sub">' + esc(e.detail) + '</div></div>' +
+            '<div class="tv-ac-pill">' + esc(e.badge) + '</div></div>';
+        }).join("");
+      } else {
+        stripEl.classList.remove("visible");
+        stripEl.innerHTML = "";
+      }
 
       var airDev = devs.find(function (d) { return d.name === "室内空气"; }) || devs[0] || {};
       var freshDev = devs.find(function (d) { return String(d.name || "").indexOf("新风") >= 0; });
@@ -2055,128 +2092,121 @@
       var climateDev = devs.find(function (d) { return d.type === "climates"; });
       var plugDev = devs.find(function (d) { return d.type === "plug"; });
 
-      var fullEvents = events.filter(function (e) { return e.takeover === "full"; });
-      var focusEvents = events.filter(function (e) { return e.takeover === "focus"; });
-      var stage = document.getElementById("tvStage");
+      // Column 1: 家居能源与全量设备
+      var devTiles = [];
+      if (freshDev) devTiles.push({ k: freshDev.name, v: freshDev.main, s: freshDev.sub, cls: freshDev.warn ? "hi-warn" : (freshDev.active ? "hi-ok" : "") });
+      if (tdsDev) {
+        var tLv = resolveTdsLevel(tdsDev);
+        devTiles.push({ k: tdsDev.name, v: tdsDev.main, s: [tdsDev.purify_rate, tdsDev.sub].filter(Boolean).join(" · "), cls: tLv === "err" ? "hi-err" : (tLv === "warn" ? "hi-warn" : "") });
+      }
+      if (roomsDev && roomsDev.rooms) {
+        roomsDev.rooms.forEach(function (r) {
+          devTiles.push({ k: r.name + "温湿度", v: r.temp + " / " + r.humidity, s: r.low_batt || "舒适监测", cls: r.warn ? "hi-warn" : "" });
+        });
+      }
+      if (laundryDev) devTiles.push({ k: laundryDev.name, v: laundryDev.main, s: laundryDev.sub, cls: laundryDev.alert_kind === "running" ? "hi-ok" : (laundryDev.alert_kind === "done" ? "hi-warn" : "") });
+      if (climateDev) devTiles.push({ k: climateDev.name, v: climateDev.main, s: climateDev.sub, cls: climateDev.active ? "hi-ok" : "" });
+      if (plugDev) devTiles.push({ k: plugDev.name, v: plugDev.main, s: plugDev.sub, cls: plugDev.active ? "hi-ok" : "" });
+      var isOddTiles = devTiles.length % 2 === 1;
 
-      // 空气卡 HTML 生成器
-      var buildAirCard = function (compact) {
-        var airBadgeCls = airDev.air_grade === "宜通风" ? "badge-warn" : "badge-ok";
-        var subRows = (airDev.sub_items || []).map(function (si) {
-          return '<div class="tv-kv-row"><span class="tv-kv-k">' + fmtMetricLabel(si.label) + '</span><span class="tv-kv-v">' + esc(si.raw) + ' ' + esc(si.unit || "") + '</span></div>';
-        }).join("");
-        var freshLine = freshDev
-          ? '<div class="tv-kv-row"><span class="tv-kv-k">新风机</span><span class="tv-kv-v">' + esc(freshDev.main) + (freshDev.filters && freshDev.filters[0] ? ' · 高效' + freshDev.filters[0].pct + '%' : '') + '</span></div>'
-          : '';
-        return '<div class="tv-card">' +
-          '<div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>室内空气与新风</span>' +
-          '<span class="tv-card-badge ' + airBadgeCls + '">' + esc(airDev.air_grade || "监测中") + '</span></div>' +
-          '<div class="tv-hero-split">' +
-          '<div><span class="tv-big-num" style="' + (compact ? 'font-size:48px;' : '') + '">' + esc(airDev.main || "--") + '</span></div>' +
-          '<div class="tv-kv-stack">' + subRows + freshLine + '</div></div></div>';
-      };
+      var co2Si = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("co2") >= 0; });
+      var pmSi = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("pm2") >= 0; });
+      var col1 =
+        '<div class="tv-col">' +
+        '<div class="tv-card">' +
+        '<div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>全屋电力与室内空气</span>' +
+        '<span class="tv-card-badge ' + (airDev.air_grade === "宜通风" ? "badge-warn" : "badge-ok") + '">' + esc(airDev.air_grade || "监测中") + '</span></div>' +
+        '<div class="tv-power-row"><div><span class="tv-big-num">' + esc(ha.power_w || "--") + '</span><span class="tv-big-unit">W</span>' +
+        '<span style="font-size:15px;color:var(--text-muted);margin-left:10px;">' + esc([ha.voltage_v, ha.current_a].filter(Boolean).join(" · ")) + '</span></div>' +
+        '<div class="tv-bill-stack"><div>' + (ha.account_balance ? '<strong class="' + (ha.balance_num != null && ha.balance_num <= 30 ? "bal-warn" : "") + '">' + esc(ha.account_balance) + '</strong> · ' : '') +
+        esc(ha.energy_label || "昨日") + ' <strong>' + esc(ha.energy_today_kwh || "--") + '度</strong></div>' +
+        '<div>' + esc([ha.month_usage_kwh ? "本月 " + ha.month_usage_kwh.replace(" kWh", "度") : "", ha.month_short, ha.year_charge_short].filter(Boolean).join(" · ")) + '</div></div></div>' +
+        '<div style="height:34px;margin-top:6px;">' + buildPowerSparkSVG(ha.power_history || [], 34) + '</div>' +
+        '<div class="tv-air-box"><div class="tv-air-temp">' + esc(airDev.main || "--") + '</div>' +
+        '<div><div class="tv-kv-pair"><span class="tv-kv-k">CO₂</span><span class="tv-kv-v">' + esc(co2Si ? co2Si.raw + " ppm" : "--") + '</span></div></div>' +
+        '<div><div class="tv-kv-pair"><span class="tv-kv-k">PM2.5</span><span class="tv-kv-v">' + esc(pmSi ? pmSi.raw + " μg/m³" : "--") + '</span></div></div></div></div>' +
+        '<div class="tv-card grow">' +
+        '<div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>全屋智能设备</span><span class="tv-card-badge badge-muted">' + devTiles.length + ' 项在线监测</span></div>' +
+        '<div class="tv-dev-grid">' + devTiles.map(function (t, tIdx) {
+          var fullSpan = isOddTiles && tIdx === devTiles.length - 1 ? ' style="grid-column:1/-1;flex-direction:row;align-items:center;"' : '';
+          if (fullSpan) {
+            return '<div class="tv-dev-tile ' + t.cls + '"' + fullSpan + '><div><div class="tv-dt-top"><span>' + esc(t.k) + '</span></div><div class="tv-dt-sub">' + esc(t.s) + '</div></div>' +
+              '<div class="tv-dt-main" style="margin-top:0;">' + esc(t.v) + '</div></div>';
+          }
+          return '<div class="tv-dev-tile ' + t.cls + '"><div class="tv-dt-top"><span>' + esc(t.k) + '</span></div>' +
+            '<div class="tv-dt-main">' + esc(t.v) + '</div><div class="tv-dt-sub">' + esc(t.s) + '</div></div>';
+        }).join("") + '</div></div></div>';
 
-      // 能源与家居设备卡 HTML 生成器
-      var buildHomeCard = function (compact) {
-        var devItems = [];
-        if (roomsDev && roomsDev.rooms) {
-          roomsDev.rooms.forEach(function (r) {
-            devItems.push({ k: r.name, v: r.temp + " / " + r.humidity, cls: r.warn ? "hi-warn" : "" });
-          });
-        }
-        if (tdsDev) devItems.push({ k: "净水器", v: tdsDev.main, cls: resolveTdsLevel(tdsDev) ? "hi-warn" : "" });
-        if (laundryDev) devItems.push({ k: "阳台洗烘", v: laundryDev.main, cls: laundryDev.alert_kind === "running" ? "hi-ok" : (laundryDev.alert_kind === "done" ? "hi-warn" : "") });
-        if (climateDev) devItems.push({ k: "全屋空调", v: climateDev.main, cls: climateDev.active ? "hi-ok" : "" });
-        if (plugDev) devItems.push({ k: "智能插座", v: plugDev.main, cls: plugDev.active ? "hi-ok" : "" });
+      // Column 2: 服务器 + WAN 波形 + UniFi 4 设备 + 线上服务 & NAS 容器全览
+      var svcItems = svc.items || [];
+      var dkItems = dk.items || [];
+      var anyInfraErr = (svc.down_count || 0) > 0 || (dk.down_count || 0) > 0 || (sum.nodes_down || 0) > 0;
+      var rxArr = net.wan_rx_history || [], txArr = net.wan_tx_history || [], tsArr = net.wan_ts_history || [];
+      var peakStr = fmtMbpsPeak(Math.max.apply(null, [0].concat(rxArr, txArr)));
 
-        return '<div class="tv-card">' +
-          '<div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>全屋功率与设备</span>' +
-          '<span class="tv-card-badge badge-muted">' + esc(ha.today_cost || "实时") + ' · 昨日 ' + esc(ha.energy_today_kwh || "--") + '度</span></div>' +
-          '<div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px;">' +
-          '<div><span class="tv-big-num" style="' + (compact ? 'font-size:44px;' : 'font-size:50px;') + '">' + esc(ha.power_w || "--") + '</span><span class="tv-big-unit">W</span></div>' +
-          '<span style="font-size:19px;color:var(--text-secondary);">' + esc([ha.month_short, ha.year_charge_short].filter(Boolean).join(" · ")) + '</span></div>' +
-          '<div class="tv-dev-grid">' + devItems.slice(0, compact ? 4 : 6).map(function (it) {
-            return '<div class="tv-dev-item ' + it.cls + '"><span class="tv-dev-k">' + esc(it.k) + '</span><span class="tv-dev-v">' + esc(it.v) + '</span></div>';
-          }).join("") + '</div></div>';
-      };
+      var col2 =
+        '<div class="tv-col">' +
+        '<div class="tv-card">' +
+        '<div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>主机与网络拓扑</span>' +
+        '<span class="tv-card-badge ' + ((sum.nodes_down || 0) > 0 ? "badge-err" : "badge-ok") + '">● ' + (sum.nodes_up || 0) + '/' + (sum.nodes_total || 0) + ' 在线' +
+        (net.poe_total_w > 0 ? ' · PoE ' + net.poe_total_w + 'W' : '') + (net.total_clients ? ' · ' + net.total_clients + '终端' : '') + '</span></div>' +
+        '<div class="tv-srv-grid">' + srvList.slice(0, 2).map(function (n) {
+          var meta = n.temp_c != null ? ('<span class="net-temp ' + srvTempLevelClass(n.temp_c) + '" style="font-size:13px;">' + n.temp_c + '°C</span>') : esc(n.traffic_total || n.uptime);
+          return '<div class="tv-srv-card"><div class="tv-srv-head"><span><span class="svc-led ' + (n.online ? "" : "off") + '" style="display:inline-block;margin-right:6px;"></span>' + esc(n.name) + '</span><span>' + meta + '</span></div>' +
+            '<div class="tv-srv-bars"><div>CPU <strong>' + n.cpu + '%</strong></div><div>内存 <strong>' + n.mem + '%</strong></div><div>磁盘 <strong>' + n.disk + '%</strong></div></div></div>';
+        }).join("") + '</div>' +
+        (net.status === "ok"
+          ? '<div class="tv-wan-box"><div><div style="font-size:14px;color:var(--text-muted);">WAN · ' + (net.wan_latency_ms != null ? net.wan_latency_ms + 'ms' : '') + (peakStr ? ' · ' + peakStr : '') + '</div>' +
+            '<div style="font-size:18px;font-weight:600;margin-top:6px;"><span class="wan-rx-val">↓' + esc(net.wan_rx) + '</span> <span class="wan-tx-val" style="margin-left:8px;">↑' + esc(net.wan_tx) + '</span></div></div>' +
+            '<div style="position:relative;height:54px;">' + buildDualWaveSVG(rxArr, txArr, 54) + '<div class="wan-axis">' + buildWanAxisLabels(tsArr).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join("") + '</div></div></div>'
+          : '') +
+        '<div class="tv-net-grid">' + netList.slice(0, 4).map(function (d) {
+          return '<div class="tv-net-pill ' + (d.online ? "" : "down") + '"><div style="display:flex;justify-content:space-between;font-size:14px;font-weight:600;color:var(--text-secondary);"><span>' + esc(d.name) + '</span>' +
+            (d.temp_c != null ? '<span class="net-temp ' + tempLevelClass(d.temp_c) + '">' + d.temp_c + '°</span>' : '') + '</div>' +
+            '<div style="font-size:18px;font-weight:600;margin-top:3px;">' + esc(d.hero_val) + ' <span style="font-size:12.5px;font-weight:400;color:var(--text-muted);">' + esc(d.hero_label) + '</span></div></div>';
+        }).join("") + '</div></div>' +
+        '<div class="tv-card grow ' + (anyInfraErr ? "alert-mode" : "") + '">' +
+        '<div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>线上服务与 NAS 容器 (' + (dk.running || 0) + '/' + (dk.total || 0) + ')</span>' +
+        '<span class="tv-card-badge ' + (anyInfraErr ? "badge-err" : "badge-ok") + '">' + (anyInfraErr ? "▲ 存在异常" : "● 全部正常") + '</span></div>' +
+        '<div class="tv-svc-row">' + svcItems.slice(0, 5).map(function (s) {
+          return '<div class="tv-svc-chip ' + (!s.up && !s.paused ? "down" : "") + '"><span>' + esc(s.name) + '</span><span style="color:var(--text-muted);">' + (s.up ? fmtPing(s.ping_ms) : "中断") + '</span></div>';
+        }).join("") + '</div>' +
+        '<div class="tv-dk-grid">' + dkItems.slice(0, 30).map(function (c) {
+          var cls = c.level === "down" ? "down" : (c.level === "stopped" ? "stopped" : "");
+          return '<div class="tv-dk-pill ' + cls + '"><span class="dk-dot"></span><span>' + esc(c.label) + '</span></div>';
+        }).join("") + '</div></div></div>';
 
-      // 日程与提醒卡
-      var buildReminderCard = function () {
-        var todos = rem.todos || [];
-        var rhy = (data.rhythm || []).slice(0, 3);
-        var cds = (rem.countdowns || []).slice(0, 4);
-        var leftHtml = todos.length
+      // Column 3: 待办/节气 + 本月节奏 + 全量周期维保
+      var todos = rem.todos || [];
+      var rhy = (data.rhythm || []).slice(0, 4);
+      var cds = (rem.countdowns || []).slice(0, 10);
+      var col3 =
+        '<div class="tv-col">' +
+        '<div class="tv-card">' +
+        '<div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>' + (todos.length ? "家庭待办" : "节气物候与节奏") + '</span>' +
+        '<span class="tv-card-badge badge-muted">' + (todos.length ? todos.length + " 项" : "年度 " + (dn.year_progress || "--") + "%") + '</span></div>' +
+        (todos.length
           ? todos.slice(0, 4).map(function (t) {
-              return '<div class="tv-kv-row"><span>□ ' + esc(t.summary) + '</span><span class="tv-cd-badge">' + esc(t.due || "待办") + '</span></div>';
+              return '<div class="tv-rem-row"><span>□ ' + esc(t.summary) + '</span><span class="tv-cd-badge">' + esc(t.due || "待办") + '</span></div>';
             }).join("")
-          : '<div style="margin-bottom:10px;"><span class="tv-cd-badge" style="margin-right:8px;">' + esc(dn.term || "节气") + ' 第' + (dn.term_day || "--") + '天</span>' +
-            '<span style="font-size:18px;color:var(--text-secondary);">年度 ' + (dn.year_progress || "--") + '%</span></div>' +
-            '<div class="tv-quote">“' + esc(dn.quote || "日日是好日") + '”</div>';
-        var rightRows = rhy.map(function (r) {
-          return '<div class="tv-kv-row"><span class="tv-kv-k">' + esc(r.title) + '</span><span class="tv-cd-badge ' + (r.urgent ? "urgent" : "") + '">' + esc(r.label) + '</span></div>';
-        }).join("");
-        return '<div class="tv-card"><div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>待办与本月节奏</span>' +
-          '<span class="tv-card-badge badge-muted">' + (todos.length ? todos.length + "项待办" : "顺时安好") + '</span></div>' +
-          '<div class="tv-kv-stack" style="justify-content:center;">' + leftHtml + '</div>' +
-          '<div class="tv-kv-stack" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-hairline);">' + rightRows + '</div></div>';
-      };
+          : '<div class="tv-quote">“' + esc(dn.quote || "顺时安好") + '”</div><div class="progress-track" style="margin:6px 0 8px 0;"><div class="progress-fill fill-year" style="width:' + Math.min(100, dn.year_progress || 0) + '%"></div></div>') +
+        '<div style="border-top:1px solid var(--border-hairline);padding-top:8px;margin-top:4px;">' +
+        rhy.map(function (r) {
+          return '<div class="tv-rem-row"><span style="color:var(--text-secondary);">' + esc(r.title) + ' <span style="font-size:13.5px;color:var(--text-muted);">' + esc(r.sub) + '</span></span>' +
+            '<span class="tv-cd-badge ' + (r.urgent ? "urgent" : "") + '">' + esc(r.label) + '</span></div>';
+        }).join("") + '</div></div>' +
+        '<div class="tv-card grow">' +
+        '<div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>周期维保与到期追踪</span><span class="tv-card-badge badge-muted">' + cds.length + ' 项</span></div>' +
+        '<div style="display:flex;flex-direction:column;justify-content:space-around;flex:1;">' +
+        cds.map(function (c) {
+          return '<div class="tv-rem-row"><span>' + esc(c.title) + '</span><span class="tv-cd-badge ' + (c.urgent ? "urgent" : "") + '">' + esc(c.label) + '</span></div>';
+        }).join("") + '</div></div></div>';
 
-      var buildCountdownCard = function () {
-        var cds = (rem.countdowns || []).slice(0, 5);
-        return '<div class="tv-card"><div class="tv-card-head"><span class="tv-card-title"><span class="dot-accent"></span>周期维保与提醒</span>' +
-          '<span class="tv-card-badge badge-muted">长期追踪</span></div>' +
-          '<div class="tv-kv-stack" style="justify-content:space-around;flex:1;">' +
-          cds.map(function (c) {
-            return '<div class="tv-kv-row"><span class="tv-kv-k">' + esc(c.title) + '</span><span class="tv-cd-badge ' + (c.urgent ? "urgent" : "") + '">' + esc(c.label) + '</span></div>';
-          }).join("") + '</div></div>';
-      };
-
-      if (fullEvents.length > 0) {
-        // 态 C：完成待晾晒或 P0 故障 -> 最大显示接管卡
-        var showHero = fullEvents.slice(0, 3);
-        var heroHtml = '<div class="tv-hero-takeover cnt-' + showHero.length + '">' +
-          showHero.map(function (e) {
-            var pCls = e.level === "err" ? "badge-err" : "badge-warn";
-            return '<div class="tv-hero-card lv-' + esc(e.level) + '">' +
-              '<div class="tv-hc-top"><span class="tv-hc-tag">' + esc(e.title) + '</span><span class="tv-hc-pill ' + pCls + '">' + esc(e.badge) + '</span></div>' +
-              '<div class="tv-hc-headline">' + esc(e.headline) + '</div>' +
-              '<div class="tv-hc-detail">' + esc(e.detail) + '</div></div>';
-          }).join("") + '</div>';
-        var ctxHtml = '<div class="tv-grid-takeover-context">' + buildAirCard(true) + buildHomeCard(true) + buildCountdownCard() + '</div>';
-        stage.innerHTML = heroHtml + ctxHtml;
-      } else if (focusEvents.length > 0) {
-        // 态 B：运行中（如洗衣脱水中）-> 稍微重点放大提示横幅 + 下方大字面板
-        var focusBanner = focusEvents.slice(0, 2).map(function (e) {
-          return '<div class="tv-focus-banner lv-' + esc(e.level) + '">' +
-            '<div class="tv-fb-left"><span class="tv-fb-title">' + esc(e.title) + '</span>' +
-            '<span class="tv-fb-main">' + esc(e.headline) + ' · ' + esc(e.detail) + '</span></div>' +
-            '<div class="tv-fb-right">' + esc(e.metric) + '</div></div>';
-        }).join("");
-        stage.innerHTML = focusBanner + '<div class="tv-grid-2x2">' + buildAirCard(true) + buildHomeCard(true) + buildReminderCard() + buildCountdownCard() + '</div>';
-      } else {
-        // 态 A：常态纯净 2x2 超大字家居大盘
-        stage.innerHTML = '<div class="tv-grid-2x2">' + buildAirCard(false) + buildHomeCard(false) + buildReminderCard() + buildCountdownCard() + '</div>';
-      }
-
-      // 底部基础设施绿灯条（有故障时标红并点名）
-      var bar = document.getElementById("tvInfraBar");
-      var anyDown = (sum.services_down || 0) > 0 || (sum.containers_down || 0) > 0 || (sum.nodes_down || 0) > 0;
-      if (anyDown) {
-        bar.className = "tv-infra-bar err";
-        var errNames = fullEvents.filter(function (e) { return e.category === "infra"; }).map(function (e) { return e.title + " (" + e.headline + ")"; });
-        bar.textContent = "▲ 基础设施异常：" + (errNames.join(" · ") || "请检查服务与容器");
-      } else {
-        bar.className = "tv-infra-bar";
-        var wanStr = net.status === "ok" ? (" · WAN ↓" + (net.wan_rx || "0") + " ↑" + (net.wan_tx || "0") + (net.wan_latency_ms != null ? " · " + net.wan_latency_ms + "ms" : "")) : "";
-        bar.innerHTML =
-          '<span><span style="color:var(--status-ok);font-weight:700;">● 全系统正常</span> · 线上服务 ' + (sum.services_up || 0) + '/' + (sum.services_total || 0) +
-          ' · NAS 容器 ' + (sum.containers_running || 0) + ' 运行' + (sum.containers_stopped ? ' / ' + sum.containers_stopped + ' 停用' : '') + '</span>' +
-          '<span>主机与网络 ' + (sum.nodes_up || 0) + '/' + (sum.nodes_total || 0) + ' 在线' + esc(wanStr) + '</span>';
-      }
+      document.getElementById("tvCols").innerHTML = col1 + col2 + col3;
     }
 
     /* ==========================================================================
-       统一调度与固定画布缩放（仅 Frame & TV 触发 zoom 缩放，Web 纯响应式）
+       统一调度与固定画布缩放
        ========================================================================== */
     function renderAll(data) {
       lastData = data;
@@ -2184,7 +2214,6 @@
       var w = data.weather || {};
       var tm = w.tomorrow || {};
 
-      // 助眠屏数据
       document.getElementById("sleepTomorrowLabel").textContent = "明日天气 · " + (w.city || "武汉");
       document.getElementById("sleepTomorrowCond").textContent = tm.condition || "--";
       document.getElementById("sleepTomorrowTemp").textContent = (tm.temp_min != null ? tm.temp_min : "--") + "° ~ " + (tm.temp_max != null ? tm.temp_max : "--") + "°";
@@ -2215,10 +2244,7 @@
           var newMs = Math.max(15, ph.interval_sec || 45) * 1000;
           if (changed || newMs !== photoIntervalMs) {
             photoIntervalMs = newMs;
-            if (changed) {
-              photoIdx = -1;
-              nextPhoto(true);
-            }
+            if (changed) { photoIdx = -1; nextPhoto(true); }
             if (photoTimer) clearInterval(photoTimer);
             photoTimer = photos.length > 1 ? setInterval(function () { nextPhoto(false); }, photoIntervalMs) : null;
           }
@@ -2241,8 +2267,7 @@
     var burnOffset = [0, 0];
     function applyViewportScale() {
       if (PROFILE === "web") return;
-      var vw = window.innerWidth;
-      var vh = window.innerHeight;
+      var vw = window.innerWidth, vh = window.innerHeight;
       var root = document.documentElement;
       var canvasEl = document.getElementById(PROFILE === "frame" ? "viewFrame" : "viewTv");
       var sleepEl = document.getElementById("sleepOverlay");

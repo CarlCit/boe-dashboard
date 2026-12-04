@@ -50,9 +50,17 @@ home_assistant:
   today_cost_entity: "sensor.home_today_cost"     # 可选：今日实时电费 (CNY)
   energy_label: "昨日"                            # 用电量短标签
   energy_today_entity: "sensor.home_energy_day"   # 日用电量 (kWh)
+  month_usage_entity: ""                          # 可选：本月累计用电量 (kWh)
+  prev_month_usage_entity: ""                     # 可选：上一结算月用电量 (kWh)
   month_charge_entity: ""                         # 可选：上月电费实体 (CNY)
   year_usage_entity: ""                           # 可选：本年累计用电量 (kWh)
   year_charge_entity: ""                          # 可选：本年累计电费 (CNY)
+  balance_entity: ""                              # 可选：国网账户余额 (CNY)
+  pf_entity: ""                                   # 可选：功率因数 (PF)
+  freq_entity: ""                                 # 可选：电网频率 (Hz)
+  apparent_power_entity: ""                       # 可选：视在功率 (VA)
+  reactive_power_entity: ""                       # 可选：无功功率 (var)
+  total_ep_entity: ""                             # 可选：电表总读数 (kWh)
   todo_entity: "todo.home_board"                  # HA 本地待办实体
   weather_entity: ""                              # 留空则自动使用 Open-Meteo（含体感+紫外线+未来3天）
   devices:
@@ -175,7 +183,16 @@ countdowns:
     date: "2027-10-01"
     urgent_days: 30
 
-# 7. Web 端快捷直达链接（仅显示外链按钮，无反控操作）
+# 7. Web 端容器直达外链（点击容器旁跳转图标直接打开对应网页）
+container_links:
+  ha:
+    url: "https://ha.example.com"
+    lan_url: "http://192.168.1.10:8123"
+  immich:
+    url: "https://immich.example.com"
+    lan_url: "http://192.168.1.10:2283"
+
+# 8. Web 端卡片标题外链补充（NAS/Beszel/UniFi等）
 quick_links:
   - name: "Home Assistant"
     url: "https://ha.example.com"
