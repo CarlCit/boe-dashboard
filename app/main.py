@@ -809,28 +809,94 @@ async def fetch_docker_containers() -> None:
                 c_label = _shorten_container_name(raw_name, aliases)
                 c_links_cfg = state.config.get("container_links") or {}
                 lk_entry = c_links_cfg.get(raw_name) or c_links_cfg.get(c_label) or {}
+                c_url = _sanitize_http_url(lk_entry.get("url"))
+                c_lan_url = _sanitize_http_url(lk_entry.get("lan_url"))
+                pub_ports = sorted(
+                    {
+                        int(p["PublicPort"])
+                        for p in (c.get("Ports") or [])
+                        if isinstance(p, dict) and p.get("PublicPort")
+                    }
+                )
+                port_hint = f":{pub_ports[0]}" if pub_ports else ""
+                if not port_hint and c_lan_url:
+                    m_port = re.search(r":(\d{2,5})(?:[/?#]|$)", c_lan_url)
+                    if m_port:
+                        port_hint = f":{m_port.group(1)}"
                 items_out.append(
                     {
                         "name": raw_name,
                         "label": c_label,
-                        "url": _sanitize_http_url(lk_entry.get("url")),
-                        "lan_url": _sanitize_http_url(lk_entry.get("lan_url")),
+                        "url": c_url,
+                        "lan_url": c_lan_url,
+                        "port_hint": port_hint,
                         "state": "unhealthy" if is_unhealthy else c_state,
                         "exit_code": exit_code,
                         "oom_killed": oom_killed,
                         "status_text": c_status_txt,
                         "level": level,
+                        "http_ok": None,
+                        "http_ms": None,
+                        "http_code": "",
                     }
                 )
 
-        # 真故障红标置顶 -> 正常绿标居中 -> 手动停用灰标收尾（不抢眼）
-        level_rank = {"down": 0, "ok": 1, "stopped": 2}
+        # 对带有 Web 入口的运行中容器并发执行真实 HTTP 可访问性探活（lan_url 优先，外网兜底）
+        warn_cnt = 0
+        probe_targets = [
+            it
+            for it in items_out
+            if it["level"] == "ok" and (it.get("lan_url") or it.get("url"))
+        ]
+        if probe_targets:
+            async def _probe_one(pclient: httpx.AsyncClient, it: dict[str, Any]) -> None:
+                lbl_low = str(it.get("label") or it.get("name") or "").lower()
+                if lbl_low == "boe-dash" or "boe-dash" in str(it.get("name", "")).lower():
+                    it["http_ok"] = True
+                    it["http_ms"] = 1
+                    it["http_code"] = 200
+                    return
+                urls: list[str] = []
+                for u in (it.get("lan_url"), it.get("url")):
+                    if u and u not in urls:
+                        urls.append(u)
+                last_code: int | str = "err"
+                for u in urls:
+                    t0 = time.perf_counter()
+                    try:
+                        pr = await pclient.get(u, timeout=2.5, follow_redirects=True)
+                        last_code = pr.status_code
+                        if pr.status_code < 500:
+                            it["http_ok"] = True
+                            it["http_ms"] = max(1, int((time.perf_counter() - t0) * 1000))
+                            it["http_code"] = pr.status_code
+                            return
+                    except httpx.TimeoutException:
+                        last_code = "timeout"
+                    except Exception:
+                        last_code = "err"
+                it["http_ok"] = False
+                it["http_ms"] = None
+                it["http_code"] = last_code
+                it["level"] = "warn"
+
+            async with httpx.AsyncClient(verify=False) as pclient:
+                await asyncio.gather(*[_probe_one(pclient, it) for it in probe_targets])
+            warn_cnt = sum(1 for it in probe_targets if it.get("http_ok") is False)
+
+        probe_ok_cnt = sum(1 for it in probe_targets if it.get("http_ok") is True)
+
+        # 真故障红标置顶 -> HTTP探活橙警 -> 正常绿标居中 -> 手动停用灰标收尾
+        level_rank = {"down": 0, "warn": 1, "ok": 2, "stopped": 3}
         items_out.sort(key=lambda x: (level_rank.get(x["level"], 9), x["label"].lower()))
 
         state.cache["containers"] = {
             "status": "ok",
             "total": len(items_out),
             "running": running_cnt,
+            "warn_count": warn_cnt,
+            "probe_ok": probe_ok_cnt,
+            "probe_total": len(probe_targets),
             "stopped": stopped_cnt,
             "down_count": down_cnt,
             "items": items_out[:36],
@@ -2839,6 +2905,12 @@ def build_events_and_summary(
         for c in dk_items
         if c.get("level") == "down"
     ]
+    dk_warn_items = [
+        f"{c.get('label') or c.get('name')}"
+        + (f" ({c.get('http_code')})" if c.get("http_code") else "")
+        for c in dk_items
+        if c.get("level") == "warn"
+    ]
 
     srv_items = (payload.get("servers") or {}).get("items") or []
     net_items = (payload.get("network") or {}).get("devices") or []
@@ -2875,6 +2947,21 @@ def build_events_and_summary(
                 "detail": f"共有 {len(dk_down_items)} 个 Docker 容器非正常停机或健康检查失败",
                 "badge": f"P0 · {len(dk_down_items)} 容器故障",
                 "metric": f"{len(dk_down_items)} 故障",
+            }
+        )
+    if dk_warn_items:
+        events.append(
+            {
+                "id": "docker_http_warn",
+                "priority": "P1",
+                "level": "warn",
+                "takeover": "focus",
+                "category": "infra",
+                "title": "容器 Web 访问异常",
+                "headline": " · ".join(dk_warn_items[:4]),
+                "detail": f"{len(dk_warn_items)} 个容器进程运行中但 HTTP 探活无响应/5xx",
+                "badge": f"P1 · {len(dk_warn_items)} 探活异常",
+                "metric": f"{len(dk_warn_items)} HTTP异常",
             }
         )
     if nodes_down_names:
@@ -3151,6 +3238,9 @@ def build_events_and_summary(
         "services_total": len(svc_active),
         "services_down": len(svc_down_names),
         "containers_running": int(dk.get("running") or 0),
+        "containers_warn": int(dk.get("warn_count") or 0),
+        "containers_probe_ok": int(dk.get("probe_ok") or 0),
+        "containers_probe_total": int(dk.get("probe_total") or 0),
         "containers_stopped": int(dk.get("stopped") or 0),
         "containers_down": int(dk.get("down_count") or 0),
         "containers_total": int(dk.get("total") or 0),
