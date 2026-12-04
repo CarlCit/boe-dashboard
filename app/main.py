@@ -3187,41 +3187,7 @@ def build_events_and_summary(
             }
         )
 
-    # --- P2: 家庭待办 & 近期关键节点（不强行接管画廊）---
-    rem = payload.get("reminders") or {}
-    todos = rem.get("todos") or []
-    if todos:
-        events.append(
-            {
-                "id": "todos_active",
-                "priority": "P2",
-                "level": "info",
-                "takeover": "none",
-                "category": "todo",
-                "title": f"待办事项 ({len(todos)} 项)",
-                "headline": str(todos[0].get("summary", "")),
-                "detail": " · ".join(str(t.get("summary", "")) for t in todos[:3]),
-                "badge": f"待办 {len(todos)}",
-                "metric": todos[0].get("due") or "待处理",
-            }
-        )
-
-    for r_ev in payload.get("rhythm") or []:
-        if r_ev.get("urgent"):
-            events.append(
-                {
-                    "id": f"rhythm:{r_ev.get('title')}",
-                    "priority": "P2",
-                    "level": "warn",
-                    "takeover": "none",
-                    "category": "rhythm",
-                    "title": str(r_ev.get("title", "近期节点")),
-                    "headline": f"{r_ev.get('title')} · {r_ev.get('label')}",
-                    "detail": str(r_ev.get("sub") or ""),
-                    "badge": str(r_ev.get("label") or "临近"),
-                    "metric": str(r_ev.get("label") or ""),
-                }
-            )
+    # 注：本月节奏 / 周期维保 / 待办列表已按用户精简规范移出实时看板事件流，避免误触发告警状态。
 
     prio_rank = {"P0": 0, "P1": 1, "P2": 2}
     take_rank = {"full": 0, "focus": 1, "none": 2}
