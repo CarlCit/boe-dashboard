@@ -267,6 +267,14 @@ class DashboardState:
         self.cn_probe_last_ts: dict[str, float] = {}
         self.icloudpd_cache: tuple[float, dict[str, Any]] = (0.0, {})
         self.qweather_last_error: str = ""
+        self.qweather_now_ts: float = 0.0
+        self.qweather_daily_ts: float = 0.0
+        self.qweather_loc_key: str = ""
+        self.qweather_error_until: float = 0.0
+        self.qweather_rate_ts: deque[float] = deque(maxlen=32)
+        self.qweather_month: str = ""
+        self.qweather_month_count: int = 0
+        self.qweather_circuit_open: bool = False
         self.cache: dict[str, Any] = {
             "weather": {
                 "status": "pending",
@@ -1873,10 +1881,100 @@ def _load_qweather_private_key(q_cfg: dict[str, Any]) -> str:
     return ""
 
 
+def _qweather_quota_path(q_cfg: dict[str, Any]) -> Path:
+    custom = str(q_cfg.get("quota_file", "") or "").strip()
+    if custom:
+        return Path(custom)
+    return Path("/tmp/boe_qweather_quota.json")
+
+
+def _qweather_load_quota(q_cfg: dict[str, Any]) -> tuple[str, int]:
+    cur_month = datetime.now(TZ_CN).strftime("%Y-%m")
+    if state.qweather_month == cur_month and state.qweather_month_count > 0:
+        return cur_month, state.qweather_month_count
+    p = _qweather_quota_path(q_cfg)
+    if p.is_file():
+        try:
+            obj = json.loads(p.read_text(encoding="utf-8"))
+            if str(obj.get("month", "")) == cur_month:
+                cnt = max(0, int(obj.get("count", 0)))
+                state.qweather_month = cur_month
+                state.qweather_month_count = cnt
+                return cur_month, cnt
+        except Exception:
+            pass
+    if state.qweather_month != cur_month:
+        state.qweather_month = cur_month
+        state.qweather_month_count = 0
+    return cur_month, state.qweather_month_count
+
+
+def _qweather_save_quota(q_cfg: dict[str, Any], month: str, count: int) -> None:
+    p = _qweather_quota_path(q_cfg)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(
+            json.dumps(
+                {
+                    "month": month,
+                    "count": count,
+                    "updated_at": datetime.now(TZ_CN).isoformat(timespec="seconds"),
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    except Exception:
+        pass
+
+
+def _qweather_try_acquire(q_cfg: dict[str, Any]) -> tuple[bool, str]:
+    """三重防超限闸门：1) 月度硬熔断(默认45,000/50,000) 2) 60秒滑动窗口限流(默认4次/分) 3) 异常冷却"""
+    now_t = time.time()
+    if now_t < state.qweather_error_until:
+        left = int(state.qweather_error_until - now_t)
+        return False, f"异常退避冷却中（剩 {left}s）"
+
+    monthly_limit = max(100, min(49000, int(q_cfg.get("monthly_limit", 45000))))
+    month, used = _qweather_load_quota(q_cfg)
+    if used >= monthly_limit:
+        state.qweather_circuit_open = True
+        return False, f"月度额度硬熔断已触发 ({used}/{monthly_limit})"
+    state.qweather_circuit_open = False
+
+    max_per_min = max(1, min(10, int(q_cfg.get("rate_limit_per_min", 4))))
+    while state.qweather_rate_ts and (now_t - state.qweather_rate_ts[0]) > 60.0:
+        state.qweather_rate_ts.popleft()
+    if len(state.qweather_rate_ts) >= max_per_min:
+        return False, f"触发单分钟防刷限流 ({len(state.qweather_rate_ts)}/{max_per_min})"
+
+    state.qweather_rate_ts.append(now_t)
+    state.qweather_month = month
+    state.qweather_month_count = used + 1
+    _qweather_save_quota(q_cfg, month, state.qweather_month_count)
+    return True, ""
+
+
+async def _qw_guarded_get(
+    client: httpx.AsyncClient,
+    q_cfg: dict[str, Any],
+    url: str,
+    params: dict[str, Any],
+    headers: dict[str, str],
+    timeout: float = 6.0,
+) -> httpx.Response | None:
+    ok, reason = _qweather_try_acquire(q_cfg)
+    if not ok:
+        state.qweather_last_error = reason
+        logger.warning("和风天气请求被防超限闸门拦截: %s", reason)
+        return None
+    return await client.get(url, params=params, headers=headers, timeout=timeout)
+
+
 async def _fetch_qweather(
     client: httpx.AsyncClient, w_cfg: dict[str, Any], city: str, lat: float, lon: float
 ) -> bool:
-    """和风天气（QWeather）优先采集：支持 Ed25519 JWT 与 X-QW-Api-Key，失败返回 False 自动回退 Open-Meteo"""
+    """和风天气（QWeather）优先采集：Ed25519 JWT + 三重防超限保护（分级强缓存 / 月度硬熔断 / 单分限流与退避）"""
     q_cfg = w_cfg.get("qweather") or {}
     if not isinstance(q_cfg, dict) or q_cfg.get("enabled") is False:
         return False
@@ -1906,31 +2004,66 @@ async def _fetch_qweather(
         return False
 
     location = str(q_cfg.get("location", "") or "").strip() or f"{lon:.2f},{lat:.2f}"
+    loc_key = f"{location}|{lat:.2f},{lon:.2f}"
+    now_t = time.time()
+
+    # 强制分级缓存下限：实况/AQI >= 15分钟(默认20分钟)，预报 >= 1小时(默认2小时)
+    now_ttl = max(900, int(q_cfg.get("now_cache_seconds", 1200)))
+    daily_ttl = max(3600, int(q_cfg.get("daily_cache_seconds", 7200)))
+    err_cooldown = max(120, int(q_cfg.get("error_cooldown_seconds", 300)))
+
+    same_loc = (state.qweather_loc_key == loc_key) and (state.cache["weather"].get("source") == "qweather")
+    need_now = (not same_loc) or (now_t - state.qweather_now_ts >= now_ttl)
+    need_daily = (not same_loc) or (now_t - state.qweather_daily_ts >= daily_ttl)
+
+    # 命中本地缓存，零外部请求直接返回
+    if not need_now and not need_daily:
+        return True
+
+    # 若触发月度硬熔断或异常冷却：已有和风缓存则继续服务缓存，无缓存时回退 Open-Meteo
+    monthly_limit = max(100, min(49000, int(q_cfg.get("monthly_limit", 45000))))
+    _, used_cnt = _qweather_load_quota(q_cfg)
+    if used_cnt >= monthly_limit:
+        state.qweather_circuit_open = True
+        state.qweather_last_error = f"月度额度硬熔断 ({used_cnt}/{monthly_limit})"
+        return same_loc
+    if now_t < state.qweather_error_until:
+        return same_loc
+
     try:
-        r_now, r_daily, r_air_v1 = await asyncio.gather(
-            client.get(f"{base_url}/v7/weather/now", params={"location": location, "lang": "zh"}, headers=headers, timeout=6.0),
-            client.get(f"{base_url}/v7/weather/7d", params={"location": location, "lang": "zh"}, headers=headers, timeout=6.0),
-            client.get(f"{base_url}/airquality/v1/current/{lat:.2f}/{lon:.2f}", params={"lang": "zh"}, headers=headers, timeout=6.0),
-            return_exceptions=True,
-        )
+        r_now: httpx.Response | None = None
+        r_daily: httpx.Response | None = None
+        r_air_v1: httpx.Response | None = None
 
-        if not (isinstance(r_now, httpx.Response) and r_now.status_code == 200):
-            code_msg = r_now.status_code if isinstance(r_now, httpx.Response) else type(r_now).__name__
-            state.qweather_last_error = f"/v7/weather/now 失败 ({code_msg})"
-            logger.warning("和风天气请求失败: %s，自动回退 Open-Meteo", state.qweather_last_error)
-            return False
-
-        now_j = r_now.json() or {}
-        if str(now_j.get("code", "")) != "200":
-            state.qweather_last_error = f"和风返回码 {now_j.get('code')}"
-            logger.warning("和风天气状态异常: %s，自动回退 Open-Meteo", state.qweather_last_error)
-            return False
-
-        cur = now_j.get("now") or {}
-        temp = str(cur.get("temp", "--"))
-        feels_like = str(cur.get("feelsLike", temp))
-        cond = str(cur.get("text", "多云"))
-        hum = str(cur.get("humidity", "--"))
+        if need_now:
+            r_now = await _qw_guarded_get(
+                client, q_cfg, f"{base_url}/v7/weather/now", {"location": location, "lang": "zh"}, headers
+            )
+            if r_now is None or r_now.status_code != 200:
+                code_msg = r_now.status_code if isinstance(r_now, httpx.Response) else (state.qweather_last_error or "blocked")
+                state.qweather_last_error = f"/v7/weather/now 失败 ({code_msg})"
+                state.qweather_error_until = time.time() + err_cooldown
+                logger.warning("和风天气请求失败: %s，进入 %ds 冷却", state.qweather_last_error, err_cooldown)
+                return same_loc
+            now_j = r_now.json() or {}
+            if str(now_j.get("code", "")) != "200":
+                state.qweather_last_error = f"和风返回码 {now_j.get('code')}"
+                state.qweather_error_until = time.time() + err_cooldown
+                logger.warning("和风天气状态异常: %s，进入 %ds 冷却", state.qweather_last_error, err_cooldown)
+                return same_loc
+            cur = now_j.get("now") or {}
+            temp = str(cur.get("temp", "--"))
+            feels_like = str(cur.get("feelsLike", temp))
+            cond = str(cur.get("text", "多云"))
+            hum = str(cur.get("humidity", "--"))
+            r_air_v1 = await _qw_guarded_get(
+                client, q_cfg, f"{base_url}/airquality/v1/current/{lat:.2f}/{lon:.2f}", {"lang": "zh"}, headers
+            )
+        else:
+            temp = str(state.cache["weather"].get("temp", "--"))
+            feels_like = str(state.cache["weather"].get("feels_like", "--"))
+            cond = str(state.cache["weather"].get("condition", "多云"))
+            hum = str(state.cache["weather"].get("humidity", "--"))
 
         uv_index = state.cache["weather"].get("uv_index")
         uv_label = state.cache["weather"].get("uv_label", "")
@@ -1941,6 +2074,10 @@ async def _fetch_qweather(
         forecast_out = state.cache["weather"].get("forecast", [])
         tomorrow = state.cache["weather"].get("tomorrow", {})
 
+        if need_daily:
+            r_daily = await _qw_guarded_get(
+                client, q_cfg, f"{base_url}/v7/weather/7d", {"location": location, "lang": "zh"}, headers
+            )
         if isinstance(r_daily, httpx.Response) and r_daily.status_code == 200:
             dj = r_daily.json() or {}
             days = dj.get("daily") or []
@@ -2009,28 +2146,32 @@ async def _fetch_qweather(
                         "precip_prob": str(tm_pr),
                         "tip": build_tomorrow_tip(tm_min_i, tm_max_i, tm_pr),
                     }
+                state.qweather_daily_ts = now_t
 
-        pm25 = "--"
-        if isinstance(r_air_v1, httpx.Response) and r_air_v1.status_code == 200:
-            aj = r_air_v1.json() or {}
-            for pol in aj.get("pollutants") or []:
-                if str(pol.get("code", "")).lower() in ("pm2p5", "pm2.5", "pm25"):
-                    conc = (pol.get("concentration") or {}).get("value")
-                    if conc is not None:
-                        pm25 = str(int(round(float(conc))))
-                        break
-        if pm25 == "--":
-            try:
-                r_air_v7 = await client.get(
-                    f"{base_url}/v7/air/now", params={"location": location, "lang": "zh"}, headers=headers, timeout=4.0
-                )
-                if r_air_v7.status_code == 200:
-                    a7 = (r_air_v7.json() or {}).get("now") or {}
-                    if a7.get("pm2p5") not in (None, ""):
-                        pm25 = str(int(round(float(a7["pm2p5"]))))
-            except Exception:
-                pass
+        pm25 = str(state.cache["weather"].get("pm25", "--")) if not need_now else "--"
+        if need_now:
+            if isinstance(r_air_v1, httpx.Response) and r_air_v1.status_code == 200:
+                aj = r_air_v1.json() or {}
+                for pol in aj.get("pollutants") or []:
+                    if str(pol.get("code", "")).lower() in ("pm2p5", "pm2.5", "pm25"):
+                        conc = (pol.get("concentration") or {}).get("value")
+                        if conc is not None:
+                            pm25 = str(int(round(float(conc))))
+                            break
+            if pm25 == "--":
+                try:
+                    r_air_v7 = await _qw_guarded_get(
+                        client, q_cfg, f"{base_url}/v7/air/now", {"location": location, "lang": "zh"}, headers, timeout=4.0
+                    )
+                    if isinstance(r_air_v7, httpx.Response) and r_air_v7.status_code == 200:
+                        a7 = (r_air_v7.json() or {}).get("now") or {}
+                        if a7.get("pm2p5") not in (None, ""):
+                            pm25 = str(int(round(float(a7["pm2p5"]))))
+                except Exception:
+                    pass
+            state.qweather_now_ts = now_t
 
+        state.qweather_loc_key = loc_key
         state.qweather_last_error = ""
         state.cache["weather"] = {
             "status": "ok",
@@ -2053,8 +2194,9 @@ async def _fetch_qweather(
         return True
     except Exception as exc:
         state.qweather_last_error = f"{type(exc).__name__}: {exc}"
-        logger.warning("和风天气拉取异常: %s，自动回退 Open-Meteo", state.qweather_last_error)
-        return False
+        state.qweather_error_until = time.time() + err_cooldown
+        logger.warning("和风天气拉取异常: %s，进入 %ds 冷却", state.qweather_last_error, err_cooldown)
+        return same_loc
 
 
 async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
@@ -4310,18 +4452,38 @@ async def discover_fonts() -> dict[str, Any]:
 
 @app.get("/api/discover/weather")
 async def discover_weather() -> dict[str, Any]:
-    """辅助排查接口（严格脱敏）：查看当前生效天气源（和风 JWT / Open-Meteo）与配置状态"""
+    """辅助排查接口（严格脱敏）：查看当前生效天气源（和风 JWT / Open-Meteo）与三重防超限配额状态"""
     w_cfg = state.config.get("weather", {}) or {}
     q_cfg = w_cfg.get("qweather") or {}
+    now_t = time.time()
+    month, used = _qweather_load_quota(q_cfg)
+    monthly_limit = max(100, min(49000, int(q_cfg.get("monthly_limit", 45000))))
+    now_ttl = max(900, int(q_cfg.get("now_cache_seconds", 1200)))
+    daily_ttl = max(3600, int(q_cfg.get("daily_cache_seconds", 7200)))
     return {
         "active_source": state.cache["weather"].get("source", "open-meteo"),
         "qweather_enabled": bool(q_cfg.get("enabled", False)),
         "qweather_host_configured": bool(str(q_cfg.get("api_host", "")).strip() and "YOUR_" not in str(q_cfg.get("api_host", ""))),
         "qweather_jwt_ready": bool(
             str(q_cfg.get("project_id", "")).strip()
+            and "YOUR_" not in str(q_cfg.get("project_id", ""))
             and str(q_cfg.get("credential_id", "")).strip()
+            and "YOUR_" not in str(q_cfg.get("credential_id", ""))
             and _load_qweather_private_key(q_cfg)
         ),
+        "qweather_quota": {
+            "month": month,
+            "used": used,
+            "limit": monthly_limit,
+            "remaining": max(0, monthly_limit - used),
+            "circuit_open": state.qweather_circuit_open or used >= monthly_limit,
+            "now_ttl_sec": now_ttl,
+            "daily_ttl_sec": daily_ttl,
+            "now_cache_age_sec": int(now_t - state.qweather_now_ts) if state.qweather_now_ts else None,
+            "daily_cache_age_sec": int(now_t - state.qweather_daily_ts) if state.qweather_daily_ts else None,
+            "cooldown_left_sec": max(0, int(state.qweather_error_until - now_t)),
+            "rate_limit_per_min": max(1, min(10, int(q_cfg.get("rate_limit_per_min", 4)))),
+        },
         "qweather_last_error": state.qweather_last_error,
         "weather": state.cache["weather"],
     }

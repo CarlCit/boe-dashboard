@@ -34,6 +34,11 @@ weather:
     credential_id: "YOUR_CREDENTIAL_ID"    # JWT kid（凭据 ID）
     private_key_path: "qweather_ed25519_private.pem" # 相对 /config 目录或绝对路径
     location: "101200101"                  # 武汉 LocationID，或填 "114.31,30.59"
+    now_cache_seconds: 1200                # 实况/AQI 强制缓存秒数（硬下限 900s=15分钟，默认 20分钟）
+    daily_cache_seconds: 7200              # 7日预报强制缓存秒数（硬下限 3600s=1小时，默认 2小时）
+    monthly_limit: 45000                   # 月度硬熔断阈值（50,000免费额度预留5,000缓冲）
+    rate_limit_per_min: 4                  # 单分钟滑动窗口防刷上限
+    error_cooldown_seconds: 300            # 异常失败退避冷却秒数
 
 # 1. 线上服务监控（UptimeRobot 免费只读 API + NAS 国内宽带同频双视角直连探测）
 monitoring:
