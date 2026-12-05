@@ -448,6 +448,8 @@
       display: flex; flex-direction: column; padding: 7px 10px; border-radius: 9px;
       background: var(--bg-card-subtle); border: 1px solid transparent; min-width: 0;
     }
+    html.profile-web .svc-card.clickable { cursor: pointer; transition: border-color 0.16s ease, background-color 0.16s ease; }
+    html.profile-web .svc-card.clickable:hover { border-color: var(--border-hairline); }
     .svc-card > * + * { margin-top: 5px; }
     .svc-card.down { background: var(--status-err-bg); border-color: rgba(194, 59, 43, 0.42); }
     .svc-card.paused { background: var(--bg-card); border-color: var(--border-hairline); color: var(--text-muted); }
@@ -563,6 +565,51 @@
       width: 100%; max-width: 500px; max-height: 86vh; overflow-y: auto;
       background: var(--bg-card); border: 1px solid var(--border-hairline);
       border-radius: 16px; padding: 16px 18px; box-shadow: 0 20px 50px rgba(0,0,0,0.28);
+    }
+    .modal-card.wide { max-width: 680px; }
+    .sh-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+    .sh-meta { font-size: 11.5px; color: var(--text-muted); margin-bottom: 4px; }
+    .sh-tabs { display: inline-flex; background: var(--bg-card-subtle); padding: 2px; border-radius: 999px; border: 1px solid var(--border-hairline); }
+    .sh-tab { border: none; background: transparent; color: var(--text-secondary); font-size: 11.5px; font-weight: 500; padding: 4px 11px; border-radius: 999px; cursor: pointer; }
+    .sh-tab.active { background: var(--bg-card); color: var(--text-primary); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .sh-sum-grid { display: flex; margin-bottom: 10px; }
+    .sh-sum-grid > * { flex: 1; min-width: 0; }
+    .sh-sum-grid > * + * { margin-left: 8px; }
+    .sh-sum-box { background: var(--bg-card-subtle); border-radius: 10px; padding: 9px 11px; border: 1px solid var(--border-hairline); }
+    .sh-sum-hd { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); margin-bottom: 5px; }
+    .sh-sum-hd-l { display: inline-flex; align-items: center; font-weight: 600; color: var(--text-secondary); }
+    .sh-sum-hd-l > * + * { margin-left: 5px; }
+    .sh-sum-big { font-size: 20px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .sh-sum-sub { font-size: 11px; color: var(--text-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .sh-chart-box { background: var(--bg-card-subtle); border-radius: 10px; padding: 10px 12px 8px; border: 1px solid var(--border-hairline); margin-bottom: 10px; }
+    .sh-chart-hd { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); margin-bottom: 6px; }
+    .sh-legend { display: inline-flex; align-items: center; }
+    .sh-legend > * + * { margin-left: 10px; }
+    .sh-leg-item { display: inline-flex; align-items: center; }
+    .sh-leg-item > * + * { margin-left: 4px; }
+    .sh-leg-line { width: 10px; height: 2.5px; border-radius: 2px; display: inline-block; }
+    .sh-leg-line.cn { background: var(--bar-cn); }
+    .sh-leg-line.os { background: var(--status-ok-soft); }
+    .sh-leg-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--status-err); display: inline-block; }
+    .sh-hover-readout { font-variant-numeric: tabular-nums; color: var(--text-primary); font-weight: 500; min-height: 15px; }
+    .sh-svg { width: 100%; height: 170px; display: block; }
+    .sh-x-labels { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .sh-ev-hd { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin: 2px 0 6px; display: flex; justify-content: space-between; align-items: center; }
+    .sh-ev-list { display: flex; flex-direction: column; max-height: 165px; overflow-y: auto; }
+    .sh-ev-list > * + * { margin-top: 5px; }
+    .sh-ev-row { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; padding: 6px 9px; border-radius: 8px; background: var(--bg-card-subtle); }
+    .sh-ev-left { display: flex; align-items: center; min-width: 0; }
+    .sh-ev-left > * + * { margin-left: 6px; }
+    .sh-ev-tag { font-size: 10px; font-weight: 600; padding: 1.5px 6px; border-radius: 999px; flex-shrink: 0; }
+    .sh-ev-tag.cn { background: rgba(69, 119, 166, 0.16); color: var(--bar-cn); }
+    .sh-ev-tag.os { background: var(--status-ok-bg); color: var(--status-ok); }
+    .sh-ev-reason { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sh-ev-right { color: var(--text-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; margin-left: 8px; font-size: 11px; }
+    .sh-empty-ok { font-size: 12px; color: var(--status-ok); background: var(--status-ok-bg); padding: 8px 10px; border-radius: 8px; text-align: center; }
+    .sh-foot-note { font-size: 11px; color: var(--text-muted); margin-left: auto; align-self: center; }
+    @media (max-width: 600px) {
+      .sh-sum-grid { flex-direction: column; }
+      .sh-sum-grid > * + * { margin-left: 0; margin-top: 7px; }
     }
     .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
     .modal-title { font-size: 16px; font-weight: 600; }
@@ -1472,6 +1519,8 @@
     }
 
     function showModal(title, rows, actions) {
+      var cardEl = document.querySelector("#modalMask .modal-card");
+      if (cardEl) cardEl.classList.remove("wide");
       document.getElementById("modalTitle").textContent = title;
       document.getElementById("modalRows").innerHTML = rows.map(function (r) {
         return '<div class="modal-row"><span class="modal-rk">' + esc(r[0]) + '</span><span class="modal-rv">' + esc(r[1]) + '</span></div>';
@@ -1489,6 +1538,240 @@
       document.getElementById("modalMask").classList.add("open");
     }
     function closeModal() { document.getElementById("modalMask").classList.remove("open"); }
+
+    var activeSvcModalName = "";
+    var activeSvcModalRange = "24h";
+    var activeSvcSeries = [];
+
+    function fmtDurCn(sec) {
+      var s = parseInt(sec, 10);
+      if (isNaN(s) || s <= 0) return "--";
+      if (s < 60) return s + "秒";
+      var m = Math.floor(s / 60);
+      if (m < 60) return m + "分" + (s % 60 ? (s % 60) + "秒" : "");
+      var h = Math.floor(m / 60);
+      if (h < 24) return h + "小时" + (m % 60 ? (m % 60) + "分" : "");
+      var d = Math.floor(h / 24);
+      return d + "天" + (h % 24 ? (h % 24) + "小时" : "");
+    }
+
+    function fmtIntervalCn(sec) {
+      var s = parseInt(sec, 10);
+      if (isNaN(s) || s <= 0) return "--";
+      if (s % 3600 === 0) return (s / 3600) + "小时/次";
+      if (s % 60 === 0) return (s / 60) + "分钟/次";
+      return s + "秒/次";
+    }
+
+    function setShHover(idx) {
+      var el = document.getElementById("shHoverReadout");
+      if (!el) return;
+      if (idx == null || !activeSvcSeries[idx]) {
+        el.textContent = "悬停曲线查看时间点详情";
+        return;
+      }
+      var pt = activeSvcSeries[idx];
+      var cnStr = pt.cn_down ? "中断" : (pt.cn_ms != null ? fmtPing(pt.cn_ms) : "--");
+      var osStr = pt.os_down ? "中断" : (pt.os_ms != null ? fmtPing(pt.os_ms) : "--");
+      el.textContent = pt.full_time + " · 国内 " + cnStr + " · 海外 " + osStr;
+    }
+
+    function buildDualTrendSvg(series) {
+      if (!series || !series.length) {
+        return '<div class="empty-hint" style="padding:36px 0;text-align:center;">该时间段暂无采样点，等待后台累计中…</div>';
+      }
+      var W = 600, H = 170, pL = 44, pR = 12, pT = 12, pB = 12;
+      var plotW = W - pL - pR, plotH = H - pT - pB;
+      var vals = [];
+      for (var i = 0; i < series.length; i++) {
+        if (series[i].cn_ms != null) vals.push(series[i].cn_ms);
+        if (series[i].os_ms != null) vals.push(series[i].os_ms);
+      }
+      var maxV = vals.length ? Math.max.apply(null, vals) : 1000;
+      if (maxV < 200) maxV = 200;
+      maxV = Math.ceil(maxV * 1.15);
+
+      function xOf(idx) {
+        if (series.length <= 1) return pL + plotW / 2;
+        return pL + (idx / (series.length - 1)) * plotW;
+      }
+      function yOf(v) {
+        return pT + plotH - (Math.min(maxV, Math.max(0, v)) / maxV) * plotH;
+      }
+
+      var gridHtml = "";
+      var ticks = [0, 0.5, 1];
+      for (var t = 0; t < ticks.length; t++) {
+        var tv = Math.round(maxV * ticks[t]);
+        var ty = yOf(tv);
+        gridHtml += '<line x1="' + pL + '" y1="' + ty.toFixed(1) + '" x2="' + (W - pR) + '" y2="' + ty.toFixed(1) + '" stroke="var(--border-hairline)" stroke-dasharray="' + (t === 0 ? '' : '3,3') + '" stroke-width="1"/>';
+        gridHtml += '<text x="' + (pL - 6) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--text-muted)" font-size="10">' + esc(fmtPing(tv)) + '</text>';
+      }
+
+      function buildLine(field, strokeColor) {
+        var segs = [], curSeg = [], dots = "";
+        for (var j = 0; j < series.length; j++) {
+          var v = series[j][field];
+          if (v != null) {
+            curSeg.push([xOf(j), yOf(v)]);
+          } else {
+            if (curSeg.length) { segs.push(curSeg); curSeg = []; }
+          }
+        }
+        if (curSeg.length) segs.push(curSeg);
+        var paths = "";
+        for (var s = 0; s < segs.length; s++) {
+          var seg = segs[s];
+          if (seg.length === 1) {
+            dots += '<circle cx="' + seg[0][0].toFixed(1) + '" cy="' + seg[0][1].toFixed(1) + '" r="3.2" fill="' + strokeColor + '"/>';
+          } else {
+            var dStr = seg.map(function (p, k) { return (k === 0 ? "M" : "L") + p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ");
+            paths += '<path d="' + dStr + '" fill="none" stroke="' + strokeColor + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+          }
+        }
+        return paths + dots;
+      }
+
+      var errMarks = "";
+      var hitRects = "";
+      var slotW = series.length > 1 ? Math.max(4, plotW / series.length) : plotW;
+      for (var k = 0; k < series.length; k++) {
+        var cx = xOf(k);
+        if (series[k].cn_down || series[k].os_down) {
+          errMarks += '<line x1="' + cx.toFixed(1) + '" y1="' + pT + '" x2="' + cx.toFixed(1) + '" y2="' + (pT + plotH) + '" stroke="var(--status-err)" stroke-opacity="0.32" stroke-width="2"/>';
+          errMarks += '<circle cx="' + cx.toFixed(1) + '" cy="' + (pT + 4) + '" r="3.2" fill="var(--status-err)"/>';
+        }
+        var rx = Math.max(pL, cx - slotW / 2);
+        hitRects += '<rect x="' + rx.toFixed(1) + '" y="' + pT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setShHover(' + k + ')"/>';
+      }
+
+      var osPath = buildLine("os_ms", "var(--status-ok-soft)");
+      var cnPath = buildLine("cn_ms", "var(--bar-cn)");
+      var svg = '<svg class="sh-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" onmouseleave="setShHover(null)">' +
+        gridHtml + errMarks + osPath + cnPath + hitRects + '</svg>';
+
+      var xLbls = [];
+      if (series.length === 1) {
+        xLbls = [series[0].label];
+      } else {
+        var picks = [0, Math.floor((series.length - 1) / 3), Math.floor(((series.length - 1) * 2) / 3), series.length - 1];
+        var seenL = {};
+        for (var p = 0; p < picks.length; p++) {
+          var lb = series[picks[p]].label;
+          if (!seenL[lb]) { seenL[lb] = true; xLbls.push(lb); }
+        }
+      }
+      return svg + '<div class="sh-x-labels">' + xLbls.map(function (l) { return '<span>' + esc(l) + '</span>'; }).join("") + '</div>';
+    }
+
+    function renderServiceHistoryBody(d) {
+      activeSvcSeries = d.series || [];
+      var sum = d.summary || {};
+      var cn = sum.cn || {}, os = sum.os || {};
+      var rng = d.range || "24h";
+      var accTxt = d.accumulated_hours >= 24
+        ? ("已累计 " + (d.accumulated_hours / 24).toFixed(1) + " 天")
+        : ("已累计 " + (d.accumulated_hours || 0) + " 小时");
+
+      var tabsHtml = [
+        ["24h", "近 24 小时"],
+        ["7d", "近 7 天"],
+        ["30d", "近 30 天"]
+      ].map(function (pair) {
+        var act = pair[0] === rng ? " active" : "";
+        return '<button class="sh-tab' + act + '" onclick="switchServiceRange(\'' + pair[0] + '\')">' + pair[1] + '</button>';
+      }).join("");
+
+      function sumCard(title, dotCls, obj, subNote) {
+        var upTxt = obj.uptime_pct ? (obj.uptime_pct + "%") : "--";
+        var avgTxt = obj.avg_ms != null ? fmtPing(obj.avg_ms) : "--";
+        var p95Txt = obj.p95_ms != null ? fmtPing(obj.p95_ms) : "--";
+        var maxTxt = obj.max_ms != null ? fmtPing(obj.max_ms) : "--";
+        var downTxt = obj.down_count > 0 ? (' · 中断 ' + obj.down_count + '次') : '';
+        return '<div class="sh-sum-box">' +
+          '<div class="sh-sum-hd"><span class="sh-sum-hd-l"><span class="svc-mini-dot ' + dotCls + '"></span><span>' + title + '</span></span><span>' + (obj.samples || 0) + '次采样' + downTxt + '</span></div>' +
+          '<div class="sh-sum-big">' + esc(upTxt) + ' <span style="font-size:12px;font-weight:500;color:var(--text-muted);">可用率</span></div>' +
+          '<div class="sh-sum-sub">均 ' + esc(avgTxt) + ' · P95 ' + esc(p95Txt) + ' · 峰 ' + esc(maxTxt) + (subNote ? ' · ' + subNote : '') + '</div></div>';
+      }
+
+      var evs = d.events || [];
+      var evHtml = "";
+      if (!evs.length) {
+        evHtml = '<div class="sh-empty-ok">● 该时间段内国内与海外均零中断，运行平稳</div>';
+      } else {
+        evHtml = '<div class="sh-ev-list">' + evs.map(function (ev) {
+          var cls = ev.source === "cn" ? "cn" : "os";
+          return '<div class="sh-ev-row"><div class="sh-ev-left"><span class="sh-ev-tag ' + cls + '">' + esc(ev.source_label || ev.source) + '</span>' +
+            '<span class="sh-ev-reason" title="' + esc(ev.reason) + '">' + esc(ev.reason) + '</span></div>' +
+            '<span class="sh-ev-right">' + esc(ev.time_str) + ' · 持续 ' + esc(fmtDurCn(ev.duration_sec)) + '</span></div>';
+        }).join("") + '</div>';
+      }
+
+      var hostClean = d.url ? String(d.url).replace(/^https?:\/\//i, "") : "";
+      var bodyHtml =
+        '<div class="sh-bar"><div class="sh-meta">' + esc([hostClean, "周期 " + fmtIntervalCn(d.interval_sec), accTxt].filter(Boolean).join(" · ")) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
+        '<div class="sh-sum-grid">' +
+          sumCard("国内直连 (NAS TTFB)", "cn", cn, "12s超时") +
+          sumCard("海外节点 (UptimeRobot)", "os", os, "") +
+        '</div>' +
+        '<div class="sh-chart-box">' +
+          '<div class="sh-chart-hd"><span class="sh-legend">' +
+            '<span class="sh-leg-item"><span class="sh-leg-line cn"></span><span>国内直连</span></span>' +
+            '<span class="sh-leg-item"><span class="sh-leg-line os"></span><span>海外节点</span></span>' +
+            '<span class="sh-leg-item"><span class="sh-leg-dot"></span><span>中断</span></span>' +
+          '</span><span class="sh-hover-readout" id="shHoverReadout">悬停曲线查看时间点详情</span></div>' +
+          buildDualTrendSvg(activeSvcSeries) +
+        '</div>' +
+        '<div class="sh-ev-hd"><span>近期故障与中断记录</span><span style="font-size:11px;font-weight:400;color:var(--text-muted);">共 ' + evs.length + ' 条</span></div>' +
+        evHtml;
+
+      document.getElementById("modalRows").innerHTML = bodyHtml;
+      var actEl = document.getElementById("modalActions");
+      actEl.style.display = "flex";
+      var linkHtml = d.url ? '<a class="icon-btn" href="' + esc(d.url) + '" target="_blank" rel="noopener noreferrer"><span>打开网站</span>' + extIconSVG() + '</a>' : '';
+      var persistNote = d.persisted
+        ? '已持久化至 ' + esc(d.data_dir || "/data") + '（保留 35 天）'
+        : '当前临时存储（挂载 /data 卷可跨重启保留 30 天）';
+      actEl.innerHTML = linkHtml + '<span class="sh-foot-note">' + persistNote + '</span>';
+    }
+
+    function loadServiceHistory(name, range) {
+      var reqRange = range || "24h";
+      activeSvcModalName = name;
+      activeSvcModalRange = reqRange;
+      var rowsEl = document.getElementById("modalRows");
+      rowsEl.innerHTML = '<div class="empty-hint" style="padding:28px 0;text-align:center;">正在加载 ' + esc(name) + ' 历史诊断数据…</div>';
+      fetch("/api/service_history?name=" + encodeURIComponent(name) + "&range=" + encodeURIComponent(reqRange), { cache: "no-store" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        })
+        .then(function (d) {
+          if (activeSvcModalName !== name || activeSvcModalRange !== reqRange) return;
+          renderServiceHistoryBody(d);
+        })
+        .catch(function (err) {
+          rowsEl.innerHTML = '<div class="empty-hint" style="padding:20px 0;text-align:center;">历史数据加载失败：' + esc(err && err.message ? err.message : "网络异常") + '</div>';
+        });
+    }
+
+    function switchServiceRange(range) {
+      if (!activeSvcModalName) return;
+      loadServiceHistory(activeSvcModalName, range);
+    }
+
+    function openServiceModal(idx) {
+      if (!lastData || !lastData.services) return;
+      var s = (lastData.services.items || [])[idx];
+      if (!s) return;
+      var cardEl = document.querySelector("#modalMask .modal-card");
+      if (cardEl) cardEl.classList.add("wide");
+      document.getElementById("modalTitle").textContent = (s.name || "服务") + " · 网络可用性与延迟诊断";
+      document.getElementById("modalActions").style.display = "none";
+      document.getElementById("modalActions").innerHTML = "";
+      document.getElementById("modalMask").classList.add("open");
+      loadServiceHistory(s.full_name || s.name, "24h");
+    }
 
     function openPowerModal() {
       if (!lastData || !lastData.home_assistant) return;
@@ -1872,14 +2155,14 @@
         var upCnt = svcList.filter(function (x) { return x.up; }).length, actCnt = svcList.filter(function (x) { return !x.paused; }).length;
         svcBadge.className = svcDown > 0 ? "badge badge-err" : "badge badge-ok";
         svcBadge.textContent = svcDown > 0 ? ("▲ " + svcDown + " 服务中断") : ("● 线上 " + upCnt + "/" + actCnt);
-        document.getElementById("webServicesGrid").innerHTML = svcList.map(function (s) {
+        document.getElementById("webServicesGrid").innerHTML = svcList.map(function (s, idx) {
           var rtInfo = buildServiceBarsHtml(s);
           var cardCls = s.paused ? "paused" : (s.up ? "" : "down");
           var ledCls = s.paused ? "paused" : (s.up ? "" : "off");
-          var linkBtn = s.url ? '<a class="svc-open-a" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer" title="打开 ' + esc(s.url) + '">' + extIconSVG() + '</a>' : '';
+          var linkBtn = s.url ? '<a class="svc-open-a" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="打开 ' + esc(s.url) + '">' + extIconSVG() + '</a>' : '';
           var u1 = fmtPctSafe(s.uptime_1d), u30 = fmtPctSafe(s.uptime_30d);
           var upRatio = [u1 ? ("24h " + u1) : "", u30 ? ("30d " + u30) : ""].filter(Boolean).join(" · ");
-          return '<div class="svc-card ' + cardCls + '"><div class="svc-top-row"><div class="svc-left"><span class="svc-led ' + ledCls + '"></span><span class="svc-name">' + esc(s.name) + '</span></div>' +
+          return '<div class="svc-card clickable ' + cardCls + '" onclick="openServiceModal(' + idx + ')" title="点击查看 24h / 7天 / 30天 详情"><div class="svc-top-row"><div class="svc-left"><span class="svc-led ' + ledCls + '"></span><span class="svc-name">' + esc(s.name) + '</span></div>' +
             '<div class="svc-right">' + buildDualPingHtml(s, false) + linkBtn + '</div></div>' +
             '<div class="rt-bars-wrap">' + rtInfo.bars + '</div>' +
             '<div class="rt-meta-row"><span>' + esc(rtInfo.spanLabel) + '</span><span>' + esc(upRatio) + '</span></div></div>';

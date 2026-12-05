@@ -8,6 +8,7 @@ import logging
 import os
 import random
 import re
+import sqlite3
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -33,6 +34,131 @@ TZ_CN = timezone(timedelta(hours=8))
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 CONFIG_PATH = Path(os.getenv("CONFIG_PATH", str(BASE_DIR.parent / "config.yaml")))
+
+
+def _resolve_data_dir() -> tuple[Path, bool]:
+    """解析持久化数据目录：优先 DATA_DIR 环境变量或已挂载的 /data，不可用时无缝回退 /tmp"""
+    env_dir = os.getenv("DATA_DIR", "").strip()
+    candidates: list[tuple[Path, bool]] = []
+    if env_dir:
+        p_env = Path(env_dir)
+        candidates.append((p_env, not str(p_env).startswith("/tmp")))
+    p_data = Path("/data")
+    if p_data.is_dir():
+        candidates.append((p_data, True))
+    candidates.append((Path("/tmp/boe_dashboard_data"), False))
+
+    for d, is_persisted in candidates:
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            probe = d / ".rw_check"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return d, is_persisted
+        except Exception:
+            continue
+    return Path("/tmp"), False
+
+
+DATA_DIR, DATA_DIR_PERSISTED = _resolve_data_dir()
+HISTORY_DB_PATH = DATA_DIR / "monitor_history.db"
+
+
+def _init_history_db() -> None:
+    """初始化轻量 SQLite 监控历史库（持久化 35 天国内+海外采样点）"""
+    try:
+        HISTORY_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS probe_samples (
+                    monitor_key TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    ts INTEGER NOT NULL,
+                    up INTEGER NOT NULL,
+                    ms INTEGER NOT NULL,
+                    code TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (monitor_key, source, ts)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_probe_key_src_ts
+                    ON probe_samples (monitor_key, source, ts)
+                """
+            )
+    except Exception as exc:
+        logger.warning("初始化监控历史库失败: %s: %s", type(exc).__name__, exc)
+
+
+def _record_probe_samples(rows: list[tuple[str, str, int, int, int, str]]) -> None:
+    if not rows:
+        return
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO probe_samples (monitor_key, source, ts, up, ms, code)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+    except Exception as exc:
+        logger.warning("写入监控历史库失败: %s: %s", type(exc).__name__, exc)
+
+
+def _prune_old_probe_samples(keep_days: int = 35) -> None:
+    cutoff = int(time.time()) - keep_days * 86400
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            conn.execute("DELETE FROM probe_samples WHERE ts < ?", (cutoff,))
+    except Exception:
+        pass
+
+
+def _hydrate_cn_probe_history() -> tuple[dict[str, deque[dict[str, Any]]], dict[str, float]]:
+    """启动时从 SQLite 恢复最近 24 条国内直连采样点，避免重启后首页柱图清空"""
+    hist_map: dict[str, deque[dict[str, Any]]] = {}
+    last_ts_map: dict[str, float] = {}
+    try:
+        if not HISTORY_DB_PATH.is_file():
+            return hist_map, last_ts_map
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            keys = [
+                str(r[0])
+                for r in conn.execute(
+                    "SELECT DISTINCT monitor_key FROM probe_samples WHERE source = 'cn'"
+                ).fetchall()
+            ]
+            for k in keys:
+                pts = conn.execute(
+                    """
+                    SELECT ts, up, ms, code FROM probe_samples
+                    WHERE monitor_key = ? AND source = 'cn'
+                    ORDER BY ts DESC LIMIT 24
+                    """,
+                    (k,),
+                ).fetchall()
+                pts.reverse()
+                q: deque[dict[str, Any]] = deque(maxlen=24)
+                for ts_v, up_v, ms_v, code_v in pts:
+                    q.append(
+                        {
+                            "ts": int(ts_v),
+                            "ms": int(ms_v) if up_v else 0,
+                            "up": bool(up_v),
+                            "code": str(code_v or ""),
+                        }
+                    )
+                if q:
+                    hist_map[k] = q
+                    last_ts_map[k] = float(q[-1]["ts"])
+    except Exception as exc:
+        logger.warning("恢复国内采样历史失败: %s: %s", type(exc).__name__, exc)
+    return hist_map, last_ts_map
 
 # WMO 天气代码转简洁中文
 WMO_WEATHER_MAP = {
@@ -265,8 +391,12 @@ class DashboardState:
         self.unifi_last_error: str = ""
         self.immich_last_error: str = ""
         self.mihomo_prev_totals: tuple[float, float, float] | None = None
-        self.cn_probe_history: dict[str, deque[dict[str, Any]]] = {}
-        self.cn_probe_last_ts: dict[str, float] = {}
+        _init_history_db()
+        hydrated_hist, hydrated_last = _hydrate_cn_probe_history()
+        self.cn_probe_history: dict[str, deque[dict[str, Any]]] = hydrated_hist
+        self.cn_probe_last_ts: dict[str, float] = hydrated_last
+        self.service_logs: dict[str, list[dict[str, Any]]] = {}
+        self.history_last_prune: float = 0.0
         self.icloudpd_cache: tuple[float, dict[str, Any]] = (0.0, {})
         self.docker_probe_cache: dict[str, dict[str, Any]] = {}
         self.docker_inspect_cache: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -454,6 +584,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
     svc_aliases: dict[str, str] = {**_DEFAULT_SERVICE_SHORT, **(cfg.get("aliases") or {})}
 
     ur_key = str(cfg.get("uptimerobot_api_key", "")).strip()
+    db_rows_to_save: list[tuple[str, str, int, int, int, str]] = []
     if ur_key:
         try:
             resp = await client.post(
@@ -462,8 +593,10 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                     "api_key": ur_key,
                     "format": "json",
                     "response_times": "1",
-                    "response_times_limit": "24",
-                    "custom_uptime_ratios": "1-30",
+                    "response_times_limit": "150",
+                    "custom_uptime_ratios": "1-7-30",
+                    "logs": "1",
+                    "logs_limit": "30",
                 },
                 timeout=10.0,
             )
@@ -491,6 +624,38 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                     )
                     ping_ms = rt_sorted[-1]["ms"] if (rt_sorted and is_up) else None
                     ratios = [x.strip() for x in str(m.get("custom_uptime_ratio", "")).split("-") if x.strip()]
+                    u1 = ratios[0] if len(ratios) > 0 else ""
+                    u7 = ratios[1] if len(ratios) > 2 else ""
+                    u30 = ratios[2] if len(ratios) > 2 else (ratios[1] if len(ratios) > 1 else "")
+                    iv_sec = int(m.get("interval") or 600)
+
+                    # 解析 UptimeRobot 故障/恢复事件日志（供详情弹窗按需查看）
+                    clean_logs: list[dict[str, Any]] = []
+                    for lg in m.get("logs") or []:
+                        try:
+                            reason_obj = lg.get("reason") or {}
+                            r_code = str(reason_obj.get("code", "") or "").strip()
+                            r_detail = str(reason_obj.get("detail", "") or "").strip()
+                            clean_logs.append(
+                                {
+                                    "type": int(lg.get("type", 0)),
+                                    "ts": int(lg.get("datetime", 0)),
+                                    "duration": int(lg.get("duration", 0) or 0),
+                                    "reason": f"{r_code} {r_detail}".strip() if (r_code or r_detail) else "",
+                                }
+                            )
+                        except (TypeError, ValueError):
+                            pass
+                    state.service_logs[raw_name] = clean_logs
+
+                    # 持久化海外响应点到 SQLite（支持 7天/30天长期趋势）
+                    for pt in rt_sorted:
+                        if pt["ts"] > 0:
+                            db_rows_to_save.append((raw_name, "os", pt["ts"], 1, pt["ms"], "200"))
+                    if (not is_up) and (not is_paused):
+                        slot_ts = int(time.time()) // max(60, iv_sec) * max(60, iv_sec)
+                        db_rows_to_save.append((raw_name, "os", slot_ts, 0, 0, "down"))
+
                     hist = (
                         [2] * 8
                         if is_paused
@@ -504,9 +669,10 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                             "up": is_up,
                             "paused": is_paused,
                             "ping_ms": ping_ms,
-                            "interval_sec": int(m.get("interval") or 600),
-                            "uptime_1d": ratios[0] if len(ratios) > 0 else "",
-                            "uptime_30d": ratios[1] if len(ratios) > 1 else "",
+                            "interval_sec": iv_sec,
+                            "uptime_1d": u1,
+                            "uptime_7d": u7,
+                            "uptime_30d": u30,
                             "response_times": rt_sorted[-24:],
                             "history": hist,
                         }
@@ -545,7 +711,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
             }
         )
 
-    # 对激活中的监控项按与 UptimeRobot 相同频率执行 NAS 国内宽带直连探测（显式绕过代理）
+    # 对激活中的监控项按与 UptimeRobot 相同频率执行 NAS 国内宽带直连探测（显式绕过代理，GET 流式只读响应头 TTFB + 12s 超时）
     cn_enabled = bool(cfg.get("cn_probe_enabled", True))
     cn_targets = [it for it in items if cn_enabled and not it.get("paused") and it.get("url")]
     if cn_targets:
@@ -553,7 +719,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
         to_probe: list[tuple[str, dict[str, Any]]] = []
         for it in cn_targets:
             pkey = str(it.get("full_name") or it.get("name"))
-            iv = max(300, int(it.get("interval_sec") or 1800))
+            iv = max(300, int(it.get("interval_sec") or 600))
             last_t = state.cn_probe_last_ts.get(pkey, 0.0)
             if pkey not in state.cn_probe_history or (now_cn_ts - last_t) >= iv:
                 to_probe.append((pkey, it))
@@ -563,16 +729,30 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
                 t0 = time.perf_counter()
                 cn_up = False
                 cn_ms: int | None = None
+                cn_code = ""
                 try:
-                    r_cn = await cn_client.get(str(it["url"]), timeout=8.0, follow_redirects=True)
-                    cn_up = r_cn.status_code < 500
-                    cn_ms = max(1, int((time.perf_counter() - t0) * 1000))
-                except Exception:
+                    async with cn_client.stream(
+                        "GET",
+                        str(it["url"]),
+                        timeout=httpx.Timeout(12.0, connect=8.0, read=12.0),
+                        follow_redirects=True,
+                    ) as r_cn:
+                        cn_code = str(r_cn.status_code)
+                        cn_up = r_cn.status_code < 500
+                        cn_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                except httpx.TimeoutException:
                     cn_up = False
                     cn_ms = None
+                    cn_code = "timeout"
+                except Exception as exc:
+                    cn_up = False
+                    cn_ms = None
+                    cn_code = type(exc).__name__
+                ts_now = int(time.time())
                 hist_q = state.cn_probe_history.setdefault(pkey, deque(maxlen=24))
-                hist_q.append({"ts": int(time.time()), "ms": cn_ms if cn_up else 0, "up": cn_up})
-                state.cn_probe_last_ts[pkey] = time.time()
+                hist_q.append({"ts": ts_now, "ms": cn_ms if cn_up else 0, "up": cn_up, "code": cn_code})
+                state.cn_probe_last_ts[pkey] = float(ts_now)
+                db_rows_to_save.append((pkey, "cn", ts_now, 1 if cn_up else 0, int(cn_ms or 0) if cn_up else 0, cn_code))
 
             async with httpx.AsyncClient(verify=False, trust_env=False) as cn_client:
                 await asyncio.gather(*[_probe_cn(cn_client, pkey, it) for pkey, it in to_probe])
@@ -588,6 +768,12 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
             else:
                 it["cn_up"] = None
                 it["cn_ping_ms"] = None
+
+    if db_rows_to_save:
+        _record_probe_samples(db_rows_to_save)
+    if time.time() - state.history_last_prune > 3600:
+        _prune_old_probe_samples(35)
+        state.history_last_prune = time.time()
 
     if items:
         down_count = sum(1 for x in items if (not x["up"] and not x.get("paused")))
@@ -1980,7 +2166,15 @@ def _qweather_quota_path(q_cfg: dict[str, Any]) -> Path:
     custom = str(q_cfg.get("quota_file", "") or "").strip()
     if custom:
         return Path(custom)
-    return Path("/tmp/boe_qweather_quota.json")
+    target = DATA_DIR / "qweather_quota.json"
+    legacy = Path("/tmp/boe_qweather_quota.json")
+    if (not target.is_file()) and legacy.is_file() and target != legacy:
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(legacy.read_text(encoding="utf-8"), encoding="utf-8")
+        except Exception:
+            pass
+    return target
 
 
 def _qweather_load_quota(q_cfg: dict[str, Any]) -> tuple[str, int]:
@@ -4556,6 +4750,221 @@ async def discover_fonts() -> dict[str, Any]:
         "ready": len(missing) == 0,
         "missing": missing,
         "found_files": found_files,
+    }
+
+
+@app.get("/api/service_history")
+async def get_service_history(name: str, range: str = "24h") -> dict[str, Any]:
+    """线上服务 24h / 7d / 30d 双视角历史统计、趋势聚合曲线与故障事件日志"""
+    rng = range if range in ("24h", "7d", "30d") else "24h"
+    svc_items = state.cache.get("services", {}).get("items") or []
+    target_svc: dict[str, Any] | None = None
+    name_low = name.strip().lower()
+    for it in svc_items:
+        if (
+            str(it.get("name", "")).strip().lower() == name_low
+            or str(it.get("full_name", "")).strip().lower() == name_low
+        ):
+            target_svc = it
+            break
+    if target_svc is None:
+        raise HTTPException(status_code=404, detail="Service monitor not found")
+
+    pkey = str(target_svc.get("full_name") or target_svc.get("name"))
+    iv_sec = max(60, int(target_svc.get("interval_sec") or 600))
+    now_i = int(time.time())
+    if rng == "24h":
+        window_sec, bucket_sec, lbl_fmt = 86400, 900, "%H:%M"
+        ur_ratio = str(target_svc.get("uptime_1d") or "").strip()
+    elif rng == "7d":
+        window_sec, bucket_sec, lbl_fmt = 7 * 86400, 7200, "%m-%d %H:00"
+        ur_ratio = str(target_svc.get("uptime_7d") or "").strip()
+    else:
+        window_sec, bucket_sec, lbl_fmt = 30 * 86400, 21600, "%m-%d"
+        ur_ratio = str(target_svc.get("uptime_30d") or "").strip()
+
+    start_ts = now_i - window_sec
+    rows_by_src: dict[str, list[tuple[int, int, int, str]]] = {"os": [], "cn": []}
+    earliest_ts: int | None = None
+    try:
+        if HISTORY_DB_PATH.is_file():
+            with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+                cur = conn.execute(
+                    """
+                    SELECT source, ts, up, ms, code FROM probe_samples
+                    WHERE monitor_key = ? AND ts >= ?
+                    ORDER BY ts ASC
+                    """,
+                    (pkey, start_ts),
+                )
+                for src, ts_v, up_v, ms_v, code_v in cur.fetchall():
+                    if src in rows_by_src:
+                        rows_by_src[src].append((int(ts_v), int(up_v), int(ms_v), str(code_v or "")))
+                r_min = conn.execute(
+                    "SELECT MIN(ts) FROM probe_samples WHERE monitor_key = ?",
+                    (pkey,),
+                ).fetchone()
+                if r_min and r_min[0] is not None:
+                    earliest_ts = int(r_min[0])
+    except Exception as exc:
+        logger.warning("读取监控历史失败: %s: %s", type(exc).__name__, exc)
+
+    def _calc_summary(pts: list[tuple[int, int, int, str]], override_uptime: str = "") -> dict[str, Any]:
+        total = len(pts)
+        up_ms = sorted([ms for _, up, ms, _ in pts if up == 1 and ms > 0])
+        down_cnt = sum(1 for _, up, _, _ in pts if up == 0)
+        up_pct = ""
+        if override_uptime:
+            try:
+                up_pct = f"{float(override_uptime):.2f}"
+            except ValueError:
+                up_pct = override_uptime
+        elif total > 0:
+            up_pct = f"{((total - down_cnt) / total) * 100.0:.2f}"
+        avg_ms = int(round(sum(up_ms) / len(up_ms))) if up_ms else None
+        max_ms = up_ms[-1] if up_ms else None
+        min_ms = up_ms[0] if up_ms else None
+        p95_ms = up_ms[min(len(up_ms) - 1, int(len(up_ms) * 0.95))] if up_ms else None
+        return {
+            "uptime_pct": up_pct,
+            "avg_ms": avg_ms,
+            "p95_ms": p95_ms,
+            "max_ms": max_ms,
+            "min_ms": min_ms,
+            "samples": total,
+            "down_count": down_cnt,
+        }
+
+    # 按时间桶聚合双线趋势数据（任何桶内只要有一次失败即标记 has_down）
+    buckets: dict[int, dict[str, Any]] = {}
+    for src in ("os", "cn"):
+        for ts_v, up_v, ms_v, _ in rows_by_src[src]:
+            b_ts = (ts_v // bucket_sec) * bucket_sec
+            b = buckets.setdefault(
+                b_ts,
+                {"os_ms": [], "os_down": False, "cn_ms": [], "cn_down": False},
+            )
+            if up_v == 1 and ms_v > 0:
+                b[f"{src}_ms"].append(ms_v)
+            elif up_v == 0:
+                b[f"{src}_down"] = True
+
+    series: list[dict[str, Any]] = []
+    if buckets:
+        min_b = min(buckets.keys())
+        max_b = max(buckets.keys())
+        # 若窗口内数据较少，避免整段空白过多；从有效数据起点开始绘制至最新采样点
+        cur_b = min_b
+        while cur_b <= max_b:
+            b = buckets.get(cur_b)
+            dt_str = datetime.fromtimestamp(cur_b, TZ_CN).strftime(lbl_fmt)
+            full_str = datetime.fromtimestamp(cur_b, TZ_CN).strftime("%m-%d %H:%M")
+            if b:
+                os_arr = b["os_ms"]
+                cn_arr = b["cn_ms"]
+                series.append(
+                    {
+                        "ts": cur_b,
+                        "label": dt_str,
+                        "full_time": full_str,
+                        "os_ms": int(round(sum(os_arr) / len(os_arr))) if os_arr else None,
+                        "os_down": bool(b["os_down"]),
+                        "cn_ms": int(round(sum(cn_arr) / len(cn_arr))) if cn_arr else None,
+                        "cn_down": bool(b["cn_down"]),
+                    }
+                )
+            else:
+                series.append(
+                    {
+                        "ts": cur_b,
+                        "label": dt_str,
+                        "full_time": full_str,
+                        "os_ms": None,
+                        "os_down": False,
+                        "cn_ms": None,
+                        "cn_down": False,
+                    }
+                )
+            cur_b += bucket_sec
+
+    # 合并故障事件：UptimeRobot 海外故障日志 + 本地 SQLite 国内连续中断事件
+    events: list[dict[str, Any]] = []
+    for lg in state.service_logs.get(pkey) or []:
+        l_ts = int(lg.get("ts", 0))
+        l_type = int(lg.get("type", 0))
+        if l_type == 1 and l_ts >= start_ts:
+            events.append(
+                {
+                    "ts": l_ts,
+                    "time_str": datetime.fromtimestamp(l_ts, TZ_CN).strftime("%m-%d %H:%M"),
+                    "source": "os",
+                    "source_label": "海外",
+                    "duration_sec": int(lg.get("duration", 0) or 0),
+                    "reason": str(lg.get("reason") or "连接异常"),
+                }
+            )
+
+    cn_pts = rows_by_src["cn"]
+    streak_start: int | None = None
+    streak_last: int | None = None
+    streak_codes: list[str] = []
+    streak_cnt = 0
+
+    def _flush_cn_streak() -> None:
+        nonlocal streak_start, streak_last, streak_codes, streak_cnt
+        if streak_start is not None:
+            dur = max(iv_sec, (streak_last or streak_start) - streak_start + iv_sec)
+            reason_code = streak_codes[0] if streak_codes else "unreachable"
+            reason_txt = "请求超时 (>12s)" if reason_code == "timeout" else f"访问失败 ({reason_code})"
+            events.append(
+                {
+                    "ts": streak_start,
+                    "time_str": datetime.fromtimestamp(streak_start, TZ_CN).strftime("%m-%d %H:%M"),
+                    "source": "cn",
+                    "source_label": "国内",
+                    "duration_sec": dur,
+                    "reason": f"{reason_txt} · 连续 {streak_cnt} 次",
+                }
+            )
+        streak_start = None
+        streak_last = None
+        streak_codes = []
+        streak_cnt = 0
+
+    for ts_v, up_v, _, code_v in cn_pts:
+        if up_v == 0:
+            if streak_start is None:
+                streak_start = ts_v
+            streak_last = ts_v
+            streak_cnt += 1
+            if code_v and code_v not in streak_codes:
+                streak_codes.append(code_v)
+        else:
+            _flush_cn_streak()
+    _flush_cn_streak()
+
+    events.sort(key=lambda x: x["ts"], reverse=True)
+    span_hours = round(max(0.0, (now_i - earliest_ts) / 3600.0), 1) if earliest_ts else 0.0
+
+    return {
+        "name": str(target_svc.get("name") or pkey),
+        "full_name": pkey,
+        "url": str(target_svc.get("url") or ""),
+        "up": bool(target_svc.get("up")),
+        "cn_up": target_svc.get("cn_up"),
+        "ping_ms": target_svc.get("ping_ms"),
+        "cn_ping_ms": target_svc.get("cn_ping_ms"),
+        "interval_sec": iv_sec,
+        "range": rng,
+        "persisted": DATA_DIR_PERSISTED,
+        "data_dir": str(DATA_DIR),
+        "accumulated_hours": span_hours,
+        "summary": {
+            "os": _calc_summary(rows_by_src["os"], override_uptime=ur_ratio),
+            "cn": _calc_summary(rows_by_src["cn"]),
+        },
+        "series": series,
+        "events": events[:25],
     }
 
 

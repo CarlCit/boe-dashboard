@@ -9,8 +9,11 @@ services:
     environment:
       - TZ=Asia/Shanghai
       - CONFIG_PATH=/config/config.yaml
+      - DATA_DIR=/data
     volumes:
       # 挂载整个目录避免单文件挂载在部分 NAS 上被误建为空目录
       - /share/Container/boe-dashboard:/config:ro
+      # 持久化 30 天服务监控历史 SQLite 与和风月度配额计数（重启/Watchtower更新不丢数据）
+      - /share/Container/boe-dashboard/data:/data
       # 只读挂载 Docker Socket，毫秒级采集全部 NAS 容器状态（无写权限）
       - /var/run/docker.sock:/var/run/docker.sock:ro
