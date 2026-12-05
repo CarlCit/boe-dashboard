@@ -5,7 +5,7 @@
   <meta name="viewport" id="vpMeta" content="width=device-width, initial-scale=1.0" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>家庭信息看板 · V4.2</title>
+  <title>家庭信息看板</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
   <link rel="apple-touch-icon" href="/favicon.svg?v=2" />
   <script>
@@ -352,6 +352,12 @@
     .ha-uni-card.done .ha-uni-main, .ha-uni-card.warn .ha-uni-main { color: var(--status-warn); }
     .ha-uni-card.err .ha-uni-main { color: var(--status-err); }
     .ha-uni-foot { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .ha-uni-foot-split {
+      display: flex; justify-content: space-between; align-items: baseline;
+      font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums;
+    }
+    .ha-uni-foot-split > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ha-uni-foot-split > span + span { margin-left: 6px; flex-shrink: 0; }
     .p-tag-ok { padding: 1px 6px; border-radius: 999px; background: var(--status-ok-bg); color: var(--status-ok); font-size: 11px; font-weight: 600; }
     .p-tag-warn { padding: 1px 6px; border-radius: 999px; background: var(--status-warn-bg); color: var(--status-warn); font-size: 11px; font-weight: 600; }
     .filter-col > * + * { margin-top: 2px; }
@@ -376,9 +382,9 @@
     .c-dot { width: 4.5px; height: 4.5px; border-radius: 50%; background: var(--text-muted); opacity: 0.45; }
     .c-dot.on { background: var(--status-ok); opacity: 1; }
 
-    /* Web Row 3：主机 + WAN 1h + UniFi 2x2 横向对称拓扑带 */
+    /* Web Row 3：主机(等宽) + WAN 1h + UniFi 2x2 横向对称拓扑带 */
     .web-infra-strip {
-      display: grid; grid-template-columns: 2.15fr 2.95fr 3.2fr 3.7fr; gap: 8px;
+      display: grid; grid-template-columns: 2.55fr 2.55fr 3.1fr 3.8fr; gap: 8px;
       flex: 1; min-height: 0; align-items: stretch;
     }
     .srv-compact {
@@ -401,7 +407,7 @@
     }
     .ring-pct small { font-size: 10px; font-weight: 500; opacity: 0.78; margin-left: 0.5px; }
     .ring-lbl { font-size: 11.5px; color: var(--text-secondary); margin-top: 3px; font-weight: 500; }
-    .vps-quota-row { display: flex; align-items: center; font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .vps-quota-row { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
     .vps-quota-row > * + * { margin-left: 7px; }
     .vps-quota-bar { flex: 1; height: 4px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
     .vps-quota-fill { height: 100%; border-radius: 999px; background: var(--status-ok-soft); }
@@ -777,11 +783,11 @@
     .tv-ac-sub { font-size: 14px; color: var(--text-secondary); margin-top: 2px; }
     .tv-ac-pill { font-size: 15px; font-weight: 700; padding: 3px 12px; border-radius: 999px; background: var(--bg-card); white-space: nowrap; }
 
-    /* 12 列 5 行精密 Bento 积木网格（纯弹性比例锁高，杜绝底部裁切） */
+    /* 24 列 5 行精密 Bento 积木网格（纯弹性比例锁高，支持 Row 4 主机等宽 5+5+6+8） */
     .tv-bento {
       flex: 1; min-height: 0; height: 100%; overflow: hidden;
       display: grid;
-      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-template-columns: repeat(24, minmax(0, 1fr));
       grid-template-rows: minmax(0, 0.92fr) minmax(0, 1.04fr) minmax(0, 0.92fr) minmax(0, 1.48fr) minmax(0, 2.74fr);
       gap: 6px;
     }
@@ -800,11 +806,12 @@
     .b-tile.hi-ok { background: var(--status-ok-bg); border-color: var(--status-ok); }
     .b-tile.hi-warn { background: var(--status-warn-bg); border-color: var(--status-warn); }
     .b-tile.hi-err { background: var(--status-err-bg); border-color: var(--status-err); }
-    .span-2 { grid-column: span 2; }
-    .span-3 { grid-column: span 3; }
-    .span-4 { grid-column: span 4; }
-    .span-6 { grid-column: span 6; }
-    .span-8 { grid-column: span 8; }
+    .span-2 { grid-column: span 4; }
+    .span-5-24 { grid-column: span 5; }
+    .span-3 { grid-column: span 6; }
+    .span-4 { grid-column: span 8; }
+    .span-6 { grid-column: span 12; }
+    .span-8 { grid-column: span 16; }
     .span-12 { grid-column: 1 / -1; }
 
     .bt-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
@@ -1524,7 +1531,9 @@
         });
       }
       if (Array.isArray(d.dots)) d.dots.forEach(function (c) { rows.push([c.name + "空调", c.on ? "运行中" : "待机"]); });
-      if (Array.isArray(d.filters)) d.filters.forEach(function (f) { rows.push([f.label + "滤芯寿命", f.pct + "%"]); });
+      if (Array.isArray(d.filters)) d.filters.forEach(function (f) {
+        rows.push([f.label + "滤芯寿命", f.pct + "%" + (f.days_left != null ? " (剩余 " + f.days_left + " 天)" : "")]);
+      });
       showModal(d.name + " · 全量明细", rows);
     }
 
@@ -1685,22 +1694,30 @@
        ========================================================================== */
     function renderWebUniDevice(d, idx) {
       if (d.type === "rooms") {
-        var rows = (d.rooms || []).map(function (r) {
+        var rooms = d.rooms || [];
+        var rows = rooms.map(function (r) {
           return '<div class="room-line ' + (r.warn ? "warn" : "") + '"><span class="rn">' + esc(r.name) + '</span>' +
             '<span><span class="rv">' + esc(r.temp) + '</span><span class="rh">' + esc(r.humidity) + '</span></span></div>';
         }).join("");
-        var battParts = (d.rooms || []).map(function (r) { return r.battery ? (r.name + " " + r.battery) : ""; }).filter(Boolean);
-        var roomFoot = (d.rooms && d.rooms[0] && d.rooms[0].low_batt) || (d.rooms && d.rooms[1] && d.rooms[1].low_batt) || (battParts.length ? ("电量 " + battParts.join(" · ")) : "舒适监测");
+        var lowB = (rooms[0] && rooms[0].low_batt) || (rooms[1] && rooms[1].low_batt);
+        var footHtml = "";
+        if (lowB) {
+          footHtml = '<div class="ha-uni-foot">' + esc(lowB) + '</div>';
+        } else if (rooms.length >= 2 && (rooms[0].battery || rooms[1].battery)) {
+          footHtml = '<div class="ha-uni-foot-split"><span>' + esc(rooms[0].name + "电量 " + (rooms[0].battery || "--")) + '</span><span>' + esc(rooms[1].name + " " + (rooms[1].battery || "--")) + '</span></div>';
+        } else {
+          footHtml = '<div class="ha-uni-foot">' + esc(rooms[0] && rooms[0].battery ? ("电量 " + rooms[0].battery) : "舒适监测") + '</div>';
+        }
         return '<div class="ha-uni-card ' + (d.warn ? "warn" : "") + '" onclick="openDeviceModal(' + idx + ')">' +
           '<div class="ha-uni-head"><span>' + esc(d.name) + '</span><span class="dev-status-dot ' + (d.warn ? "warn" : "ok") + '"></span></div>' +
-          '<div class="rooms-compact">' + rows + '</div>' +
-          '<div class="ha-uni-foot">' + esc(roomFoot) + '</div></div>';
+          '<div class="rooms-compact">' + rows + '</div>' + footHtml + '</div>';
       }
       if (Array.isArray(d.filters) && d.filters.length > 0) {
         var anyWarn = d.filters.some(function (f) { return f.warn; });
         var topR = d.mode_badge ? '<span class="p-tag-ok">' + esc(d.mode_badge) + '</span>' : (anyWarn ? '<span class="p-tag-warn">滤芯待换</span>' : '<span class="dev-status-dot ' + (d.active ? "ok" : "") + '"></span>');
         var fHtml = d.filters.map(function (f) {
-          return '<div class="filter-col ' + (f.warn ? "warn" : "") + '"><div class="filter-head"><span>' + esc(f.label) + '</span><strong>' + f.pct + '%</strong></div>' +
+          var rightLbl = f.pct + '%' + (f.days_left != null ? (' · ' + f.days_left + '天') : '');
+          return '<div class="filter-col ' + (f.warn ? "warn" : "") + '"><div class="filter-head"><span>' + esc(f.label) + '</span><strong>' + esc(rightLbl) + '</strong></div>' +
             '<div class="filter-bar"><div class="filter-fill" style="width:' + f.pct + '%"></div></div></div>';
         }).join("");
         return '<div class="ha-uni-card ' + (anyWarn ? "filter-warn" : (d.active ? "active-ok" : "")) + '" onclick="openDeviceModal(' + idx + ')">' +
@@ -1708,15 +1725,17 @@
           '<div class="ha-uni-main ' + (d.active ? "" : "is-idle") + '">' + esc(d.main) + '</div>' +
           '<div style="display:flex;flex-direction:column;gap:3px;">' + fHtml + '</div></div>';
       }
-      if (d.air_grade || (Array.isArray(d.sub_items) && d.sub_items.length)) {
+      if (d.air_grade) {
         var gCls = d.air_grade === "宜通风" ? "p-tag-warn" : "p-tag-ok";
-        var sText = (d.sub_items || []).slice(0, 2).map(function (si) {
+        var sArr = (d.sub_items || []).slice(0, 2).map(function (si) {
           return fmtMetricLabel(si.label) + " " + si.raw + (si.unit ? "" + si.unit : "");
-        }).join(" · ");
+        });
+        var airFoot = sArr.length >= 2
+          ? '<div class="ha-uni-foot-split"><span>' + esc(sArr[0]) + '</span><span>' + esc(sArr[1]) + '</span></div>'
+          : '<div class="ha-uni-foot">' + esc(sArr[0] || d.sub || "") + '</div>';
         return '<div class="ha-uni-card ' + (d.warn ? "warn" : (d.active ? "active-ok" : "")) + '" onclick="openDeviceModal(' + idx + ')">' +
-          '<div class="ha-uni-head"><span>' + esc(d.name) + '</span>' + (d.air_grade ? '<span class="' + gCls + '">' + esc(d.air_grade) + '</span>' : '<span class="dev-status-dot ok"></span>') + '</div>' +
-          '<div class="ha-uni-main">' + esc(d.main) + '</div>' +
-          '<div class="ha-uni-foot">' + esc(sText || d.sub || "") + '</div></div>';
+          '<div class="ha-uni-head"><span>' + esc(d.name) + '</span><span class="' + gCls + '">' + esc(d.air_grade) + '</span></div>' +
+          '<div class="ha-uni-main">' + esc(d.main) + '</div>' + airFoot + '</div>';
       }
       if (d.type === "climates") {
         var dots = (d.dots || []).map(function (c) { return '<span class="c-dot ' + (c.on ? "on" : "") + '"></span>'; }).join("");
@@ -1734,16 +1753,24 @@
           '<div class="ha-uni-foot">' + esc(d.sub) + '</div></div>';
       }
       if (d.type === "plug") {
+        var pParts = String(d.sub || "").split(" · ");
+        var plugFoot = pParts.length >= 2
+          ? '<div class="ha-uni-foot-split"><span>' + esc(pParts[0]) + '</span><span>' + esc(pParts.slice(1).join(" · ")) + '</span></div>'
+          : '<div class="ha-uni-foot">' + esc(d.sub) + '</div>';
         return '<div class="ha-uni-card ' + (d.warn ? "warn" : (d.active ? "running" : "")) + '" onclick="openDeviceModal(' + idx + ')">' +
           '<div class="ha-uni-head"><span>' + esc(d.name) + '</span><span class="dev-status-dot ' + (d.active ? "ok" : "") + '"></span></div>' +
-          '<div class="ha-uni-main ' + (d.active ? "" : "is-idle") + '">' + esc(d.main) + '</div>' +
-          '<div class="ha-uni-foot">' + esc(d.sub) + '</div></div>';
+          '<div class="ha-uni-main ' + (d.active ? "" : "is-idle") + '">' + esc(d.main) + '</div>' + plugFoot + '</div>';
       }
       var lv = resolveTdsLevel(d), cCls = lv === "err" ? "err" : (lv === "warn" ? "warn" : ""), dCls = lv === "err" ? "err" : (lv === "warn" ? "warn" : (d.active ? "ok" : ""));
+      var tdsTagCls = (lv === "err" || lv === "warn") ? "p-tag-warn" : "p-tag-ok";
+      var shortGrade = d.water_grade ? String(d.water_grade).split(" ")[0] : "";
+      var gradeLabel = shortGrade === "极佳" ? "直饮极佳" : (shortGrade === "良好" ? "水质良好" : (shortGrade === "偏高" ? "关注滤芯" : (shortGrade === "超标" ? "建议换芯" : "")));
+      var tdsFoot = gradeLabel
+        ? '<div class="ha-uni-foot-split"><span>' + esc(d.sub) + '</span><span>' + esc(gradeLabel) + '</span></div>'
+        : '<div class="ha-uni-foot">' + esc(d.sub) + '</div>';
       return '<div class="ha-uni-card ' + cCls + '" onclick="openDeviceModal(' + idx + ')">' +
-        '<div class="ha-uni-head"><span>' + esc(d.name) + '</span>' + (d.purify_rate ? '<span class="p-tag-ok">' + esc(d.purify_rate) + '</span>' : '<span class="dev-status-dot ' + dCls + '"></span>') + '</div>' +
-        '<div class="ha-uni-main">' + esc(d.main) + '</div>' +
-        '<div class="ha-uni-foot">' + esc(d.sub) + '</div></div>';
+        '<div class="ha-uni-head"><span>' + esc(d.name) + '</span>' + (d.purify_rate ? '<span class="' + tdsTagCls + '">' + esc(d.purify_rate) + '</span>' : '<span class="dev-status-dot ' + dCls + '"></span>') + '</div>' +
+        '<div class="ha-uni-main">' + esc(d.main) + '</div>' + tdsFoot + '</div>';
     }
 
     function renderWeb(data) {
@@ -1884,7 +1911,8 @@
             '<div class="vps-quota-bar"><div class="vps-quota-fill" style="width:' + Math.min(100, n.month_pct || 0) + '%"></div></div>' +
             '<span>' + esc(n.month_total) + '/' + esc(n.month_limit_tb || "1.46TB") + '</span></div>';
         }
-        var bottomRight = !isVps ? ([n.load, n.uptime].filter(Boolean).join(" · ") || n.traffic_total || "") : (n.traffic_total || "");
+        var loadClean = n.load ? String(n.load).replace("负载 ", "") : "";
+        var bottomRight = !isVps ? ([loadClean, n.uptime].filter(Boolean).join(" · ") || n.traffic_total || "") : (n.traffic_total || "");
         return '<div class="srv-compact" style="flex:1;" onclick="openServerModal(' + sIdx + ')"><div class="srv-head"><div class="srv-name-wrap"><span class="svc-led ' + (n.online ? "" : "off") + '"></span>' + esc(n.name) + nameLink + '</div>' +
           '<div class="srv-meta">' + metas.join('<span>·</span>') + '</div></div>' +
           '<div class="srv-rings-grid">' +
@@ -2214,20 +2242,21 @@
         '<div class="b-tile span-2 ' + (plugDev && plugDev.active ? "hi-ok" : "") + '"><div class="bt-head"><span>智能插座</span></div>' +
         '<div class="bt-val" style="font-size:' + (is720p ? 18 : 24) + 'px;">' + esc(plugDev ? plugDev.main : "--") + '</div><div class="bt-sub">' + esc(plugDev ? plugDev.sub : "") + '</div></div>';
 
-      // Row 4 (12 cols): QNAP 3圆环(2) + RackNerd VPS 3圆环与月配额(3) + WAN 1h波形(3) + UniFi 2×2(4)
+      // Row 4 (24 cols): QNAP 3圆环(5) + RackNerd VPS 3圆环与月配额(5) + WAN 1h波形(6) + UniFi 2×2(8)
       var srvQ = srvList[0] || {}, srvV = srvList[1] || {};
       var rxArr = net.wan_rx_history || [], txArr = net.wan_tx_history || [], tsArr = net.wan_ts_history || [];
       var peakS = fmtMbpsPeak(Math.max.apply(null, [0].concat(rxArr, txArr)));
+      var qLoadClean = srvQ.load ? String(srvQ.load).replace("负载 ", "") : "";
       var row4 =
-        '<div class="b-tile span-2"><div class="bt-head"><span>' + esc(srvQ.name || "NAS") + '</span>' + (srvQ.temp_c != null ? '<span class="net-temp ' + srvTempLevelClass(srvQ.temp_c) + '">' + srvQ.temp_c + '°C</span>' : '') + '</div>' +
+        '<div class="b-tile span-5-24"><div class="bt-head"><span>' + esc(srvQ.name || "NAS") + '</span>' + (srvQ.temp_c != null ? '<span class="net-temp ' + srvTempLevelClass(srvQ.temp_c) + '">' + srvQ.temp_c + '°C</span>' : '') + '</div>' +
         '<div class="srv-rings-grid">' +
         buildRingGaugeHTML("CPU", srvQ.cpu, "var(--bar-fill-cpu)", false, ringSz) +
         buildRingGaugeHTML("内存", srvQ.mem, "var(--bar-fill-mem)", !!srvQ.mem_warn, ringSz) +
         buildRingGaugeHTML("磁盘", srvQ.disk, "var(--bar-fill-disk)", !!srvQ.disk_warn, ringSz) +
         '</div>' +
-        '<div class="bt-kv" style="font-size:' + (is720p ? 12 : 13) + 'px;"><span>' + esc(srvQ.net || "实时在线") + '</span><strong class="tv-u-extra-hide" style="font-weight:500;color:var(--text-secondary);">' + esc([srvQ.load, srvQ.uptime].filter(Boolean).join(" · ")) + '</strong></div></div>' +
+        '<div class="bt-kv" style="font-size:' + (is720p ? 12 : 13) + 'px;"><span>' + esc(srvQ.net || "实时在线") + '</span><strong class="tv-u-extra-hide" style="font-weight:500;color:var(--text-secondary);">' + esc([qLoadClean, srvQ.uptime].filter(Boolean).join(" · ")) + '</strong></div></div>' +
 
-        '<div class="b-tile span-3"><div class="bt-head"><span>' + esc(srvV.name || "VPS") + '</span><span>' + esc([srvV.net, String(srvV.load || "").replace("负载 ", ""), is720p ? "" : srvV.uptime].filter(Boolean).join(" · ")) + '</span></div>' +
+        '<div class="b-tile span-5-24"><div class="bt-head"><span>' + esc(srvV.name || "VPS") + '</span><span>' + esc([srvV.net, String(srvV.load || "").replace("负载 ", ""), is720p ? "" : srvV.uptime].filter(Boolean).join(" · ")) + '</span></div>' +
         '<div class="srv-rings-grid">' +
         buildRingGaugeHTML("CPU", srvV.cpu, "var(--bar-fill-cpu)", false, ringSz) +
         buildRingGaugeHTML("内存", srvV.mem, "var(--bar-fill-mem)", !!srvV.mem_warn, ringSz) +

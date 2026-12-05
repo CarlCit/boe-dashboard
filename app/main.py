@@ -676,6 +676,42 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
 _EXIT_CODE_RE = re.compile(r"exited\s*\((-?\d+)\)", re.IGNORECASE)
 
 _DEFAULT_CONTAINER_SHORT: dict[str, str] = {
+    "immich_server": "Immich Server",
+    "immich_machine_learning": "Immich ML",
+    "immich_postgres": "Immich Postgres",
+    "immich_redis": "Immich Redis",
+    "boe-dashboard": "BOE Dashboard",
+    "watchtower-boe": "Watchtower",
+    "beszel": "Beszel",
+    "beszel-agent": "Beszel Agent",
+    "Home-Assistant": "Home Assistant",
+    "home-assistant": "Home Assistant",
+    "tun2socks-gateway": "Tun2Socks GW",
+    "alipan-tv-token": "Alipan TV Token",
+    "alist": "AList",
+    "UniFi_Controller": "UniFi Controller",
+    "unifi_controller": "UniFi Controller",
+    "umami-app": "Umami",
+    "umami-db": "Umami DB",
+    "rsshub": "RSSHub",
+    "rsshub-redis": "RSSHub Redis",
+    "Bark-server": "Bark Server",
+    "bark-server": "Bark Server",
+    "HomeBridge": "HomeBridge",
+    "Bitwarden": "Bitwarden",
+    "QingLong": "QingLong",
+    "Aria2-Pro": "Aria2 Pro",
+    "aptv-bridge": "APTV Bridge",
+    "iCloudPD": "iCloudPD",
+    "imgproxy": "imgproxy",
+    "mihomo": "Mihomo",
+    "ddns-go": "DDNS-Go",
+    "cloudflared2": "CF Tunnel 2",
+    "cloudflared": "CF Tunnel",
+}
+
+# 兼容旧版 config.yaml 中 container_links 使用的简短别名 Key
+_LEGACY_CONTAINER_LINK_KEYS: dict[str, str] = {
     "immich_server": "immich",
     "immich_machine_learning": "immich-ml",
     "immich_postgres": "immich-pg",
@@ -683,22 +719,19 @@ _DEFAULT_CONTAINER_SHORT: dict[str, str] = {
     "boe-dashboard": "boe-dash",
     "watchtower-boe": "watchtower",
     "beszel-agent": "beszel-agt",
-    "Home-Assistant": "ha",
     "home-assistant": "ha",
     "tun2socks-gateway": "tun2socks",
     "alipan-tv-token": "alipan-tv",
-    "UniFi_Controller": "unifi",
     "unifi_controller": "unifi",
     "umami-app": "umami",
     "rsshub-redis": "rss-redis",
-    "Bark-server": "bark",
     "bark-server": "bark",
-    "HomeBridge": "homebridge",
-    "Bitwarden": "bitwarden",
-    "QingLong": "qinglong",
-    "Aria2-Pro": "aria2",
+    "homebridge": "homebridge",
+    "bitwarden": "bitwarden",
+    "qinglong": "qinglong",
+    "aria2-pro": "aria2",
     "aptv-bridge": "aptv",
-    "iCloudPD": "icloudpd",
+    "icloudpd": "icloudpd",
     "cloudflared2": "cf-tunnel2",
     "cloudflared": "cf-tunnel",
 }
@@ -712,7 +745,20 @@ def _shorten_container_name(raw_name: str, aliases: dict[str, str]) -> str:
         return _DEFAULT_CONTAINER_SHORT[clean]
     if clean.lower() in _DEFAULT_CONTAINER_SHORT:
         return _DEFAULT_CONTAINER_SHORT[clean.lower()]
-    return clean[:15]
+    return clean[:18]
+
+
+def _resolve_container_link(
+    raw_name: str, label: str, c_links_cfg: dict[str, Any]
+) -> dict[str, Any]:
+    if not c_links_cfg:
+        return {}
+    raw_low = raw_name.lower()
+    legacy_key = _LEGACY_CONTAINER_LINK_KEYS.get(raw_low, "")
+    for key in (raw_name, label, raw_low, label.lower(), legacy_key):
+        if key and isinstance(c_links_cfg.get(key), dict):
+            return c_links_cfg[key]
+    return {}
 
 
 async def fetch_docker_containers() -> None:
@@ -827,7 +873,7 @@ async def fetch_docker_containers() -> None:
 
                 c_label = _shorten_container_name(raw_name, aliases)
                 c_links_cfg = state.config.get("container_links") or {}
-                lk_entry = c_links_cfg.get(raw_name) or c_links_cfg.get(c_label) or {}
+                lk_entry = _resolve_container_link(raw_name, c_label, c_links_cfg)
                 c_url = _sanitize_http_url(lk_entry.get("url"))
                 c_lan_url = _sanitize_http_url(lk_entry.get("lan_url"))
                 pub_ports = sorted(
@@ -870,7 +916,8 @@ async def fetch_docker_containers() -> None:
         if probe_targets:
             async def _probe_one(pclient: httpx.AsyncClient, it: dict[str, Any]) -> None:
                 lbl_low = str(it.get("label") or it.get("name") or "").lower()
-                if lbl_low == "boe-dash" or "boe-dash" in str(it.get("name", "")).lower():
+                raw_low = str(it.get("name", "")).lower()
+                if "boe-dash" in raw_low or "boe dashboard" in lbl_low or lbl_low == "boe-dash":
                     it["http_ok"] = True
                     it["http_ms"] = 1
                     it["http_code"] = 200
@@ -1452,16 +1499,20 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 )
                 continue
 
-            # 4) 标准设备卡片（支持主实体 + 模式实体 + 副实体 + 第三指标）
+            # 4) 标准设备卡片（支持主实体 + 模式实体 + 副实体 + 第三指标 + 可选滤芯剩余天数）
             ent_id = str(dc.get("entity", "")).strip()
             mode_ent_id = str(dc.get("mode_entity", "")).strip()
             sub_ent_id = str(dc.get("sub_entity", "")).strip()
             extra_sub_id = str(dc.get("extra_sub_entity", "")).strip()
-            st_data, mode_data, sub_data, extra_data = await asyncio.gather(
+            sub_days_id = str(dc.get("sub_days_entity", "")).strip()
+            extra_sub_days_id = str(dc.get("extra_sub_days_entity", "")).strip()
+            st_data, mode_data, sub_data, extra_data, sub_days_data, extra_days_data = await asyncio.gather(
                 get_state(ent_id),
                 get_state(mode_ent_id),
                 get_state(sub_ent_id),
                 get_state(extra_sub_id),
+                get_state(sub_days_id),
+                get_state(extra_sub_days_id),
             )
 
             raw_s = st_data.get("state") if st_data else None
@@ -1555,16 +1606,36 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             if is_warn and not alert_level:
                 alert_level = "warn"
 
-            # 自动提取：1) 双滤芯百分比进度条；2) 室内空气质量等级；3) 净水器实时脱盐率
+            # 自动提取：1) 双滤芯百分比进度条（含可选剩余天数）；2) 室内空气质量等级；3) 净水器实时脱盐率
+            days_map_raw = [sub_days_data, extra_days_data]
             filters_out: list[dict[str, Any]] = []
-            for si in sub_items:
+            for idx_si, si in enumerate(sub_items):
                 if si["unit"] == "%":
                     try:
                         pv = max(0, min(100, int(round(float(si["raw"])))))
                         f_warn = (warn_below is not None and pv <= float(warn_below))
-                        filters_out.append({"label": si["label"], "pct": pv, "warn": f_warn})
+                        d_left: int | None = None
+                        d_raw_obj = days_map_raw[idx_si] if idx_si < len(days_map_raw) else None
+                        if _valid(d_raw_obj):
+                            try:
+                                d_left = int(round(float(d_raw_obj["state"])))
+                            except (TypeError, ValueError):
+                                pass
+                        filters_out.append(
+                            {
+                                "label": si["label"],
+                                "pct": pv,
+                                "days_left": d_left,
+                                "warn": f_warn,
+                            }
+                        )
                     except ValueError:
                         pass
+            if filters_out and any(f.get("days_left") is not None for f in filters_out):
+                sub_text = " · ".join(
+                    f"{f['label']} {f['pct']}%" + (f"({f['days_left']}天)" if f.get("days_left") is not None else "")
+                    for f in filters_out
+                )
 
             air_grade = ""
             if any("co2" in si["label"].lower() for si in sub_items):
@@ -3028,7 +3099,7 @@ async def fetch_mihomo(client: httpx.AsyncClient) -> None:
     if secret in ("YOUR_MIHOMO_SECRET", "CHANGE_ME"):
         secret = ""
     preferred_group = str(m_cfg.get("group", "")).strip()
-    ui_url = _sanitize_http_url(m_cfg.get("ui_url") or (f"{base_url}/ui" if base_url else ""))
+    ui_url = _sanitize_http_url(m_cfg.get("ui_url") or "https://metacubex.github.io/metacubexd/")
 
     if not base_url:
         state.cache["mihomo"]["status"] = "unconfigured"
@@ -3705,7 +3776,7 @@ async def get_dashboard(simulate: str = "") -> dict[str, Any]:
     if c_links_cfg and isinstance(payload.get("containers"), dict):
         dk_copy = copy.deepcopy(payload["containers"])
         for c in dk_copy.get("items") or []:
-            lk = c_links_cfg.get(c.get("name")) or c_links_cfg.get(c.get("label")) or {}
+            lk = _resolve_container_link(str(c.get("name") or ""), str(c.get("label") or ""), c_links_cfg)
             if lk:
                 c["url"] = _sanitize_http_url(lk.get("url"))
                 c["lan_url"] = _sanitize_http_url(lk.get("lan_url"))

@@ -79,8 +79,10 @@ home_assistant:
       entity: "switch.fresh_air"
       mode_entity: "select.fresh_air_mode"
       sub_entity: "sensor.fresh_air_hepa_filter"
+      sub_days_entity: "sensor.fresh_air_hepa_filter_left_days"
       sub_prefix: "高效 "
       extra_sub_entity: "sensor.fresh_air_mid_filter"
+      extra_sub_days_entity: "sensor.fresh_air_mid_filter_left_days"
       extra_sub_prefix: "中效 "
       warn_below: 15
     # 下排 4 枚紧凑小字格（priority: secondary）
@@ -91,12 +93,15 @@ home_assistant:
       sub_entity: "sensor.water_purifier_tds_in"
       sub_prefix: "入水 TDS "
       detail_filters:
-        - name: "1# 滤芯"
-          used_time_entity: "sensor.water_purifier_filter_1_used_time"
-          used_flow_entity: "sensor.water_purifier_filter_1_used_flow"
-        - name: "2# 滤芯"
-          used_time_entity: "sensor.water_purifier_filter_2_used_time"
-          used_flow_entity: "sensor.water_purifier_filter_2_used_flow"
+        - name: "RO 滤芯"
+          used_time_entity: "sensor.water_purifier_filter_ro_used_time"
+          used_flow_entity: "sensor.water_purifier_filter_ro_used_flow"
+        - name: "3in1 复合滤芯"
+          used_time_entity: "sensor.water_purifier_filter_3in1_used_time"
+          used_flow_entity: "sensor.water_purifier_filter_3in1_used_flow"
+        - name: "UF 滤芯"
+          used_time_entity: "sensor.water_purifier_filter_uf_used_time"
+          used_flow_entity: "sensor.water_purifier_filter_uf_used_flow"
     - name: "房间温湿度"
       priority: "secondary"
       type: "rooms"
@@ -156,7 +161,7 @@ mihomo:
   url: "http://127.0.0.1:9090"
   secret: "YOUR_MIHOMO_SECRET"
   group: ""                                # 可选：主策略组名（留空自动探测）
-  ui_url: "http://192.168.1.10:9090/ui"    # 可选：Web 端面板跳转链接
+  ui_url: "https://metacubex.github.io/metacubexd/" # 可选：Web 端面板跳转链接
 
 # 3B. UniFi Controller API（WAN 双曲线波动 + 出口延迟 + 4台核心设备卡）
 unifi:
