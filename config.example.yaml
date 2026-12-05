@@ -30,8 +30,9 @@ weather:
   qweather:
     enabled: false
     api_host: "YOUR_QWEATHER_API_HOST"     # 在和风控制台查看专属 API Host（如 xxxx.re.qweatherapi.com）
-    project_id: "YOUR_PROJECT_ID"          # JWT sub（项目 ID）
-    credential_id: "YOUR_CREDENTIAL_ID"    # JWT kid（凭据 ID）
+    developer_id: "YOUR_DEVELOPER_ID"      # JWT iss（开发者 ID，在控制台-设置中查看，Q 开头的 10 位字符）
+    project_id: "YOUR_PROJECT_ID"          # JWT sub（项目 ID，在控制台-项目管理中查看）
+    credential_id: "YOUR_CREDENTIAL_ID"    # JWT kid（凭据 ID，在控制台-项目管理中查看）
     private_key_path: "qweather_ed25519_private.pem" # 相对 /config 目录或绝对路径
     location: "101200101"                  # 武汉 LocationID，或填 "114.31,30.59"
     now_cache_seconds: 1200                # 实况/AQI 强制缓存秒数（硬下限 900s=15分钟，默认 20分钟）

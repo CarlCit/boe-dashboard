@@ -1024,7 +1024,7 @@ async def fetch_docker_containers(client: httpx.AsyncClient | None = None) -> No
             "items": items_out[:36],
         }
     except Exception as exc:
-        logger.warning("Docker 容器状态拉取失败: %s", exc)
+        logger.warning("Docker 容器状态拉取失败: %s: %s", type(exc).__name__, exc)
         state.cache["containers"]["status"] = "error"
 
 
@@ -1851,13 +1851,23 @@ def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
-def _build_qweather_jwt(project_id: str, credential_id: str, private_key_pem: str) -> str:
-    """使用 Ed25519 私钥签发符合和风天气规范的 EdDSA JWT"""
+def _build_qweather_jwt(
+    project_id: str,
+    credential_id: str,
+    private_key_pem: str,
+    developer_id: str = "",
+) -> str:
+    """使用 Ed25519 私钥签发符合和风天气最新规范的 EdDSA JWT（含 iss 开发者ID 与 sub 项目ID）"""
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
     now_i = int(time.time())
     header = {"alg": "EdDSA", "kid": credential_id}
-    payload = {"sub": project_id, "iat": now_i - 30, "exp": now_i + 900}
+    payload: dict[str, Any] = {}
+    if developer_id:
+        payload["iss"] = developer_id
+    payload["sub"] = project_id
+    payload["iat"] = now_i - 30
+    payload["exp"] = now_i + 900
     signing_input = (
         f"{_b64url(json.dumps(header, separators=(',', ':')).encode('utf-8'))}."
         f"{_b64url(json.dumps(payload, separators=(',', ':')).encode('utf-8'))}"
@@ -1984,6 +1994,9 @@ async def _fetch_qweather(
         return False
     base_url = raw_host if raw_host.startswith(("http://", "https://")) else f"https://{raw_host}"
 
+    developer_id = str(q_cfg.get("developer_id", "") or q_cfg.get("iss", "") or "").strip()
+    if "YOUR_" in developer_id:
+        developer_id = ""
     project_id = str(q_cfg.get("project_id", "") or "").strip()
     credential_id = str(q_cfg.get("credential_id", "") or "").strip()
     api_key = str(q_cfg.get("api_key", "") or "").strip()
@@ -1992,7 +2005,7 @@ async def _fetch_qweather(
     headers = {"Accept": "application/json", "Accept-Encoding": "gzip"}
     if project_id and credential_id and private_key_pem and "YOUR_" not in project_id and "YOUR_" not in credential_id:
         try:
-            jwt_tok = _build_qweather_jwt(project_id, credential_id, private_key_pem)
+            jwt_tok = _build_qweather_jwt(project_id, credential_id, private_key_pem, developer_id=developer_id)
             headers["Authorization"] = f"Bearer {jwt_tok}"
         except Exception as exc:
             state.qweather_last_error = f"JWT 签发失败: {exc}"
@@ -2041,7 +2054,18 @@ async def _fetch_qweather(
             )
             if r_now is None or r_now.status_code != 200:
                 code_msg = r_now.status_code if isinstance(r_now, httpx.Response) else (state.qweather_last_error or "blocked")
-                state.qweather_last_error = f"/v7/weather/now 失败 ({code_msg})"
+                detail = ""
+                if isinstance(r_now, httpx.Response):
+                    try:
+                        ej = r_now.json()
+                        if isinstance(ej, dict):
+                            err_obj = ej.get("error") if isinstance(ej.get("error"), dict) else ej
+                            detail = str(err_obj.get("detail") or err_obj.get("title") or "").strip()
+                    except Exception:
+                        detail = (r_now.text or "").strip()[:120]
+                    if r_now.status_code == 401 and not developer_id:
+                        detail = f"{detail} | 缺少 developer_id(iss)" if detail else "缺少 developer_id(iss)"
+                state.qweather_last_error = f"/v7/weather/now 失败 ({code_msg})" + (f": {detail}" if detail else "")
                 state.qweather_error_until = time.time() + err_cooldown
                 logger.warning("和风天气请求失败: %s，进入 %ds 冷却", state.qweather_last_error, err_cooldown)
                 return same_loc
@@ -4460,12 +4484,16 @@ async def discover_weather() -> dict[str, Any]:
     monthly_limit = max(100, min(49000, int(q_cfg.get("monthly_limit", 45000))))
     now_ttl = max(900, int(q_cfg.get("now_cache_seconds", 1200)))
     daily_ttl = max(3600, int(q_cfg.get("daily_cache_seconds", 7200)))
+    dev_id_str = str(q_cfg.get("developer_id", "") or q_cfg.get("iss", "") or "").strip()
     return {
         "active_source": state.cache["weather"].get("source", "open-meteo"),
         "qweather_enabled": bool(q_cfg.get("enabled", False)),
         "qweather_host_configured": bool(str(q_cfg.get("api_host", "")).strip() and "YOUR_" not in str(q_cfg.get("api_host", ""))),
+        "qweather_developer_id_configured": bool(dev_id_str and "YOUR_" not in dev_id_str),
         "qweather_jwt_ready": bool(
-            str(q_cfg.get("project_id", "")).strip()
+            dev_id_str
+            and "YOUR_" not in dev_id_str
+            and str(q_cfg.get("project_id", "")).strip()
             and "YOUR_" not in str(q_cfg.get("project_id", ""))
             and str(q_cfg.get("credential_id", "")).strip()
             and "YOUR_" not in str(q_cfg.get("credential_id", ""))
