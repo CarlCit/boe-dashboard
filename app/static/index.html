@@ -159,9 +159,8 @@
     }
 
     .profile-view { display: none; }
-    html.profile-web #viewWeb { display: block; height: 100%; }
+    html.profile-web #viewWeb, html.profile-tv #viewWeb { display: block; height: 100%; }
     html.profile-frame #viewFrame { display: block; }
-    html.profile-tv #viewTv { display: block; }
     [data-mode="sleep"] .profile-view { opacity: 0; pointer-events: none; }
 
     /* ==========================================================================
@@ -280,11 +279,11 @@
     .web-ev-title { font-size: 13px; font-weight: 600; }
     .web-ev-sub { font-size: 12px; color: var(--text-secondary); margin-left: 8px; }
 
-    /* Web 桌面 24 列 × 4 行对称 Bento 网格（Row 1 拆为电力8 + 气象5 + Mihomo5 + 节气6） */
+    /* Web / TV 统一 24 列 × 4 行对称 Bento 网格（Row 1 拆为电力8 + 气象5 + Mihomo5 + 节气6） */
     .web-grid {
       display: grid;
       grid-template-columns: repeat(24, minmax(0, 1fr));
-      grid-template-rows: minmax(148px, 0.98fr) minmax(116px, 0.82fr) minmax(148px, 0.98fr) minmax(260px, 1.76fr);
+      grid-template-rows: minmax(146px, 0.96fr) minmax(112px, 0.80fr) minmax(146px, 0.96fr) minmax(250px, 1.82fr);
       gap: 8px;
       flex: 1; min-height: 0; align-items: stretch;
     }
@@ -493,10 +492,25 @@
       font-size: 11.5px; font-weight: 500; padding: 2.5px 9px; border-radius: 999px; cursor: pointer;
     }
     .dk-filter-btn.active { background: var(--bg-pill); color: var(--text-primary); font-weight: 600; border-color: var(--border-hairline); }
-    .docker-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5.5px; align-content: stretch; }
+    .docker-area {
+      flex: 1; min-height: 0; overflow-y: auto; margin-top: 7px;
+      display: flex; flex-direction: column;
+    }
+    .docker-grid {
+      display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 5.5px; align-content: start;
+    }
+    .docker-grid.fill-stretch {
+      flex: 1; min-height: 100%;
+      grid-auto-rows: minmax(29px, 1fr);
+      align-content: stretch;
+    }
     .dk-item {
-      display: flex; align-items: center; justify-content: space-between; padding: 5.5px 9px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; border-radius: 8px;
       background: var(--bg-card-subtle); border: 1px solid transparent; cursor: pointer; min-width: 0;
+    }
+    .docker-grid.fill-stretch .dk-item {
+      height: 100%; padding: 4px 10px;
     }
     .dk-item:hover { border-color: var(--border-hairline); }
     .dk-item.down { background: var(--status-err-bg); border-color: rgba(194, 59, 43, 0.45); }
@@ -623,46 +637,48 @@
     .modal-actions > * { margin-right: 8px; margin-bottom: 4px; }
 
     @media (max-width: 1199px) {
-      .web-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto; }
-      .w-span-8, .w-span-5, .w-span-6 { grid-column: span 6; }
-      .w-span-12 { grid-column: 1 / -1; }
-      .web-infra-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .docker-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      html.profile-web .web-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto; }
+      html.profile-web .w-span-8, html.profile-web .w-span-5, html.profile-web .w-span-6 { grid-column: span 6; }
+      html.profile-web .w-span-12 { grid-column: 1 / -1; }
+      html.profile-web .web-infra-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      html.profile-web .docker-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      html.profile-web .docker-grid.fill-stretch { height: auto; grid-auto-rows: auto; align-content: start; }
+      html.profile-web .docker-grid.fill-stretch .dk-item { height: auto; padding: 7px 10px; }
     }
     @media (max-width: 760px) {
       html.profile-web, html.profile-web body { max-width: 100vw; overflow-x: hidden; }
-      .web-shell { padding: 10px 12px 24px 12px; width: 100%; max-width: 100%; overflow-x: hidden; }
-      .web-grid { display: flex; flex-direction: column; }
-      .web-grid > * + * { margin-top: 10px; }
-      .web-top-left { width: 100%; min-width: 0; }
-      .web-top-left > * + * { margin-left: 10px; }
-      .web-clock { font-size: 26px; }
-      .web-date-txt { white-space: normal; font-size: 12px; }
-      .web-weather-pill { width: 100%; margin-left: 0 !important; margin-top: 8px; padding: 7px 10px; line-height: 1.45; }
-      .web-weather-pill > * + * { margin-left: 6px; }
-      .web-weather-pill .web-w-sep { display: none; }
-      .web-top-right { width: 100%; margin-top: 6px; justify-content: flex-start; }
-      .web-top-right > * + * { margin-left: 0; }
-      .web-top-right > * { margin-right: 6px; margin-bottom: 4px; }
-      .web-events-banner { grid-template-columns: minmax(0, 1fr); }
-      .web-ev-pill { flex-direction: column; align-items: flex-start; }
-      .web-mobile-tabs {
+      html.profile-web .web-shell { padding: 10px 12px 24px 12px; width: 100%; max-width: 100%; overflow-x: hidden; }
+      html.profile-web .web-grid { display: flex; flex-direction: column; }
+      html.profile-web .web-grid > * + * { margin-top: 10px; }
+      html.profile-web .web-top-left { width: 100%; min-width: 0; }
+      html.profile-web .web-top-left > * + * { margin-left: 10px; }
+      html.profile-web .web-clock { font-size: 26px; }
+      html.profile-web .web-date-txt { white-space: normal; font-size: 12px; }
+      html.profile-web .web-weather-pill { width: 100%; margin-left: 0 !important; margin-top: 8px; padding: 7px 10px; line-height: 1.45; }
+      html.profile-web .web-weather-pill > * + * { margin-left: 6px; }
+      html.profile-web .web-weather-pill .web-w-sep { display: none; }
+      html.profile-web .web-top-right { width: 100%; margin-top: 6px; justify-content: flex-start; }
+      html.profile-web .web-top-right > * + * { margin-left: 0; }
+      html.profile-web .web-top-right > * { margin-right: 6px; margin-bottom: 4px; }
+      html.profile-web .web-events-banner { grid-template-columns: minmax(0, 1fr); }
+      html.profile-web .web-ev-pill { flex-direction: column; align-items: flex-start; }
+      html.profile-web .web-mobile-tabs {
         width: 100%; max-width: 100%; display: flex; overflow-x: auto; padding: 4px; background: var(--bg-card);
         border: 1px solid var(--border-hairline); border-radius: 12px;
       }
-      .web-mobile-tabs > * + * { margin-left: 4px; }
-      .m-tab-btn { border: none; background: transparent; color: var(--text-secondary); font-size: 12.5px; font-weight: 500; padding: 6px 12px; border-radius: 8px; white-space: nowrap; flex-shrink: 0; }
-      .m-tab-btn.active { background: var(--bg-card-subtle); color: var(--text-primary); font-weight: 600; }
-      .web-ha-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .web-infra-strip { grid-template-columns: minmax(0, 1fr); }
-      .net-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .services-grid { grid-template-columns: minmax(0, 1fr); }
-      .docker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .web-section-hidden { display: none !important; }
+      html.profile-web .web-mobile-tabs > * + * { margin-left: 4px; }
+      html.profile-web .m-tab-btn { border: none; background: transparent; color: var(--text-secondary); font-size: 12.5px; font-weight: 500; padding: 6px 12px; border-radius: 8px; white-space: nowrap; flex-shrink: 0; }
+      html.profile-web .m-tab-btn.active { background: var(--bg-card-subtle); color: var(--text-primary); font-weight: 600; }
+      html.profile-web .web-ha-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      html.profile-web .web-infra-strip { grid-template-columns: minmax(0, 1fr); }
+      html.profile-web .net-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      html.profile-web .services-grid { grid-template-columns: minmax(0, 1fr); }
+      html.profile-web .docker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      html.profile-web .web-section-hidden { display: none !important; }
     }
     @media (max-width: 440px) {
-      .web-ha-strip { grid-template-columns: minmax(0, 1fr); }
-      .elec-micro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      html.profile-web .web-ha-strip { grid-template-columns: minmax(0, 1fr); }
+      html.profile-web .elec-micro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     /* ==========================================================================
@@ -872,95 +888,128 @@
     .fu-bottom { display: flex; justify-content: space-between; align-items: center; padding: 16px 28px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-hairline); font-size: 24px; color: var(--text-secondary); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 
     /* ==========================================================================
-       PROFILE 3: TV 端（65寸4K 24列 Bento 极致积木小方块矩阵｜锁高防裁切+过扫描安全边距）
+       PROFILE 3: TV 模式覆写（复用统一 24 列 × 4 行弹性看板｜远距大字 + 去交互 + 防过扫描）
        ========================================================================== */
-    #viewTv { padding: 18px 24px; height: 1080px; max-height: 1080px; overflow: hidden; }
-    .tv-shell { display: flex; flex-direction: column; width: 100%; height: 100%; max-height: 100%; overflow: hidden; }
-    .tv-shell > * + * { margin-top: 6px; }
-
-    .tv-alert-strip { display: none; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 6px; flex-shrink: 0; }
-    .tv-alert-strip.visible { display: grid; }
-    .tv-alert-card {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 8px 14px; border-radius: 12px; border: 2px solid var(--status-ok); background: var(--status-ok-bg);
+    html.profile-tv #viewWeb {
+      position: relative; width: 100%; height: 100%; overflow: hidden;
     }
-    .tv-alert-card.lv-warn { border-color: var(--status-warn); background: var(--status-warn-bg); }
-    .tv-alert-card.lv-err { border-color: var(--status-err); background: var(--status-err-bg); }
-    .tv-ac-main { font-size: 24px; font-weight: 700; line-height: 1.15; }
-    .tv-alert-card.is-full .tv-ac-main { font-size: 30px; }
-    .tv-ac-sub { font-size: 14px; color: var(--text-secondary); margin-top: 2px; }
-    .tv-ac-pill { font-size: 15px; font-weight: 700; padding: 3px 12px; border-radius: 999px; background: var(--bg-card); white-space: nowrap; }
+    html.profile-tv.scaled-canvas #viewWeb {
+      position: fixed; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden;
+    }
+    html.profile-tv .web-shell {
+      height: 100%; max-height: 100%; overflow: hidden;
+      padding: 14px 20px;
+    }
+    html.profile-tv .web-shell > * + * { margin-top: 7px; }
 
-    /* 24 列 5 行精密 Bento 积木网格（纯弹性比例锁高，放大 Row 4 圆环与 WAN 波形） */
-    .tv-bento {
-      flex: 1; min-height: 0; height: 100%; overflow: hidden;
-      display: grid;
-      grid-template-columns: repeat(24, minmax(0, 1fr));
-      grid-template-rows: minmax(0, 0.90fr) minmax(0, 1.00fr) minmax(0, 0.88fr) minmax(0, 1.72fr) minmax(0, 2.60fr);
+    /* TV 模式彻底隐藏交互控件并禁用指针悬停反馈 */
+    html.profile-tv .web-mobile-tabs,
+    html.profile-tv .docker-filters,
+    html.profile-tv .hdr-link-pill,
+    html.profile-tv .svc-open-a,
+    html.profile-tv #modalMask { display: none !important; }
+    html.profile-tv .web-power-card,
+    html.profile-tv .ha-uni-card,
+    html.profile-tv .srv-compact,
+    html.profile-tv .net-pill,
+    html.profile-tv .mihomo-body,
+    html.profile-tv .svc-card,
+    html.profile-tv .dk-item { cursor: default !important; }
+    html.profile-tv .ha-uni-card:hover,
+    html.profile-tv .srv-compact:hover,
+    html.profile-tv .net-pill:hover,
+    html.profile-tv .svc-card:hover,
+    html.profile-tv .dk-item:hover { border-color: transparent; }
+
+    /* TV 顶栏：放大时钟与核心环境条（3米远距清晰可读） */
+    html.profile-tv .web-topbar { padding: 8px 18px; border-radius: 14px; }
+    html.profile-tv .web-top-left > * + * { margin-left: 18px; }
+    html.profile-tv .web-clock-block > * + * { margin-left: 14px; }
+    html.profile-tv .web-clock { font-size: 44px; font-weight: 300; }
+    html.profile-tv .web-date-txt { font-size: 16px; }
+    html.profile-tv .web-weather-pill { padding: 6px 14px; font-size: 15px; border-radius: 10px; }
+    html.profile-tv .web-weather-pill > * + * { margin-left: 9px; }
+    html.profile-tv .web-w-temp { font-size: 20px; }
+    html.profile-tv .web-top-right .badge { font-size: 14px; padding: 4px 13px; }
+
+    /* TV 顶部大字情境事件接管条 */
+    html.profile-tv .web-events-banner { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 7px; }
+    html.profile-tv .web-ev-pill { padding: 9px 16px; border-radius: 12px; border-width: 2px; }
+    html.profile-tv .web-ev-title { font-size: 22px; font-weight: 700; }
+    html.profile-tv .web-ev-sub { font-size: 15px; margin-left: 10px; }
+    html.profile-tv .web-ev-pill .badge { font-size: 14px; padding: 4px 12px; }
+
+    /* TV 24 列 × 4 行全弹性比例锁高（杜绝底部溢出） */
+    html.profile-tv .web-grid {
+      grid-template-rows: minmax(0, 1.00fr) minmax(0, 0.84fr) minmax(0, 1.06fr) minmax(0, 1.92fr);
+      gap: 7px;
+    }
+    html.profile-tv .web-shell.has-events .web-grid {
+      grid-template-rows: minmax(0, 0.94fr) minmax(0, 0.80fr) minmax(0, 1.00fr) minmax(0, 1.82fr);
       gap: 6px;
     }
-    .tv-shell.has-alert .tv-bento {
-      grid-template-rows: minmax(0, 0.84fr) minmax(0, 0.94fr) minmax(0, 0.84fr) minmax(0, 1.58fr) minmax(0, 2.42fr);
-      gap: 5px;
-    }
-    #viewTv .ring-pct { font-size: 14px; }
-    #viewTv .ring-lbl { font-size: 12px; margin-top: 3px; }
-    .tv-wan-box { position: relative; flex: 1; min-height: 82px; margin-top: 2px; }
-    .tv-wan-box svg { width: 100%; height: 100%; display: block; overflow: visible; }
-    .tv-shell.has-alert .b-tile { padding: 6px 10px; }
-    .tv-shell.has-alert .bt-val.lg { font-size: 30px; }
-    .tv-shell.has-alert .tv-clock-num { font-size: 44px; }
-    .b-tile {
-      background: var(--bg-card); border: 1px solid var(--border-hairline); border-radius: 11px;
-      padding: 7px 10px; display: flex; flex-direction: column; justify-content: space-between;
-      min-width: 0; min-height: 0; overflow: hidden;
-    }
-    .b-tile.hi-ok { background: var(--status-ok-bg); border-color: var(--status-ok); }
-    .b-tile.hi-warn { background: var(--status-warn-bg); border-color: var(--status-warn); }
-    .b-tile.hi-err { background: var(--status-err-bg); border-color: var(--status-err); }
-    .span-2 { grid-column: span 4; }
-    .span-5-24 { grid-column: span 5; }
-    .span-3 { grid-column: span 6; }
-    .span-4 { grid-column: span 8; }
-    .span-12 { grid-column: 1 / -1; }
+    html.profile-tv .card { padding: 8px 13px; border-radius: 13px; overflow: hidden; }
+    html.profile-tv .card-header { margin-bottom: 5px; }
+    html.profile-tv .card-title { font-size: 14.5px; }
+    html.profile-tv .badge { font-size: 12.5px; padding: 2.5px 9px; }
 
-    .bt-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
-    .bt-tag { font-size: 13px; font-weight: 600; padding: 1.5px 7.5px; border-radius: 999px; }
-    .bt-val { font-size: 26px; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .bt-val.lg { font-size: 34px; letter-spacing: -1px; }
-    .bt-sub { font-size: 13.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .bt-kv { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; font-variant-numeric: tabular-nums; }
-    .bt-kv span:first-child { color: var(--text-muted); }
-    .bt-kv strong { color: var(--text-primary); font-weight: 600; }
+    /* TV Row 1：电力、气象、Mihomo、节气远距放大 */
+    html.profile-tv .p-big-num { font-size: 36px; }
+    html.profile-tv .p-unit { font-size: 14px; }
+    html.profile-tv .power-bills { font-size: 13px; }
+    html.profile-tv .elec-micro { padding: 3.5px 8px; font-size: 12.5px; }
+    html.profile-tv .weather-range-num { font-size: 18px; }
+    html.profile-tv .web-fc-box { font-size: 13px; padding: 6px 9px; }
+    html.profile-tv .web-fc-box strong { font-size: 14.5px; }
+    html.profile-tv .mihomo-top { font-size: 13px; }
+    html.profile-tv .mihomo-node { font-size: 19px; }
+    html.profile-tv .mihomo-rates { font-size: 15px; }
+    html.profile-tv .mihomo-foot { font-size: 12.5px; }
+    html.profile-tv .solar-top { font-size: 13.5px; }
+    html.profile-tv .solar-quote { font-size: 16px !important; line-height: 1.38; }
+    html.profile-tv .year-progress-meta { font-size: 12.5px; }
 
-    .tv-clock-num {
-      display: inline-flex; align-items: center;
-      font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 50px; font-weight: 300; line-height: 0.92; letter-spacing: 0; font-variant-numeric: tabular-nums;
-    }
-    .tv-fc-mini-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; flex: 1; min-height: 0; margin-top: 4px; }
-    .tv-fc-mini { padding: 4px 7px; border-radius: 8px; background: var(--bg-card-subtle); display: flex; flex-direction: column; justify-content: space-between; font-variant-numeric: tabular-nums; }
-    .tv-unifi-2x2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, 1fr); gap: 5px; height: 100%; }
-    .tv-u-mini { padding: 5px 8px; border-radius: 8px; background: var(--bg-card-subtle); display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
-    .tv-u-mini.down { background: var(--status-err-bg); border: 1px solid var(--status-err); }
+    /* TV Row 2：7 台全屋设备远距放大 */
+    html.profile-tv .ha-uni-card { padding: 7px 10px; }
+    html.profile-tv .ha-uni-head { font-size: 13px; }
+    html.profile-tv .ha-uni-main { font-size: 23px; }
+    html.profile-tv .ha-uni-main.is-idle { font-size: 20px; }
+    html.profile-tv .ha-uni-foot,
+    html.profile-tv .ha-uni-foot-split { font-size: 12.5px; }
+    html.profile-tv .room-line { font-size: 13px; }
+    html.profile-tv .room-line .rh { font-size: 12px; }
+    html.profile-tv .filter-head { font-size: 12.5px; }
+    html.profile-tv .p-tag-ok, html.profile-tv .p-tag-warn { font-size: 12px; }
 
-    /* TV Row 5 整行 12 列全宽大号服务与 NAS 容器方块（紧凑锁高防溢出） */
-    .tv-dk-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; flex: 1; min-height: 0; align-content: stretch; margin-top: 5px; }
-    .tv-dk-pill {
-      padding: 4px 8px; border-radius: 7px; background: var(--bg-card-subtle);
-      display: flex; align-items: center; justify-content: space-between; font-size: 14.5px; color: var(--text-primary); min-width: 0;
-    }
-    .tv-dk-left { display: flex; align-items: center; min-width: 0; }
-    .tv-dk-left > * + * { margin-left: 5px; }
-    .tv-dk-left span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
-    .tv-dk-meta { font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: 5px; flex-shrink: 0; }
-    .tv-dk-pill.down { background: var(--status-err-bg); color: var(--status-err); font-weight: 600; }
-    .tv-dk-pill.down .dk-dot { background: var(--status-err); }
-    .tv-dk-pill.down .tv-dk-meta { color: var(--status-err); }
-    .tv-dk-pill.warn { background: var(--status-warn-bg); color: var(--status-warn); font-weight: 600; }
-    .tv-dk-pill.warn .dk-dot { background: var(--status-warn); }
-    .tv-dk-pill.warn .tv-dk-meta { color: var(--status-warn); }
-    .tv-dk-pill.stopped { background: var(--bg-card); border: 1px solid var(--border-hairline); color: var(--text-muted); }
-    .tv-dk-pill.stopped .dk-dot { background: var(--text-muted); }
+    /* TV Row 3：双主机圆环 + WAN 1h + UniFi 2×2 远距放大 */
+    html.profile-tv .srv-name-wrap { font-size: 13.5px; }
+    html.profile-tv .srv-meta { font-size: 12.5px; }
+    html.profile-tv .ring-pct { font-size: 14px; }
+    html.profile-tv .ring-lbl { font-size: 12.5px; margin-top: 2px; }
+    html.profile-tv .vps-quota-row { font-size: 12.5px; }
+    html.profile-tv .wan-head { font-size: 13px; }
+    html.profile-tv .wan-rates { font-size: 15px; }
+    html.profile-tv .wan-chart-box { min-height: 68px; }
+    html.profile-tv .wan-axis { font-size: 12px; }
+    html.profile-tv .net-top { font-size: 13px; }
+    html.profile-tv .net-top-meta { font-size: 12px; }
+    html.profile-tv .net-hero-val { font-size: 16px; }
+    html.profile-tv .net-hero-lbl { font-size: 12px; }
+    html.profile-tv .net-right { font-size: 12.5px; }
+    html.profile-tv .net-temp { font-size: 12.5px; }
+
+    /* TV Row 4：线上服务与拉伸铺满的 NAS 容器矩阵 */
+    html.profile-tv .svc-card { padding: 6px 11px; }
+    html.profile-tv .svc-name { font-size: 14.5px; }
+    html.profile-tv .svc-ping { font-size: 13.5px; }
+    html.profile-tv .svc-ping-lbl { font-size: 12px; }
+    html.profile-tv .rt-bars-wrap { height: 17px; }
+    html.profile-tv .rt-meta-row { font-size: 12.5px; }
+    html.profile-tv .docker-area { overflow: hidden; margin-top: 6px; }
+    html.profile-tv .docker-grid { gap: 5px; }
+    html.profile-tv .docker-grid.fill-stretch { grid-auto-rows: minmax(0, 1fr); }
+    html.profile-tv .dk-name { font-size: 14px; font-weight: 500; }
+    html.profile-tv .dk-probe-tag { font-size: 12.5px; }
 
     /* ==========================================================================
        720P 物理帧缓冲（外贸盒子 1280x720 无缩放原生锐利布局，保障字体 >= 12px 物理像素）
@@ -969,12 +1018,15 @@
       width: 100vw; height: 100vh; height: 100dvh; position: relative; left: 0; top: 0;
     }
     html.native-720p .sleep-overlay { width: 100vw; height: 100vh; right: auto; bottom: auto; }
-    html.native-720p .sleep-clock { font-size: 104px; }
-    html.native-720p .sleep-date { font-size: 17px; margin-top: 10px; }
-    html.native-720p .sleep-title { font-size: 30px; margin-top: 28px; }
-    html.native-720p .sleep-divider { margin: 26px 0 20px 0; }
-    html.native-720p .sleep-tomorrow-main { font-size: 22px; }
-    html.native-720p .sleep-tomorrow-tip { font-size: 15px; }
+    html.native-720p .sleep-clock { font-size: 132px; }
+    html.native-720p .sleep-date { font-size: 21px; margin-top: 10px; }
+    html.native-720p .sleep-title { font-size: 40px; margin-top: 22px; }
+    html.native-720p .sleep-divider { margin: 22px 0 18px 0; }
+    html.native-720p .sleep-tomorrow-label { font-size: 17px; }
+    html.native-720p .sleep-tomorrow-main { font-size: 34px; }
+    html.native-720p .sleep-tomorrow-tip { font-size: 20px; margin-top: 10px; }
+    html.native-720p .sleep-vitals { font-size: 16px; margin-top: 18px; padding: 8px 18px; }
+    html.native-720p .sleep-alert-corner { font-size: 22px; bottom: 20px; }
 
     html.native-720p .photo-top-bar { top: 14px; left: 18px; right: 18px; }
     html.native-720p .photo-tag { padding: 5px 12px; font-size: 14px; }
@@ -1011,63 +1063,136 @@
     html.native-720p .fu-card-d { font-size: 20px; }
     html.native-720p .fu-bottom { font-size: 15px; padding: 10px 16px; }
 
-    html.native-720p #viewTv { padding: 8px 10px; height: 100vh; height: 100dvh; max-height: 100vh; }
-    html.native-720p .tv-shell > * + * { margin-top: 4px; }
-    html.native-720p .tv-alert-card { padding: 5px 10px; border-radius: 9px; }
-    html.native-720p .tv-ac-main { font-size: 18px; }
-    html.native-720p .tv-ac-sub { font-size: 12px; }
-    html.native-720p .tv-ac-pill { font-size: 12px; padding: 2px 8px; }
-    html.native-720p .tv-bento {
-      gap: 4px;
-      grid-template-rows: minmax(0, 0.90fr) minmax(0, 0.96fr) minmax(0, 0.84fr) minmax(0, 1.74fr) minmax(0, 2.56fr);
-    }
-    html.native-720p .tv-shell.has-alert .tv-bento {
-      gap: 4px;
-      grid-template-rows: minmax(0, 0.84fr) minmax(0, 0.90fr) minmax(0, 0.80fr) minmax(0, 1.62fr) minmax(0, 2.42fr);
-    }
-    html.native-720p .b-tile { padding: 4px 7px; border-radius: 8px; }
-    html.native-720p .tv-clock-num { font-size: 36px; letter-spacing: 0; }
-    html.native-720p .tv-wan-box { min-height: 54px; }
-    html.native-720p #viewTv .ring-pct { font-size: 12px; }
-    html.native-720p .bt-head { font-size: 12px; }
-    html.native-720p .bt-tag { font-size: 12px; padding: 1px 6px; }
-    html.native-720p .bt-val { font-size: 19px; }
-    html.native-720p .bt-val.lg { font-size: 24px; }
-    html.native-720p .bt-sub { font-size: 12px; }
-    html.native-720p .bt-kv { font-size: 12px; }
-    html.native-720p .tv-fc-mini { padding: 3px 5px; }
-    html.native-720p .ring-pct { font-size: 12px; }
-    html.native-720p .ring-pct small { font-size: 9.5px; }
-    html.native-720p .ring-lbl { font-size: 12px; margin-top: 1px; }
-    html.native-720p .vps-quota-row { font-size: 12px; }
-    html.native-720p .wan-axis { font-size: 11px; }
-    html.native-720p .tv-u-mini { padding: 3px 6px; }
-    html.native-720p .tv-u-mini .tv-u-extra-hide { display: none; }
-    html.native-720p .tv-dk-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-top: 4px; }
-    html.native-720p .tv-dk-pill { padding: 2.5px 6px; border-radius: 6px; font-size: 12.5px; }
-    html.native-720p .tv-dk-meta { font-size: 12px; }
+    /* TV 720P 物理直出紧凑保底（字号 >= 12px 物理像素，不滚动不溢出） */
+    html.profile-tv.native-720p .web-shell { padding: 6px 8px; }
+    html.profile-tv.native-720p .web-shell > * + * { margin-top: 4px; }
+    html.profile-tv.native-720p .web-topbar { padding: 4px 10px; border-radius: 9px; }
+    html.profile-tv.native-720p .web-clock { font-size: 30px; }
+    html.profile-tv.native-720p .web-date-txt { font-size: 12px; }
+    html.profile-tv.native-720p .web-weather-pill { padding: 3px 8px; font-size: 12px; }
+    html.profile-tv.native-720p .web-w-temp { font-size: 15px; }
+    html.profile-tv.native-720p .web-top-right .badge { font-size: 12px; padding: 2px 8px; }
+    html.profile-tv.native-720p .web-ev-pill { padding: 5px 10px; }
+    html.profile-tv.native-720p .web-ev-title { font-size: 16px; }
+    html.profile-tv.native-720p .web-ev-sub { font-size: 12px; }
+    html.profile-tv.native-720p .web-grid { gap: 4px; }
+    html.profile-tv.native-720p .card { padding: 5px 8px; border-radius: 9px; }
+    html.profile-tv.native-720p .card-header { margin-bottom: 3px; }
+    html.profile-tv.native-720p .card-title { font-size: 12px; }
+    html.profile-tv.native-720p .badge { font-size: 12px; padding: 1px 6px; }
+    html.profile-tv.native-720p .p-big-num { font-size: 24px; }
+    html.profile-tv.native-720p .p-unit { font-size: 12px; }
+    html.profile-tv.native-720p .power-bills { font-size: 12px; }
+    html.profile-tv.native-720p .power-spark-wrap { height: 18px; margin: 1px 0; }
+    html.profile-tv.native-720p .elec-micro { padding: 1.5px 5px; font-size: 12px; }
+    html.profile-tv.native-720p .weather-range-num { font-size: 14px; }
+    html.profile-tv.native-720p .web-fc-box { padding: 3px 5px; font-size: 12px; }
+    html.profile-tv.native-720p .web-fc-box strong { font-size: 12.5px; }
+    html.profile-tv.native-720p .mihomo-body { padding: 5px 7px; }
+    html.profile-tv.native-720p .mihomo-top { font-size: 12px; }
+    html.profile-tv.native-720p .mihomo-node { font-size: 15px; }
+    html.profile-tv.native-720p .mihomo-rates { font-size: 12.5px; }
+    html.profile-tv.native-720p .mihomo-foot { font-size: 12px; }
+    html.profile-tv.native-720p .solar-card { padding: 5px 7px; }
+    html.profile-tv.native-720p .solar-top { font-size: 12px; }
+    html.profile-tv.native-720p .solar-quote { font-size: 12.5px !important; line-height: 1.25; }
+    html.profile-tv.native-720p .year-progress-meta { font-size: 12px; }
+    html.profile-tv.native-720p .web-ha-strip { gap: 4px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    html.profile-tv.native-720p .ha-uni-card { padding: 4px 6px; border-radius: 7px; }
+    html.profile-tv.native-720p .ha-uni-head { font-size: 12px; }
+    html.profile-tv.native-720p .ha-uni-main { font-size: 17px; }
+    html.profile-tv.native-720p .ha-uni-main.is-idle { font-size: 15px; }
+    html.profile-tv.native-720p .ha-uni-foot,
+    html.profile-tv.native-720p .ha-uni-foot-split,
+    html.profile-tv.native-720p .room-line,
+    html.profile-tv.native-720p .filter-head { font-size: 12px; }
+    html.profile-tv.native-720p .web-infra-strip { gap: 5px; }
+    html.profile-tv.native-720p .srv-compact,
+    html.profile-tv.native-720p .wan-wave-bar { padding: 4px 7px; }
+    html.profile-tv.native-720p .srv-name-wrap,
+    html.profile-tv.native-720p .srv-meta,
+    html.profile-tv.native-720p .ring-pct,
+    html.profile-tv.native-720p .ring-lbl,
+    html.profile-tv.native-720p .vps-quota-row,
+    html.profile-tv.native-720p .wan-head,
+    html.profile-tv.native-720p .net-top,
+    html.profile-tv.native-720p .net-right { font-size: 12px; }
+    html.profile-tv.native-720p .wan-rates { font-size: 12.5px; }
+    html.profile-tv.native-720p .wan-chart-box { min-height: 44px; }
+    html.profile-tv.native-720p .net-pill { padding: 3px 6px; }
+    html.profile-tv.native-720p .net-hero-val { font-size: 13px; }
+    html.profile-tv.native-720p .svc-card { padding: 3px 7px; }
+    html.profile-tv.native-720p .svc-name,
+    html.profile-tv.native-720p .svc-ping,
+    html.profile-tv.native-720p .rt-meta-row { font-size: 12px; }
+    html.profile-tv.native-720p .rt-bars-wrap { height: 11px; }
+    html.profile-tv.native-720p .docker-area { margin-top: 4px; }
+    html.profile-tv.native-720p .docker-grid { gap: 4px; }
+    html.profile-tv.native-720p .docker-grid.fill-stretch .dk-item { padding: 2px 6px; }
+    html.profile-tv.native-720p .dk-name { font-size: 12px; }
+    html.profile-tv.native-720p .dk-probe-tag { font-size: 12px; }
 
     /* ==========================================================================
-       23:00 纯黑助眠休息屏
+       23:00 纯黑助眠休息屏（仅画屏 Frame 与客厅 TV 启用｜大字远距护眼 + 睡前一眼摘要）
        ========================================================================== */
     .sleep-overlay {
-      position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 800; background: #000000; color: #a8a093;
+      position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 800; background: #000000; color: #b5ada0;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      opacity: 0; pointer-events: none; transition: opacity 1.2s ease;
+      opacity: 0; pointer-events: none; transition: opacity 1.2s ease; padding: 28px 36px;
     }
+    html.profile-web .sleep-overlay { display: none !important; }
     html.scaled-canvas .sleep-overlay { width: 1920px; height: 1080px; right: auto; bottom: auto; }
     [data-mode="sleep"] .sleep-overlay { opacity: 1; pointer-events: auto; }
-    .sleep-inner { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 960px; padding: 0 36px; transition: transform 2s ease; }
-    .sleep-clock { display: inline-flex; align-items: center; font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 152px; font-weight: 300; line-height: 0.96; letter-spacing: 0; color: #b7afa2; font-variant-numeric: tabular-nums; }
-    .sleep-date { margin-top: 16px; font-size: 21px; letter-spacing: 2px; color: #5d5850; }
-    .sleep-title { margin-top: 48px; font-family: "Songti SC", "STSong", serif; font-size: 44px; letter-spacing: 4px; color: #cdc5b8; }
-    .sleep-divider { width: 140px; height: 1px; background: #23211e; margin: 42px 0 34px 0; }
-    .sleep-tomorrow-label { font-size: 16px; letter-spacing: 2.5px; color: #625d54; margin-bottom: 12px; }
-    .sleep-tomorrow-main { display: flex; align-items: baseline; justify-content: center; font-size: 30px; font-weight: 300; color: #a69e90; }
-    .sleep-tomorrow-main > * + * { margin-left: 22px; }
-    .sleep-tomorrow-tip { margin-top: 14px; font-size: 18px; color: #676158; }
-    .sleep-alert-corner { position: absolute; left: 36px; right: 36px; bottom: 28px; text-align: center; font-size: 20px; font-weight: 600; color: #d16852; display: none; }
+    .sleep-inner {
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+      max-width: 1320px; width: 100%; padding: 0 28px; transition: transform 2s ease;
+    }
+    .sleep-clock {
+      display: inline-flex; align-items: center;
+      font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif;
+      font-size: 204px; font-weight: 300; line-height: 0.94; letter-spacing: 0;
+      color: #c8c0b2; font-variant-numeric: tabular-nums;
+    }
+    .sleep-date { margin-top: 16px; font-size: 30px; letter-spacing: 2.5px; color: #787166; font-weight: 400; }
+    .sleep-title {
+      margin-top: 38px; font-family: "Songti SC", "STSong", "Noto Serif SC", serif;
+      font-size: 62px; letter-spacing: 5px; color: #dbd3c6; line-height: 1.2;
+    }
+    .sleep-divider { width: 190px; height: 1px; background: #292622; margin: 36px 0 30px 0; }
+    .sleep-tomorrow-label { font-size: 23px; letter-spacing: 3px; color: #7d766b; margin-bottom: 14px; font-weight: 500; }
+    .sleep-tomorrow-main {
+      display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap;
+      font-size: 50px; font-weight: 400; color: #cfc7b9; font-variant-numeric: tabular-nums; line-height: 1.2;
+    }
+    .sleep-tomorrow-main > * + * { margin-left: 30px; }
+    .sleep-tomorrow-tip { margin-top: 16px; font-size: 29px; color: #8c8478; font-weight: 400; line-height: 1.35; }
+    .sleep-vitals {
+      margin-top: 28px; padding: 11px 24px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.035); border: 1px solid #1e1c19;
+      display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap;
+      font-size: 21px; color: #7a7368; font-variant-numeric: tabular-nums;
+    }
+    .sleep-vitals:empty { display: none; }
+    .sleep-vitals > * + * { margin-left: 18px; }
+    .sleep-v-ok { color: #4c8c68; }
+    .sleep-v-warn { color: #c48436; }
+    .sleep-v-err { color: #c95547; }
+    .sleep-alert-corner {
+      position: absolute; left: 36px; right: 36px; bottom: 28px; text-align: center;
+      font-size: 28px; font-weight: 600; color: #dc725c; display: none; line-height: 1.35;
+    }
     .sleep-alert-corner.visible { display: block; }
+    @media (max-height: 920px) {
+      .sleep-clock { font-size: 168px; }
+      .sleep-date { font-size: 26px; margin-top: 12px; }
+      .sleep-title { font-size: 50px; margin-top: 28px; }
+      .sleep-divider { margin: 26px 0 22px 0; }
+      .sleep-tomorrow-label { font-size: 20px; margin-bottom: 10px; }
+      .sleep-tomorrow-main { font-size: 42px; }
+      .sleep-tomorrow-tip { font-size: 24px; margin-top: 12px; }
+      .sleep-vitals { font-size: 18px; margin-top: 22px; padding: 9px 20px; }
+      .sleep-alert-corner { font-size: 24px; bottom: 22px; }
+    }
   </style>
 </head>
 <body>
@@ -1084,13 +1209,14 @@
         <span id="sleepTomorrowPrecip">降水 --%</span>
       </div>
       <div class="sleep-tomorrow-tip" id="sleepTomorrowTip">祝你今夜好梦</div>
+      <div class="sleep-vitals" id="sleepVitals"></div>
     </div>
     <div class="sleep-alert-corner" id="sleepAlertCorner"></div>
   </section>
 
-  <!-- ==================== 1. WEB 端（100vh 24列对称 Bento 全屏驾驶舱 + 手机单列自适应） ==================== -->
+  <!-- ==================== 1. 统一弹性看板（Web PC/手机 + TV 远距共用 24列×4行 Bento） ==================== -->
   <main class="profile-view" id="viewWeb">
-    <div class="web-shell">
+    <div class="web-shell" id="webShell">
       <header class="web-topbar">
         <div class="web-top-left">
           <div class="web-clock-block">
@@ -1219,7 +1345,7 @@
             </div>
           </div>
           <div class="services-grid" id="webServicesGrid"></div>
-          <div id="webDockerArea" style="flex:1;overflow-y:auto;margin-top:8px;"></div>
+          <div class="docker-area" id="webDockerArea"></div>
         </article>
       </div>
     </div>
@@ -1309,14 +1435,6 @@
     </div>
   </main>
 
-  <!-- ==================== 3. TV 端（65寸4K 24列 Bento 极致积木小方块矩阵） ==================== -->
-  <main class="profile-view fixed-canvas" id="viewTv">
-    <div class="tv-shell">
-      <div class="tv-alert-strip" id="tvAlertStrip"></div>
-      <section class="tv-bento" id="tvBento"></section>
-    </div>
-  </main>
-
   <script>
     var PROFILE = (function () {
       var m = /[?&]profile=(web|frame|tv)(?:&|$)/i.exec(window.location.search || "");
@@ -1324,6 +1442,10 @@
     })();
     var SIMULATE = (function () {
       var m = /[?&]simulate=([a-z0-9_]+)(?:&|$)/i.exec(window.location.search || "");
+      return m ? m[1].toLowerCase() : "";
+    })();
+    var PREVIEW_MODE = (function () {
+      var m = /[?&]preview=(day|night|sleep)(?:&|$)/i.exec(window.location.search || "");
       return m ? m[1].toLowerCase() : "";
     })();
 
@@ -1382,19 +1504,23 @@
       return (Number(p[0]) || 0) * 60 + (Number(p[1]) || 0);
     }
     function resolveAutoMode(now) {
+      if (PREVIEW_MODE) {
+        return (PROFILE === "web" && PREVIEW_MODE === "sleep") ? "night" : PREVIEW_MODE;
+      }
       var cur = now.getHours() * 60 + now.getMinutes();
       var dMin = parseHHMM(uiConfig.day_start, "07:00");
       var nMin = parseHHMM(uiConfig.night_start, "20:00");
       var sMin = parseHHMM(uiConfig.sleep_start, "23:00");
-      if (cur >= sMin || cur < dMin) return "sleep";
+      if (cur >= sMin || cur < dMin) return PROFILE === "web" ? "night" : "sleep";
       if (cur >= nMin) return "night";
       return "day";
     }
     function applyVisualMode(mode, now) {
       var root = document.documentElement;
-      root.setAttribute("data-mode", mode);
-      root.setAttribute("data-theme", mode === "day" ? "paper-day" : "night-oled");
-      if (mode === "sleep") {
+      var effectiveMode = (PROFILE === "web" && mode === "sleep") ? "night" : mode;
+      root.setAttribute("data-mode", effectiveMode);
+      root.setAttribute("data-theme", effectiveMode === "day" ? "paper-day" : "night-oled");
+      if (effectiveMode === "sleep") {
         var cur = now.getHours() * 60 + now.getMinutes();
         var late = cur >= 23 * 60 + 30 || cur < 5 * 60;
         document.getElementById("sleepTitle").textContent = late ? (uiConfig.sleep_title_late || "已经很晚了，早点睡吧") : (uiConfig.sleep_title || "夜深了，该准备休息了");
@@ -1421,7 +1547,7 @@
       var lunar = dn && dn.lunar ? ("农历" + dn.lunar) : "";
       var dateWithLunar = lunar ? (dateStr + " · " + lunar) : dateStr;
 
-      ["webClock", "fbClock", "sleepClock", "tvClockNum"].forEach(function (id) {
+      ["webClock", "fbClock", "sleepClock"].forEach(function (id) {
         var el = document.getElementById(id); if (el) el.innerHTML = hmHtml;
       });
       var fgH = document.getElementById("fgClockH"), fgM = document.getElementById("fgClockM");
@@ -1435,7 +1561,7 @@
       var elFuClock = document.getElementById("fuClock");
       if (elFuClock) elFuClock.textContent = hm + " · " + dateStr;
       var elSleepDate = document.getElementById("sleepDate");
-      if (elSleepDate) elSleepDate.textContent = dateStr;
+      if (elSleepDate) elSleepDate.textContent = dateWithLunar;
 
       if (now.getHours() === 4 && now.getMinutes() === 0 && now.getSeconds() < 3) window.location.reload();
       applyVisualMode(resolveAutoMode(now), now);
@@ -1840,7 +1966,7 @@
     }
 
     function openServiceModal(idx) {
-      if (!lastData || !lastData.services) return;
+      if (PROFILE !== "web" || !lastData || !lastData.services) return;
       var s = (lastData.services.items || [])[idx];
       if (!s) return;
       var cardEl = document.querySelector("#modalMask .modal-card");
@@ -1853,7 +1979,7 @@
     }
 
     function openPowerModal() {
-      if (!lastData || !lastData.home_assistant) return;
+      if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
       var ha = lastData.home_assistant;
       var hist = ha.power_history || [];
       var maxP = hist.length ? Math.max.apply(null, hist) : "--";
@@ -1880,7 +2006,7 @@
     }
 
     function openDeviceModal(idx) {
-      if (!lastData || !lastData.home_assistant) return;
+      if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
       var d = (lastData.home_assistant.devices || [])[idx];
       if (!d) return;
       var rows = [["设备名称", d.name], ["类型", d.type || "standard"]];
@@ -1915,7 +2041,7 @@
     }
 
     function openServerModal(idx) {
-      if (!lastData || !lastData.servers) return;
+      if (PROFILE !== "web" || !lastData || !lastData.servers) return;
       var n = (lastData.servers.items || [])[idx];
       if (!n) return;
       var rows = [
@@ -1961,7 +2087,7 @@
     }
 
     function openMihomoModal() {
-      if (!lastData || !lastData.mihomo) return;
+      if (PROFILE !== "web" || !lastData || !lastData.mihomo) return;
       var m = lastData.mihomo;
       var rows = [
         ["运行状态", m.status === "ok" ? "正常代理中" : (m.error || m.status || "未配置")],
@@ -1984,7 +2110,7 @@
     }
 
     function openNetDeviceModal(idx) {
-      if (!lastData || !lastData.network) return;
+      if (PROFILE !== "web" || !lastData || !lastData.network) return;
       var d = (lastData.network.devices || [])[idx];
       if (!d) return;
       var rows = [
@@ -2009,7 +2135,7 @@
     }
 
     function openContainerModal(idx) {
-      if (!lastData || !lastData.containers) return;
+      if (PROFILE !== "web" || !lastData || !lastData.containers) return;
       var c = (lastData.containers.items || [])[idx];
       if (!c) return;
       var acts = [], u = pickBestUrl(c);
@@ -2073,21 +2199,28 @@
       var dk = lastData.containers || {}, list = dk.items || [];
       var area = document.getElementById("webDockerArea"), filters = document.getElementById("webDockerFilters");
       if (!list.length) { if (filters) filters.style.display = "none"; area.innerHTML = ""; return; }
-      if (filters) filters.style.display = "flex";
+      if (filters) filters.style.display = PROFILE === "tv" ? "none" : "flex";
+      var activeFilter = PROFILE === "tv" ? "all" : dkFilter;
       var filtered = list.filter(function (c) {
-        if (dkFilter === "all") return true;
-        if (dkFilter === "issue") return c.level === "down" || c.level === "warn";
-        if (dkFilter === "probe") return c.http_ok === true || c.http_ok === false;
-        return c.level === dkFilter;
+        if (activeFilter === "all") return true;
+        if (activeFilter === "issue") return c.level === "down" || c.level === "warn";
+        if (activeFilter === "probe") return c.http_ok === true || c.http_ok === false;
+        return c.level === activeFilter;
       });
       if (!filtered.length) { area.innerHTML = '<div class="empty-hint">当前分类下无容器</div>'; return; }
-      area.innerHTML = '<div class="docker-grid">' + filtered.map(function (c) {
+      var is720p = document.documentElement.classList.contains("native-720p");
+      var renderItems = PROFILE === "tv" ? filtered.slice(0, is720p ? 30 : 36) : filtered;
+      // 智能弹性铺满：全量/多行（>12项，即 >=3 行）自动均分拉伸铺满底部零留白；仅剩 1~2 行时保持自然行高不变形
+      var shouldStretch = renderItems.length > 12;
+      area.innerHTML = '<div class="docker-grid' + (shouldStretch ? ' fill-stretch' : '') + '">' + renderItems.map(function (c) {
         var origIdx = list.indexOf(c);
         var cls = c.level === "down" ? "down" : (c.level === "warn" ? "warn" : (c.level === "stopped" ? "stopped" : ""));
         var bestUrl = pickBestUrl(c);
         var pTag = fmtDkProbeTag(c);
         var pHtml = pTag ? '<span class="dk-probe-tag">' + esc(pTag) + '</span>' : '';
-        var linkIcon = bestUrl ? '<a class="svc-open-a" href="' + esc(bestUrl) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="打开 ' + esc(bestUrl) + '">' + extIconSVG() + '</a>' : '';
+        var linkIcon = (PROFILE === "web" && bestUrl)
+          ? '<a class="svc-open-a" href="' + esc(bestUrl) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="打开 ' + esc(bestUrl) + '">' + extIconSVG() + '</a>'
+          : '';
         return '<div class="dk-item ' + cls + '" onclick="openContainerModal(' + origIdx + ')" title="' + esc(c.name + ": " + (c.status_text || c.state)) + '">' +
           '<div class="dk-left"><span class="dk-dot"></span><span class="dk-name">' + esc(c.label) + '</span></div>' +
           '<div class="dk-right">' + pHtml + linkIcon + '</div></div>';
@@ -2193,7 +2326,9 @@
 
       var events = (data.events || []).filter(function (e) { return e.takeover !== "none"; });
       var evBanner = document.getElementById("webEventsBanner");
+      var webShell = document.getElementById("webShell");
       if (events.length) {
+        if (webShell) webShell.classList.add("has-events");
         evBanner.classList.add("visible");
         evBanner.innerHTML = events.map(function (e) {
           var cls = e.level === "err" ? "ev-err" : (e.level === "warn" ? "ev-warn" : "ev-ok");
@@ -2201,7 +2336,11 @@
           return '<div class="web-ev-pill ' + cls + '"><div><span class="web-ev-title">' + esc(e.title) + '：' + esc(e.headline) + '</span>' +
             '<span class="web-ev-sub">' + esc(e.detail) + '</span></div><span class="badge ' + bCls + '">' + esc(e.badge) + '</span></div>';
         }).join("");
-      } else { evBanner.classList.remove("visible"); evBanner.innerHTML = ""; }
+      } else {
+        if (webShell) webShell.classList.remove("has-events");
+        evBanner.classList.remove("visible");
+        evBanner.innerHTML = "";
+      }
 
       var qLinks = data.quick_links || [], haLink = qLinks.find(function (l) { return l.name.indexOf("Home Assistant") >= 0; });
       var haLinkHtml = haLink ? '<a class="hdr-link-pill" href="' + esc(pickBestUrl(haLink)) + '" target="_blank" rel="noopener noreferrer"><span>HA</span>' + extIconSVG() + '</a>' : '';
@@ -2217,7 +2356,12 @@
         ha.month_usage_kwh ? "本月 " + ha.month_usage_kwh.replace(" kWh", "度") : "",
         ha.month_short, ha.year_charge_short
       ].filter(Boolean).join(" · ");
-      document.getElementById("webPowerSparkWrap").innerHTML = buildPowerSparkSVG(ha.power_history || [], 34);
+      var isTv = PROFILE === "tv";
+      var is720p = document.documentElement.classList.contains("native-720p");
+      var sparkH = is720p ? 22 : (isTv ? 36 : 34);
+      var ringSz = is720p ? 42 : (isTv ? 58 : 52);
+      var wanH = is720p ? 50 : (isTv ? 76 : 68);
+      document.getElementById("webPowerSparkWrap").innerHTML = buildPowerSparkSVG(ha.power_history || [], sparkH);
 
       var elecItems = [
         ["电压", ha.voltage_v || "--"], ["电流", ha.current_a || "--"], ["PF", ha.pf || "--"],
@@ -2256,7 +2400,7 @@
           var u1 = fmtPctSafe(s.uptime_1d), u30 = fmtPctSafe(s.uptime_30d);
           var upRatio = [u1 ? ("24h " + u1) : "", u30 ? ("30d " + u30) : ""].filter(Boolean).join(" · ");
           return '<div class="svc-card clickable ' + cardCls + '" onclick="openServiceModal(' + idx + ')" title="点击查看 24h / 7天 / 30天 详情"><div class="svc-top-row"><div class="svc-left"><span class="svc-led ' + ledCls + '"></span><span class="svc-name">' + esc(s.name) + '</span></div>' +
-            '<div class="svc-right">' + buildDualPingHtml(s, false) + linkBtn + '</div></div>' +
+            '<div class="svc-right">' + buildDualPingHtml(s, is720p) + linkBtn + '</div></div>' +
             '<div class="rt-bars-wrap">' + rtInfo.bars + '</div>' +
             '<div class="rt-meta-row"><span>' + esc(rtInfo.spanLabel) + '</span><span>' + esc(upRatio) + '</span></div></div>';
         }).join("");
@@ -2317,9 +2461,9 @@
         return '<div class="srv-compact" style="flex:1;" onclick="openServerModal(' + sIdx + ')"><div class="srv-head"><div class="srv-name-wrap"><span class="svc-led ' + (n.online ? "" : "off") + '"></span>' + esc(n.name) + '</div>' +
           '<div class="srv-meta">' + metas.join('<span>·</span>') + '</div></div>' +
           '<div class="srv-rings-grid">' +
-          buildRingGaugeHTML("CPU", n.cpu, "var(--bar-fill-cpu)", false, 52) +
-          buildRingGaugeHTML("内存", n.mem, "var(--bar-fill-mem)", !!n.mem_warn, 52) +
-          buildRingGaugeHTML("磁盘", n.disk, "var(--bar-fill-disk)", !!n.disk_warn, 52) +
+          buildRingGaugeHTML("CPU", n.cpu, "var(--bar-fill-cpu)", false, ringSz) +
+          buildRingGaugeHTML("内存", n.mem, "var(--bar-fill-mem)", !!n.mem_warn, ringSz) +
+          buildRingGaugeHTML("磁盘", n.disk, "var(--bar-fill-disk)", !!n.disk_warn, ringSz) +
           '</div>' + (quotaHtml || ('<div class="vps-quota-row"><span>' + esc(n.net || "实时在线") + '</span><span>' + esc(bottomRight) + '</span></div>')) + '</div>';
       }
       document.getElementById("webSrvNasSlot").innerHTML = renderSrvSlot(srvList[0], 0);
@@ -2333,9 +2477,9 @@
         var rxArr = net.wan_rx_history || [], txArr = net.wan_tx_history || [], tsArr = net.wan_ts_history || [];
         var pkS = fmtMbpsPeak(Math.max.apply(null, [0].concat(rxArr, txArr)));
         document.getElementById("webWanPeak").textContent = [net.wan_latency_ms != null ? net.wan_latency_ms + "ms" : "", pkS].filter(Boolean).join(" · ");
-        document.getElementById("webWanSvg").innerHTML = buildDualWaveSVG(rxArr, txArr, 68);
+        document.getElementById("webWanSvg").innerHTML = buildDualWaveSVG(rxArr, txArr, wanH);
         document.getElementById("webWanAxis").innerHTML = buildWanAxisLabels(tsArr).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join("");
-        bindWanHover();
+        if (!isTv) bindWanHover();
       } else wanBar.style.display = "none";
 
       document.getElementById("webNetArea").innerHTML = netList.length
@@ -2506,189 +2650,30 @@
     }
 
     /* ==========================================================================
-       RENDER PROFILE 3: TV 端（65寸4K 24列×5行 Bento 极致积木小方块矩阵）
+       统一调度、23:00 助眠屏睡前摘要与视口自适应
        ========================================================================== */
-    function renderTv(data) {
-      var w = data.weather || {}, ha = data.home_assistant || {}, devs = ha.devices || [];
-      var sum = data.summary || {}, dn = data.daily_note || {}, events = data.events || [];
-      var svc = data.services || {}, dk = data.containers || {}, srvList = (data.servers && data.servers.items) || [];
-      var net = data.network || {}, netList = net.devices || [];
-
-      var activeEvs = events.filter(function (e) { return e.takeover !== "none"; });
-      var stripEl = document.getElementById("tvAlertStrip");
-      var tvShell = stripEl.parentNode;
-      if (activeEvs.length) {
-        tvShell.classList.add("has-alert");
-        stripEl.classList.add("visible");
-        stripEl.innerHTML = activeEvs.slice(0, 3).map(function (e) {
-          var cls = (e.level === "err" ? "lv-err" : (e.level === "warn" ? "lv-warn" : "")) + (e.takeover === "full" ? " is-full" : "");
-          return '<div class="tv-alert-card ' + cls + '"><div><div style="font-size:14px;font-weight:700;color:var(--text-secondary);">' + esc(e.title) + '</div>' +
-            '<div class="tv-ac-main">' + esc(e.headline) + '</div><div class="tv-ac-sub">' + esc(e.detail) + '</div></div><div class="tv-ac-pill">' + esc(e.badge) + '</div></div>';
-        }).join("");
-      } else { tvShell.classList.remove("has-alert"); stripEl.classList.remove("visible"); stripEl.innerHTML = ""; }
-
-      var now = new Date();
-      var hh = String(now.getHours()).padStart(2, "0"), mm = String(now.getMinutes()).padStart(2, "0");
-      var dateStr = formatDateCN(now);
-
-      var airDev = devs.find(function (d) { return d.name === "室内空气"; }) || devs[0] || {};
-      var freshDev = devs.find(function (d) { return String(d.name || "").indexOf("新风") >= 0; });
-      var tdsDev = devs.find(function (d) { return String(d.name || "").indexOf("净水") >= 0; });
+    function renderSleepVitals(data) {
+      var el = document.getElementById("sleepVitals");
+      if (!el) return;
+      var ha = data.home_assistant || {}, devs = ha.devices || [], sum = data.summary || {};
+      var airDev = devs.find(function (d) { return d.name === "室内空气"; }) || {};
       var roomsDev = devs.find(function (d) { return d.type === "rooms"; });
-      var lr = roomsDev && roomsDev.rooms && roomsDev.rooms[0], rk = roomsDev && roomsDev.rooms && roomsDev.rooms[1];
-      var laundryDev = devs.find(function (d) { return d.type === "laundry"; });
-      var climateDev = devs.find(function (d) { return d.type === "climates"; });
-      var plugDev = devs.find(function (d) { return d.type === "plug"; });
-
+      var lr = roomsDev && roomsDev.rooms && roomsDev.rooms[0];
       var co2Si = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("co2") >= 0; });
-      var pmSi = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("pm2") >= 0; });
-
-      var is720p = document.documentElement.classList.contains("native-720p");
-      var ringSz = is720p ? 42 : 58;
-      var sparkH = is720p ? 24 : 30;
-      var wanH = is720p ? 58 : 88;
-
-      // Row 1 (12 cols): 时钟(3) + 气象温差与3日预报(3) + Mihomo代理(3) + 节气年度(3)
-      var mh = data.mihomo || {};
-      var mhOk = mh.status === "ok";
-      var mhDelayTag = mhOk && mh.delay_ms != null ? '<span class="bt-tag ' + (mh.delay_ms >= 350 ? "badge-warn" : "badge-ok") + '">' + mh.delay_ms + 'ms</span>' : '';
-      var row1 =
-        '<div class="b-tile span-3" style="justify-content:center;"><div class="tv-clock-num" id="tvClockNum">' + fmtClockHtml(hh, mm) + '</div>' +
-        '<div class="bt-sub" style="margin-top:5px;">' + esc(dateStr + (dn.lunar ? " · 农历" + dn.lunar : "")) + '</div></div>' +
-
-        '<div class="b-tile span-3"><div class="bt-head"><span>' + esc((w.city || "武汉") + " " + (w.condition || "--") + " " + (w.temp != null ? w.temp + "°" : "--")) + '</span><span>' + esc("温差 " + (w.today_min || "--") + "~" + (w.today_max || "--") + "°") + '</span></div>' +
-        '<div class="tv-fc-mini-grid">' +
-        (w.forecast || []).slice(0, 3).map(function (f) {
-          return '<div class="tv-fc-mini"><div class="bt-head" style="font-size:' + (is720p ? 12 : 13) + 'px;"><span>' + esc(f.label) + '</span><span>' + (f.precip_prob >= 30 ? f.precip_prob + '%' : '') + '</span></div>' +
-            '<div style="font-size:' + (is720p ? 13 : 14.5) + 'px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(f.condition) + '</div><div class="bt-sub" style="font-size:' + (is720p ? 12 : 13) + 'px;">' + esc(f.temp_min) + '~' + esc(f.temp_max) + '°</div></div>';
-        }).join("") + '</div></div>' +
-
-        '<div class="b-tile span-3"><div class="bt-head"><span>' + esc("Mihomo · " + (mh.group || "代理状态")) + '</span>' +
-        (mhOk ? ('<span class="bt-tag badge-ok">' + (mh.connections != null ? mh.connections : 0) + ' 连接</span>') : '<span class="bt-tag badge-muted">' + esc(mh.status === "auth_error" ? "需Secret" : "待接入") + '</span>') + '</div>' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;min-width:0;"><span class="bt-val" style="font-size:' + (is720p ? 17 : 21) + 'px;">' + esc(mhOk ? (mh.node || "--") : (mh.error || "未配置")) + '</span>' + mhDelayTag + '</div>' +
-        '<div class="bt-kv"><span class="wan-rx-val" style="font-weight:600;">↓ ' + esc(mhOk ? (mh.down_str || "0 KB/s") : "--") + '</span><strong class="wan-tx-val">↑ ' + esc(mhOk ? (mh.up_str || "0 KB/s") : "--") + '</strong></div></div>' +
-
-        '<div class="b-tile span-3"><div class="bt-head"><span>' + esc((dn.term || "节气") + " · 第" + (dn.term_day || "--") + "天") + '</span><span>年度 ' + esc(dn.year_progress || "--") + '%</span></div>' +
-        '<div style="font-family:\"Songti SC\",\"STSong\",serif;font-size:' + (is720p ? 13 : 15) + 'px;line-height:1.3;">“' + esc(dn.quote || "天地有常，于流转中安顿本心") + '”</div>' +
-        '<div class="progress-track"><div class="progress-fill fill-year" style="width:' + Math.min(100, dn.year_progress || 0) + '%"></div></div></div>';
-
-      // Row 2 (12 cols): 实时功率波形(3) + 今日电费/余额(3) + 电气参数(2) + 室内空气(2) + 新风机(2)
-      var balWarnCls = (ha.balance_num != null && ha.balance_num <= 5) ? "hi-warn" : "";
-      var row2 =
-        '<div class="b-tile span-3"><div class="bt-head"><span>全屋实时功率</span><span>' + esc([ha.voltage_v, ha.current_a].filter(Boolean).join(" · ")) + '</span></div>' +
-        '<div class="bt-val lg">' + esc(ha.power_w || "--") + ' <span style="font-size:' + (is720p ? 14 : 18) + 'px;font-weight:400;color:var(--text-secondary);">W</span></div>' +
-        '<div style="height:' + sparkH + 'px;">' + buildPowerSparkSVG(ha.power_history || [], sparkH) + '</div></div>' +
-
-        '<div class="b-tile span-3 ' + balWarnCls + '"><div class="bt-head"><span>今日用电与国网账单</span><span>' + esc(ha.account_balance || "") + '</span></div>' +
-        '<div class="bt-val">' + esc(ha.today_live_kwh || "--") + ' <span style="font-size:' + (is720p ? 13 : 16) + 'px;font-weight:500;color:var(--text-secondary);">' + esc(ha.today_live_cost ? ("约" + ha.today_live_cost) : "") + '</span></div>' +
-        '<div class="bt-kv"><span>昨日 ' + esc(ha.energy_today_kwh || "--") + '度 · 本月 ' + esc(ha.month_usage_kwh ? ha.month_usage_kwh.replace(" kWh", "度") : "--") + '</span><strong>' + esc([ha.month_short, ha.year_charge_short].filter(Boolean).join(" · ")) + '</strong></div></div>' +
-
-        '<div class="b-tile span-2"><div class="bt-head"><span>电表电气参数</span><span>' + esc(ha.freq_hz || "") + '</span></div>' +
-        '<div class="bt-kv"><span>功率因数</span><strong>' + esc(ha.pf || "--") + '</strong></div>' +
-        '<div class="bt-kv"><span>视在/无功</span><strong>' + esc([ha.apparent_va, ha.reactive_var].filter(Boolean).join(" / ") || "--") + '</strong></div>' +
-        '<div class="bt-kv"><span>总表读数</span><strong>' + esc(ha.total_ep_kwh || "--") + '</strong></div></div>' +
-
-        '<div class="b-tile span-2"><div class="bt-head"><span>室内空气</span><span class="bt-tag ' + (airDev.air_grade === "宜通风" ? "badge-warn" : "badge-ok") + '">' + esc(airDev.air_grade || "--") + '</span></div>' +
-        '<div class="bt-val lg">' + esc(airDev.main || "--") + '</div>' +
-        '<div class="bt-kv"><span>CO₂ ' + esc(co2Si ? co2Si.raw : "--") + '</span><strong>PM2.5 ' + esc(pmSi ? pmSi.raw : "--") + '</strong></div></div>' +
-
-        '<div class="b-tile span-2 ' + (freshDev && freshDev.warn ? "hi-warn" : (freshDev && freshDev.active ? "hi-ok" : "")) + '">' +
-        '<div class="bt-head"><span>新风机 300-G1</span><span>' + esc(freshDev && freshDev.mode_badge ? freshDev.mode_badge : "") + '</span></div>' +
-        '<div class="bt-val">' + esc(freshDev ? freshDev.main : "--") + '</div>' +
-        '<div class="bt-sub">' + esc(freshDev ? freshDev.sub : "") + '</div></div>';
-
-      // Row 3 (12 cols): 6 台独立设备方块 (各 span-2)
-      var tdsLv = resolveTdsLevel(tdsDev);
-      var row3 =
-        '<div class="b-tile span-2 ' + (tdsLv === "err" ? "hi-err" : (tdsLv === "warn" ? "hi-warn" : "")) + '"><div class="bt-head"><span>净水器 S1</span><span>' + esc(tdsDev ? tdsDev.purify_rate : "") + '</span></div>' +
-        '<div class="bt-val">' + esc(tdsDev ? tdsDev.main : "--") + '</div><div class="bt-sub">' + esc(tdsDev ? tdsDev.sub : "") + '</div></div>' +
-
-        '<div class="b-tile span-2 ' + (lr && lr.warn ? "hi-warn" : "") + '"><div class="bt-head"><span>客厅温湿度</span><span>' + esc(lr && lr.low_batt ? lr.low_batt : "舒适") + '</span></div>' +
-        '<div class="bt-val">' + esc(lr ? lr.temp : "--") + '</div><div class="bt-sub">湿度 ' + esc(lr ? lr.humidity : "--") + '</div></div>' +
-
-        '<div class="b-tile span-2 ' + (rk && rk.warn ? "hi-warn" : "") + '"><div class="bt-head"><span>网络柜温湿度</span><span>' + esc(rk && rk.low_batt ? rk.low_batt : "<38°") + '</span></div>' +
-        '<div class="bt-val">' + esc(rk ? rk.temp : "--") + '</div><div class="bt-sub">湿度 ' + esc(rk ? rk.humidity : "--") + '</div></div>' +
-
-        '<div class="b-tile span-2 ' + (laundryDev && laundryDev.alert_kind === "running" ? "hi-ok" : (laundryDev && laundryDev.alert_kind === "done" ? "hi-warn" : "")) + '"><div class="bt-head"><span>阳台洗烘</span></div>' +
-        '<div class="bt-val" style="font-size:' + (is720p ? 18 : 24) + 'px;">' + esc(laundryDev ? laundryDev.main : "--") + '</div><div class="bt-sub">' + esc(laundryDev ? laundryDev.sub : "") + '</div></div>' +
-
-        '<div class="b-tile span-2 ' + (climateDev && climateDev.active ? "hi-ok" : "") + '"><div class="bt-head"><span>全屋空调</span><span>' +
-        ((climateDev && climateDev.dots) || []).map(function (c) { return '<span class="c-dot ' + (c.on ? "on" : "") + '" style="display:inline-block;margin-left:3px;"></span>'; }).join("") + '</span></div>' +
-        '<div class="bt-val" style="font-size:' + (is720p ? 18 : 24) + 'px;">' + esc(climateDev ? climateDev.main : "--") + '</div><div class="bt-sub">' + esc(climateDev ? climateDev.sub : "") + '</div></div>' +
-
-        '<div class="b-tile span-2 ' + (plugDev && plugDev.active ? "hi-ok" : "") + '"><div class="bt-head"><span>智能插座</span></div>' +
-        '<div class="bt-val" style="font-size:' + (is720p ? 18 : 24) + 'px;">' + esc(plugDev ? plugDev.main : "--") + '</div><div class="bt-sub">' + esc(plugDev ? plugDev.sub : "") + '</div></div>';
-
-      // Row 4 (24 cols): QNAP 3圆环(5) + RackNerd VPS 3圆环与月配额(5) + WAN 1h波形(6) + UniFi 2×2(8)
-      var srvQ = srvList[0] || {}, srvV = srvList[1] || {};
-      var rxArr = net.wan_rx_history || [], txArr = net.wan_tx_history || [], tsArr = net.wan_ts_history || [];
-      var peakS = fmtMbpsPeak(Math.max.apply(null, [0].concat(rxArr, txArr)));
-      var qLoadClean = srvQ.load ? String(srvQ.load).replace("负载 ", "") : "";
-      var row4 =
-        '<div class="b-tile span-5-24"><div class="bt-head"><span>' + esc(srvQ.name || "NAS") + '</span>' + (srvQ.temp_c != null ? '<span class="net-temp ' + srvTempLevelClass(srvQ.temp_c) + '">' + srvQ.temp_c + '°C</span>' : '') + '</div>' +
-        '<div class="srv-rings-grid">' +
-        buildRingGaugeHTML("CPU", srvQ.cpu, "var(--bar-fill-cpu)", false, ringSz) +
-        buildRingGaugeHTML("内存", srvQ.mem, "var(--bar-fill-mem)", !!srvQ.mem_warn, ringSz) +
-        buildRingGaugeHTML("磁盘", srvQ.disk, "var(--bar-fill-disk)", !!srvQ.disk_warn, ringSz) +
-        '</div>' +
-        '<div class="bt-kv" style="font-size:' + (is720p ? 12 : 13) + 'px;"><span>' + esc(srvQ.net || "实时在线") + '</span><strong class="tv-u-extra-hide" style="font-weight:500;color:var(--text-secondary);">' + esc([qLoadClean, srvQ.uptime].filter(Boolean).join(" · ")) + '</strong></div></div>' +
-
-        '<div class="b-tile span-5-24"><div class="bt-head"><span>' + esc(srvV.name || "VPS") + '</span><span>' + esc([srvV.net, String(srvV.load || "").replace("负载 ", ""), is720p ? "" : srvV.uptime].filter(Boolean).join(" · ")) + '</span></div>' +
-        '<div class="srv-rings-grid">' +
-        buildRingGaugeHTML("CPU", srvV.cpu, "var(--bar-fill-cpu)", false, ringSz) +
-        buildRingGaugeHTML("内存", srvV.mem, "var(--bar-fill-mem)", !!srvV.mem_warn, ringSz) +
-        buildRingGaugeHTML("磁盘", srvV.disk, "var(--bar-fill-disk)", !!srvV.disk_warn, ringSz) +
-        '</div>' +
-        '<div class="vps-quota-row"><span>本月 ' + esc((srvV.month_tx || "") + " " + (srvV.month_rx || "")) + '</span><div class="vps-quota-bar"><div class="vps-quota-fill" style="width:' + Math.min(100, srvV.month_pct || 0) + '%"></div></div><span>' + esc((srvV.month_total || "--") + "/" + (srvV.month_limit_tb || "1.46TB")) + '</span></div></div>' +
-
-        '<div class="b-tile span-3"><div class="bt-head"><span>WAN 近 1 小时</span><span>' + esc([net.wan_latency_ms != null ? net.wan_latency_ms + "ms" : "", peakS, (!is720p && net.total_clients) ? net.total_clients + "终端" : ""].filter(Boolean).join(" · ")) + '</span></div>' +
-        '<div style="display:flex;align-items:baseline;font-size:' + (is720p ? 13.5 : 16) + 'px;font-weight:600;margin:1px 0;"><span class="wan-rx-val">↓ ' + esc(net.wan_rx || "0 Kbps") + '</span><span class="wan-tx-val" style="margin-left:12px;">↑ ' + esc(net.wan_tx || "0 Kbps") + '</span></div>' +
-        '<div class="tv-wan-box">' + buildDualWaveSVG(rxArr, txArr, wanH) + '<div class="wan-axis">' + buildWanAxisLabels(tsArr).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join("") + '</div></div></div>' +
-
-        '<div class="b-tile span-4" style="padding:' + (is720p ? 4 : 6) + 'px;"><div class="tv-unifi-2x2">' +
-        netList.slice(0, 4).map(function (d) {
-          var trHtml = d.temp_c != null
-            ? '<span class="net-temp ' + tempLevelClass(d.temp_c) + '">' + d.temp_c + '°</span>'
-            : (d.top_meta ? '<span class="tv-u-extra-hide" style="font-size:12.5px;font-weight:500;color:var(--text-muted);">' + esc(d.top_meta) + '</span>' : '');
-          return '<div class="tv-u-mini ' + (d.online ? "" : "down") + '"><div class="bt-head" style="font-size:' + (is720p ? 12 : 13.5) + 'px;"><span>' + esc(d.name) + '</span>' + trHtml + '</div>' +
-            '<div style="display:flex;justify-content:space-between;align-items:baseline;"><strong style="font-size:' + (is720p ? 13.5 : 16) + 'px;">' + esc(d.hero_val) + ' <span style="font-size:' + (is720p ? 12 : 12.5) + 'px;font-weight:400;color:var(--text-muted);">' + esc(d.hero_label) + '</span></strong>' +
-            '<span class="tv-u-extra-hide" style="font-size:13px;color:var(--text-secondary);">' + esc((d.right_lines || [])[0] || "") + '</span></div></div>';
-        }).join("") + '</div></div>';
-
-      // Row 5 (12 cols): 线上服务与大号 NAS 容器方块独享整行 100% 全宽
-      var svcItems = svc.items || [], dkItems = dk.items || [];
-      var anyInfraErr = (svc.down_count || 0) > 0 || (dk.down_count || 0) > 0 || (sum.nodes_down || 0) > 0;
-      var anyInfraWarn = !anyInfraErr && (dk.warn_count || 0) > 0;
-      var dkProbeText = dk.probe_total ? (" · 探活 " + (dk.probe_ok || 0) + "/" + dk.probe_total) : "";
-
-      var row5Full =
-        '<div class="b-tile span-12 ' + (anyInfraErr ? "hi-err" : (anyInfraWarn ? "hi-warn" : "")) + '">' +
-        '<div class="bt-head"><span>线上服务与 NAS 容器 (运行 ' + (dk.running || 0) + '/' + (dk.total || 0) + dkProbeText + (dk.stopped ? " · 停用 " + dk.stopped : "") + ')</span>' +
-        '<span class="bt-tag ' + (anyInfraErr ? "badge-err" : (anyInfraWarn ? "badge-warn" : "badge-ok")) + '">' +
-        (anyInfraErr ? "▲ 服务或容器异常" : (anyInfraWarn ? "▲ HTTP 探活预警" : "● 全部运行且可访问")) + '</span></div>' +
-        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(' + (is720p ? 240 : 320) + 'px,1fr));gap:' + (is720p ? 6 : 8) + 'px;margin-top:4px;">' +
-        svcItems.map(function (s) {
-          var rtInfo = buildServiceBarsHtml(s);
-          var u1 = fmtPctSafe(s.uptime_1d), u30 = fmtPctSafe(s.uptime_30d);
-          var hostTxt = s.url ? String(s.url).replace(/^https?:\/\//i, "").replace(/\/.*$/, "") : "";
-          return '<div class="svc-card ' + (s.paused ? "paused" : (s.up ? "" : "down")) + '" style="padding:' + (is720p ? "3px 8px" : "5px 10px") + ';"><div class="svc-top-row"><div class="svc-left"><span class="svc-led ' + (s.paused ? "paused" : (s.up ? "" : "off")) + '"></span><span class="svc-name" style="font-size:' + (is720p ? 13 : 15) + 'px;">' + esc(s.name) + '</span>' +
-            ((!is720p && hostTxt) ? '<span style="font-size:13px;color:var(--text-muted);margin-left:8px;">' + esc(hostTxt) + '</span>' : '') + '</div>' +
-            '<div class="svc-right" style="font-size:' + (is720p ? 12 : 14) + 'px;">' + buildDualPingHtml(s, is720p) + '</div></div><div class="rt-bars-wrap" style="height:' + (is720p ? 11 : 15) + 'px;">' + rtInfo.bars + '</div>' +
-            '<div class="rt-meta-row" style="font-size:' + (is720p ? 12 : 13) + 'px;"><span>' + esc(rtInfo.spanLabel) + '</span><span>' + esc([u1 ? "24h " + u1 : "", (!is720p && u30) ? "30d " + u30 : ""].filter(Boolean).join(" · ")) + '</span></div></div>';
-        }).join("") + '</div>' +
-        '<div class="tv-dk-grid">' + dkItems.slice(0, is720p ? 30 : 36).map(function (c) {
-          var cls = c.level === "down" ? "down" : (c.level === "warn" ? "warn" : (c.level === "stopped" ? "stopped" : ""));
-          var metaTxt = fmtDkProbeTag(c);
-          return '<div class="tv-dk-pill ' + cls + '"><div class="tv-dk-left"><span class="dk-dot"></span><span>' + esc(c.label) + '</span></div>' +
-            (metaTxt ? '<span class="tv-dk-meta">' + esc(metaTxt) + '</span>' : '') + '</div>';
-        }).join("") + '</div></div>';
-
-      document.getElementById("tvBento").innerHTML = row1 + row2 + row3 + row4 + row5Full;
+      var parts = [];
+      if (lr && lr.temp) parts.push('<span>客厅 ' + esc(lr.temp) + (lr.humidity ? ' · ' + esc(lr.humidity) : '') + '</span>');
+      if (airDev.main) {
+        parts.push('<span>空气 ' + esc(airDev.main) + (airDev.air_grade ? ' ' + esc(airDev.air_grade) : '') + (co2Si ? ' · CO₂ ' + esc(co2Si.raw) : '') + '</span>');
+      }
+      if (ha.power_w != null && ha.power_w !== "--") {
+        parts.push('<span>全屋 ' + esc(ha.power_w) + ' W</span>');
+      }
+      var sysCls = sum.level === "err" ? "sleep-v-err" : (sum.level === "warn" ? "sleep-v-warn" : "sleep-v-ok");
+      var sysLabel = sum.level === "err" ? "▲ 系统告警" : (sum.level === "warn" ? "● 有提醒" : "● 系统正常");
+      parts.push('<span class="' + sysCls + '">' + sysLabel + '</span>');
+      el.innerHTML = parts.join("");
     }
 
-    /* ==========================================================================
-       统一调度与固定画布缩放
-       ========================================================================== */
     function renderAll(data) {
       lastData = data;
       if (data.ui) uiConfig = Object.assign({}, uiConfig, data.ui);
@@ -2699,6 +2684,7 @@
       document.getElementById("sleepTomorrowTemp").textContent = (tm.temp_min != null ? tm.temp_min : "--") + "° ~ " + (tm.temp_max != null ? tm.temp_max : "--") + "°";
       document.getElementById("sleepTomorrowPrecip").textContent = "降水 " + (tm.precip_prob != null ? tm.precip_prob : "--") + "%";
       document.getElementById("sleepTomorrowTip").textContent = tm.tip || "祝你今夜好梦";
+      renderSleepVitals(data);
 
       var sleepAlerts = (data.events || []).filter(function (e) { return e.takeover === "full"; });
       var sleepAlertEl = document.getElementById("sleepAlertCorner");
@@ -2709,7 +2695,7 @@
 
       updateClock();
 
-      if (PROFILE === "web") renderWeb(data);
+      if (PROFILE === "web" || PROFILE === "tv") renderWeb(data);
       else if (PROFILE === "frame") {
         renderFrame(data);
         var ph = data.photos || {};
@@ -2726,7 +2712,7 @@
             photoTimer = photos.length > 1 ? setInterval(function () { nextPhoto(false); }, photoIntervalMs) : null;
           }
         }
-      } else if (PROFILE === "tv") renderTv(data);
+      }
     }
 
     async function fetchData() {
@@ -2744,31 +2730,35 @@
       var dpr = window.devicePixelRatio || 1;
       var screenW = (window.screen && window.screen.width) ? window.screen.width : vw;
       var physW = Math.round(vw * dpr);
-      var canvasEl = document.getElementById(PROFILE === "frame" ? "viewFrame" : "viewTv");
+      var canvasEl = document.getElementById(PROFILE === "frame" ? "viewFrame" : "viewWeb");
+      var webShell = document.getElementById("webShell");
       var sleepEl = document.getElementById("sleepOverlay"), sleepInner = document.getElementById("sleepInner");
       var ox = Math.round(burnOffset[0]), oy = Math.round(burnOffset[1]);
       var was720 = root.classList.contains("native-720p");
 
-      // 轨道 A：真 1080P 物理直出（含 viewport 1/dpr 解锁后的 1920x1080 电视/盒子）
+      // 轨道 A：真 1080P 及以上宽屏物理直出（含 viewport 1/dpr 解锁后的 1920x1080 电视/盒子；TV 端 >=1480x820 直接原生弹性铺满零缩放）
       var isNative1080 = Math.abs(vw - 1920) <= 20 && Math.abs(vh - 1080) <= 20;
+      var isFluidTv = PROFILE === "tv" && vw >= 1480 && vh >= 820;
       // 轨道 B：720P 物理帧缓冲（外贸盒子 1280x720 原生直出，零 zoom 保障字体 >= 12px 物理像素）
-      var isBox720p = !isNative1080 && vw >= vh && vw >= 1000 && vw <= 1480 && vh >= 580 && vh <= 880 &&
+      var isBox720p = !isNative1080 && !isFluidTv && vw >= vh && vw >= 1000 && vw <= 1480 && vh >= 580 && vh <= 880 &&
         physW <= 1480 && (screenW <= 1480 || /Android/i.test(navigator.userAgent || ""));
 
       if (isBox720p) {
         root.classList.remove("scaled-canvas");
         root.classList.add("native-720p");
         canvasEl.style.zoom = "";
-        canvasEl.style.left = ox + "px";
-        canvasEl.style.top = oy + "px";
+        canvasEl.style.left = PROFILE === "frame" ? (ox + "px") : "";
+        canvasEl.style.top = PROFILE === "frame" ? (oy + "px") : "";
+        if (PROFILE === "tv" && webShell) webShell.style.transform = "translate(" + ox + "px, " + oy + "px)";
         sleepEl.style.zoom = "";
         sleepEl.style.left = "";
         sleepEl.style.top = "";
-      } else if (!isNative1080) {
+      } else if (!isNative1080 && !isFluidTv) {
         var sc = Math.min(vw / 1920, vh / 1080);
         var leftPad = Math.max(0, (vw - 1920 * sc) / 2), topPad = Math.max(0, (vh - 1080 * sc) / 2);
         root.classList.remove("native-720p");
         root.classList.add("scaled-canvas");
+        if (PROFILE === "tv" && webShell) webShell.style.transform = "";
         canvasEl.style.zoom = String(sc);
         canvasEl.style.left = Math.round((leftPad + ox) / sc) + "px";
         canvasEl.style.top = Math.round((topPad + oy) / sc) + "px";
@@ -2779,15 +2769,16 @@
         root.classList.remove("scaled-canvas");
         root.classList.remove("native-720p");
         canvasEl.style.zoom = "";
-        canvasEl.style.left = ox + "px";
-        canvasEl.style.top = oy + "px";
+        canvasEl.style.left = PROFILE === "frame" ? (ox + "px") : "";
+        canvasEl.style.top = PROFILE === "frame" ? (oy + "px") : "";
+        if (PROFILE === "tv" && webShell) webShell.style.transform = "translate(" + ox + "px, " + oy + "px)";
         sleepEl.style.zoom = "";
         sleepEl.style.left = "";
         sleepEl.style.top = "";
       }
       if (sleepInner) sleepInner.style.transform = "translate(" + (ox * 2) + "px, " + (oy * 2) + "px)";
       if (was720 !== root.classList.contains("native-720p") && PROFILE === "tv" && lastData) {
-        renderTv(lastData);
+        renderWeb(lastData);
       }
     }
 
