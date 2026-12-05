@@ -100,6 +100,7 @@
       --spark-rx: #2f7a53;
       --spark-rx-fill: rgba(47, 122, 83, 0.13);
       --spark-tx: #9d6a3e;
+      --bar-cn: #4577a6;
       --photo-dim: 0;
       --card-shadow: 0 2px 10px rgba(33, 31, 28, 0.035);
     }
@@ -130,6 +131,7 @@
       --spark-rx: #43936a;
       --spark-rx-fill: rgba(67, 147, 106, 0.15);
       --spark-tx: #b8824d;
+      --bar-cn: #6094c4;
       --photo-dim: 0.54;
       --card-shadow: none;
     }
@@ -185,7 +187,6 @@
       padding: 9px 13px; display: flex; flex-direction: column; box-shadow: var(--card-shadow);
       min-width: 0; min-height: 0;
     }
-    .card.grow { flex: 1; }
     .card.alert-mode { border-color: var(--status-err); box-shadow: 0 0 0 1px var(--status-err); }
     .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-shrink: 0; }
     .card-header > * + * { margin-left: 8px; }
@@ -195,11 +196,7 @@
 
     .progress-track { width: 100%; height: 4.5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
     .progress-fill { height: 100%; border-radius: 999px; transition: width 0.6s ease; }
-    .fill-cpu { background: var(--bar-fill-cpu); }
-    .fill-mem { background: var(--bar-fill-mem); }
-    .fill-disk { background: var(--bar-fill-disk); }
     .fill-year { background: var(--bar-fill-year); }
-    .fill-warn { background: var(--status-warn) !important; }
 
     .net-temp {
       font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
@@ -212,10 +209,15 @@
     .bal-warn { color: var(--status-warn); font-weight: 600; }
     .empty-hint { font-size: 12px; color: var(--text-muted); text-align: center; padding: 6px 0; }
     .ext-ico { width: 11px; height: 11px; opacity: 0.72; flex-shrink: 0; }
-    .clk-colon, .fg-colon { display: inline-block; transform: translateY(-0.075em); margin: 0 0.02em; }
+    .clk-dig { display: inline-block; letter-spacing: -0.025em; }
+    .clk-colon {
+      display: inline-flex; flex-direction: column; justify-content: space-between; align-items: center;
+      width: 0.22em; height: 0.44em; margin: 0 0.08em; flex-shrink: 0; letter-spacing: 0;
+    }
+    .clk-colon i { display: block; width: 0.11em; height: 0.11em; border-radius: 50%; background: currentColor; }
 
     /* ==========================================================================
-       PROFILE 1: WEB 端（桌面 100vh 12列对称 Bento 全屏无留白 + 手机单列自适应）
+       PROFILE 1: WEB 端（桌面 100vh 24列对称 Bento 全屏无留白 + 手机单列自适应）
        ========================================================================== */
     .web-shell {
       width: 100%; max-width: none; padding: 9px 12px;
@@ -237,7 +239,7 @@
     .web-clock {
       display: inline-flex; align-items: center;
       font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 28px; font-weight: 300;
-      line-height: 1; letter-spacing: -1px; font-variant-numeric: tabular-nums;
+      line-height: 1; letter-spacing: 0; font-variant-numeric: tabular-nums;
     }
     .web-date-txt { font-size: 12.5px; color: var(--text-secondary); white-space: nowrap; line-height: 1.2; padding-top: 1px; }
     .web-weather-pill {
@@ -250,9 +252,6 @@
     .web-top-right { display: flex; align-items: center; flex-wrap: wrap; }
     .web-top-right > * + * { margin-left: 7px; }
 
-    .seg-group { display: inline-flex; background: var(--bg-card-subtle); border-radius: 999px; padding: 2px; border: 1px solid var(--border-hairline); }
-    .seg-btn { border: none; background: transparent; color: var(--text-secondary); font-size: 11.5px; font-weight: 500; padding: 3px 9px; border-radius: 999px; text-decoration: none; white-space: nowrap; }
-    .seg-btn.active { background: var(--bg-card); color: var(--text-primary); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
     .icon-btn {
       border: 1px solid var(--border-hairline); background: var(--bg-card-subtle); color: var(--text-secondary);
       font-size: 11.5px; font-weight: 500; padding: 4px 9px; border-radius: 999px; cursor: pointer;
@@ -289,12 +288,10 @@
       gap: 8px;
       flex: 1; min-height: 0; align-items: stretch;
     }
-    .w-span-3 { grid-column: span 3; }
-    .w-span-4 { grid-column: span 4; }
     .w-span-5 { grid-column: span 5; }
     .w-span-6 { grid-column: span 6; }
     .w-span-8 { grid-column: span 8; }
-    .w-span-12, .w-span-24 { grid-column: 1 / -1; }
+    .w-span-12 { grid-column: 1 / -1; }
 
     /* Web 电力与账单卡 */
     .web-power-card {
@@ -318,18 +315,6 @@
     }
     .elec-micro span:first-child { color: var(--text-muted); }
     .elec-micro strong { color: var(--text-primary); font-weight: 600; }
-
-    /* Web Row 1 右：节气与本月节奏水平双栏 */
-    .web-rhythm-split {
-      display: grid; grid-template-columns: 1.05fr 1fr; gap: 8px; flex: 1; min-height: 0; align-items: stretch;
-    }
-    .web-rhythm-list {
-      display: grid; grid-template-columns: 1fr; gap: 5px; align-content: stretch;
-    }
-    .web-rhy-pill {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 5px 9px; border-radius: 8px; background: var(--bg-card-subtle); font-size: 11.5px;
-    }
 
     /* Web Row 2：全屋环境与 7 台智能设备均分横向卡片带 */
     .web-ha-strip {
@@ -360,6 +345,8 @@
     .ha-uni-foot-split > span + span { margin-left: 6px; flex-shrink: 0; }
     .p-tag-ok { padding: 1px 6px; border-radius: 999px; background: var(--status-ok-bg); color: var(--status-ok); font-size: 11px; font-weight: 600; }
     .p-tag-warn { padding: 1px 6px; border-radius: 999px; background: var(--status-warn-bg); color: var(--status-warn); font-size: 11px; font-weight: 600; }
+    .filter-list { display: flex; flex-direction: column; }
+    .filter-list > * + * { margin-top: 3px; }
     .filter-col > * + * { margin-top: 2px; }
     .filter-head { display: flex; justify-content: space-between; font-size: 11.5px; font-variant-numeric: tabular-nums; }
     .filter-bar { width: 100%; height: 3.5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
@@ -469,7 +456,6 @@
     .svc-left { display: flex; align-items: center; min-width: 0; }
     .svc-left > * + * { margin-left: 6px; }
     .svc-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-    .svc-uptime-tag { font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
     .svc-right { display: flex; align-items: center; flex-shrink: 0; }
     .svc-right > * + * { margin-left: 6px; }
     .svc-ping { font-size: 12px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
@@ -479,16 +465,24 @@
 
     .rt-bars-wrap { display: flex; align-items: flex-end; width: 100%; height: 18px; }
     .rt-bars-wrap > * + * { margin-left: 2px; }
-    .rt-bar { flex: 1; min-width: 3px; border-radius: 1.5px; background: var(--status-ok-soft); opacity: 0.85; }
+    .rt-pair { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: 4px; }
+    .rt-pair > .rt-bar + .rt-bar { margin-left: 1px; }
+    .rt-bar { flex: 1; min-width: 2px; border-radius: 1.5px; background: var(--status-ok-soft); opacity: 0.88; }
+    .rt-bar.cn { background: var(--bar-cn); }
+    .rt-bar.cn-empty { height: 2px !important; background: var(--bar-track); opacity: 0.55; }
     .rt-bar.slow { background: var(--status-warn); }
     .rt-bar.fail { height: 100% !important; background: var(--status-err); }
     .rt-bar.paused { height: 4px !important; background: var(--text-muted); opacity: 0.35; }
+    .svc-ping-dual { display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .svc-ping-dual > * + * { margin-left: 8px; }
+    .svc-ping-chip { display: inline-flex; align-items: center; }
+    .svc-ping-chip > * + * { margin-left: 3px; }
+    .svc-mini-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+    .svc-mini-dot.os { background: var(--status-ok-soft); }
+    .svc-mini-dot.cn { background: var(--bar-cn); }
+    .svc-ping-lbl { font-weight: 500; color: var(--text-muted); font-size: 0.88em; }
     .rt-meta-row { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
-    .docker-toolbar {
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
-      margin: 8px 0 6px 0; padding-top: 8px; border-top: 1px solid var(--border-hairline); flex-shrink: 0;
-    }
     .docker-filters { display: flex; align-items: center; flex-wrap: wrap; }
     .docker-filters > * + * { margin-left: 4px; }
     .dk-filter-btn {
@@ -557,17 +551,6 @@
     .solar-term-pill { padding: 1.5px 6.5px; border-radius: 5px; background: var(--bg-pill); font-weight: 600; }
     .solar-quote { font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 15px; line-height: 1.4; }
     .year-progress-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); margin-bottom: 3px; }
-    .sub-col-list { display: flex; flex-direction: column; }
-    .sub-col-list > * + * { margin-top: 5px; }
-    .cd-item { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
-    .cd-title { color: var(--text-secondary); font-weight: 500; }
-    .cd-sub { font-size: 11.5px; color: var(--text-muted); margin-left: 5px; }
-    .cd-days { font-size: 11.5px; font-weight: 600; padding: 1.5px 7px; border-radius: 5px; background: var(--bg-pill); font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .cd-days.urgent { background: var(--status-warn-bg); color: var(--status-warn); }
-    .todo-item { display: flex; align-items: center; font-size: 12.5px; padding: 5px 8px; border-radius: 7px; background: var(--bg-card-subtle); }
-    .todo-item > * + * { margin-left: 7px; }
-    .todo-box { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid var(--text-muted); flex-shrink: 0; }
-    .todo-due { margin-left: auto; font-size: 11.5px; color: var(--text-muted); }
 
     /* Web 只读详情弹窗 */
     .modal-mask {
@@ -594,8 +577,7 @@
     @media (max-width: 1199px) {
       .web-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto; }
       .w-span-8, .w-span-5, .w-span-6 { grid-column: span 6; }
-      .w-span-3, .w-span-4 { grid-column: span 6; }
-      .w-span-12, .w-span-24 { grid-column: 1 / -1; }
+      .w-span-12 { grid-column: 1 / -1; }
       .web-infra-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .docker-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
@@ -623,7 +605,6 @@
       .web-mobile-tabs > * + * { margin-left: 4px; }
       .m-tab-btn { border: none; background: transparent; color: var(--text-secondary); font-size: 12.5px; font-weight: 500; padding: 6px 12px; border-radius: 8px; white-space: nowrap; flex-shrink: 0; }
       .m-tab-btn.active { background: var(--bg-card-subtle); color: var(--text-primary); font-weight: 600; }
-      .web-rhythm-split { grid-template-columns: minmax(0, 1fr); }
       .web-ha-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .web-infra-strip { grid-template-columns: minmax(0, 1fr); }
       .net-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -688,7 +669,7 @@
     .fg-time {
       display: inline-flex; align-items: center;
       font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 92px; font-weight: 300;
-      line-height: 0.88; letter-spacing: -2px; font-variant-numeric: tabular-nums;
+      line-height: 0.88; letter-spacing: 0; font-variant-numeric: tabular-nums;
     }
     .fg-colon { display: inline-block; transform: translateY(-0.07em); margin: 0 3px; }
     .fg-meta { display: flex; flex-direction: column; padding-bottom: 4px; }
@@ -710,7 +691,7 @@
 
     #frameBriefView { flex-direction: column; justify-content: space-between; padding: 24px 28px; }
     .fb-top { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 18px; border-bottom: 1px solid var(--border-hairline); }
-    .fb-clock { font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 86px; font-weight: 300; line-height: 0.9; letter-spacing: -2.5px; }
+    .fb-clock { display: inline-flex; align-items: center; font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 86px; font-weight: 300; line-height: 0.9; letter-spacing: 0; font-variant-numeric: tabular-nums; }
     .fb-date { font-size: 22px; color: var(--text-secondary); margin-top: 8px; }
     .fb-weather-box { text-align: right; }
     .fb-w-main { font-size: 46px; font-weight: 300; }
@@ -764,7 +745,7 @@
     .fu-bottom { display: flex; justify-content: space-between; align-items: center; padding: 16px 26px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-hairline); font-size: 21px; font-variant-numeric: tabular-nums; }
 
     /* ==========================================================================
-       PROFILE 3: TV 端（65寸4K 12列 Bento 极致积木小方块矩阵｜锁高防裁切+过扫描安全边距）
+       PROFILE 3: TV 端（65寸4K 24列 Bento 极致积木小方块矩阵｜锁高防裁切+过扫描安全边距）
        ========================================================================== */
     #viewTv { padding: 18px 24px; height: 1080px; max-height: 1080px; overflow: hidden; }
     .tv-shell { display: flex; flex-direction: column; width: 100%; height: 100%; max-height: 100%; overflow: hidden; }
@@ -783,18 +764,22 @@
     .tv-ac-sub { font-size: 14px; color: var(--text-secondary); margin-top: 2px; }
     .tv-ac-pill { font-size: 15px; font-weight: 700; padding: 3px 12px; border-radius: 999px; background: var(--bg-card); white-space: nowrap; }
 
-    /* 24 列 5 行精密 Bento 积木网格（纯弹性比例锁高，支持 Row 4 主机等宽 5+5+6+8） */
+    /* 24 列 5 行精密 Bento 积木网格（纯弹性比例锁高，放大 Row 4 圆环与 WAN 波形） */
     .tv-bento {
       flex: 1; min-height: 0; height: 100%; overflow: hidden;
       display: grid;
       grid-template-columns: repeat(24, minmax(0, 1fr));
-      grid-template-rows: minmax(0, 0.92fr) minmax(0, 1.04fr) minmax(0, 0.92fr) minmax(0, 1.48fr) minmax(0, 2.74fr);
+      grid-template-rows: minmax(0, 0.90fr) minmax(0, 1.00fr) minmax(0, 0.88fr) minmax(0, 1.72fr) minmax(0, 2.60fr);
       gap: 6px;
     }
     .tv-shell.has-alert .tv-bento {
-      grid-template-rows: minmax(0, 0.85fr) minmax(0, 0.96fr) minmax(0, 0.86fr) minmax(0, 1.38fr) minmax(0, 2.55fr);
+      grid-template-rows: minmax(0, 0.84fr) minmax(0, 0.94fr) minmax(0, 0.84fr) minmax(0, 1.58fr) minmax(0, 2.42fr);
       gap: 5px;
     }
+    #viewTv .ring-pct { font-size: 14px; }
+    #viewTv .ring-lbl { font-size: 12px; margin-top: 3px; }
+    .tv-wan-box { position: relative; flex: 1; min-height: 82px; margin-top: 2px; }
+    .tv-wan-box svg { width: 100%; height: 100%; display: block; overflow: visible; }
     .tv-shell.has-alert .b-tile { padding: 6px 10px; }
     .tv-shell.has-alert .bt-val.lg { font-size: 30px; }
     .tv-shell.has-alert .tv-clock-num { font-size: 44px; }
@@ -810,8 +795,6 @@
     .span-5-24 { grid-column: span 5; }
     .span-3 { grid-column: span 6; }
     .span-4 { grid-column: span 8; }
-    .span-6 { grid-column: span 12; }
-    .span-8 { grid-column: span 16; }
     .span-12 { grid-column: 1 / -1; }
 
     .bt-head { display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
@@ -825,7 +808,7 @@
 
     .tv-clock-num {
       display: inline-flex; align-items: center;
-      font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 50px; font-weight: 300; line-height: 0.92; letter-spacing: -1.8px; font-variant-numeric: tabular-nums;
+      font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 50px; font-weight: 300; line-height: 0.92; letter-spacing: 0; font-variant-numeric: tabular-nums;
     }
     .tv-fc-mini-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; flex: 1; min-height: 0; margin-top: 4px; }
     .tv-fc-mini { padding: 4px 7px; border-radius: 8px; background: var(--bg-card-subtle); display: flex; flex-direction: column; justify-content: space-between; font-variant-numeric: tabular-nums; }
@@ -909,14 +892,16 @@
     html.native-720p .tv-ac-pill { font-size: 12px; padding: 2px 8px; }
     html.native-720p .tv-bento {
       gap: 4px;
-      grid-template-rows: minmax(0, 0.94fr) minmax(0, 1.02fr) minmax(0, 0.88fr) minmax(0, 1.52fr) minmax(0, 2.64fr);
+      grid-template-rows: minmax(0, 0.90fr) minmax(0, 0.96fr) minmax(0, 0.84fr) minmax(0, 1.74fr) minmax(0, 2.56fr);
     }
     html.native-720p .tv-shell.has-alert .tv-bento {
       gap: 4px;
-      grid-template-rows: minmax(0, 0.88fr) minmax(0, 0.96fr) minmax(0, 0.84fr) minmax(0, 1.42fr) minmax(0, 2.48fr);
+      grid-template-rows: minmax(0, 0.84fr) minmax(0, 0.90fr) minmax(0, 0.80fr) minmax(0, 1.62fr) minmax(0, 2.42fr);
     }
     html.native-720p .b-tile { padding: 4px 7px; border-radius: 8px; }
-    html.native-720p .tv-clock-num { font-size: 36px; letter-spacing: -1px; }
+    html.native-720p .tv-clock-num { font-size: 36px; letter-spacing: 0; }
+    html.native-720p .tv-wan-box { min-height: 54px; }
+    html.native-720p #viewTv .ring-pct { font-size: 12px; }
     html.native-720p .bt-head { font-size: 12px; }
     html.native-720p .bt-tag { font-size: 12px; padding: 1px 6px; }
     html.native-720p .bt-val { font-size: 19px; }
@@ -946,7 +931,7 @@
     html.scaled-canvas .sleep-overlay { width: 1920px; height: 1080px; right: auto; bottom: auto; }
     [data-mode="sleep"] .sleep-overlay { opacity: 1; pointer-events: auto; }
     .sleep-inner { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 960px; padding: 0 36px; transition: transform 2s ease; }
-    .sleep-clock { font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 152px; font-weight: 300; line-height: 0.96; letter-spacing: -4px; color: #b7afa2; font-variant-numeric: tabular-nums; }
+    .sleep-clock { display: inline-flex; align-items: center; font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 152px; font-weight: 300; line-height: 0.96; letter-spacing: 0; color: #b7afa2; font-variant-numeric: tabular-nums; }
     .sleep-date { margin-top: 16px; font-size: 21px; letter-spacing: 2px; color: #5d5850; }
     .sleep-title { margin-top: 48px; font-family: "Songti SC", "STSong", serif; font-size: 44px; letter-spacing: 4px; color: #cdc5b8; }
     .sleep-divider { width: 140px; height: 1px; background: #23211e; margin: 42px 0 34px 0; }
@@ -976,7 +961,7 @@
     <div class="sleep-alert-corner" id="sleepAlertCorner"></div>
   </section>
 
-  <!-- ==================== 1. WEB 端（100vh 三栏全屏驾驶舱 + 手机单列自适应） ==================== -->
+  <!-- ==================== 1. WEB 端（100vh 24列对称 Bento 全屏驾驶舱 + 手机单列自适应） ==================== -->
   <main class="profile-view" id="viewWeb">
     <div class="web-shell">
       <header class="web-topbar">
@@ -1013,7 +998,7 @@
           <div class="card-header">
             <div class="card-title"><span class="dot-accent"></span>全屋电力与账单</div>
             <div class="header-badges" id="webHaBadges">
-              <span class="badge badge-muted" id="webHaBadge">实时监测</span>
+              <span class="badge badge-muted">实时监测</span>
             </div>
           </div>
           <div class="web-power-card" onclick="openPowerModal()">
@@ -1037,11 +1022,11 @@
           <div id="webForecastCard" style="display:flex;flex-direction:column;justify-content:space-between;flex:1;min-height:0;"></div>
         </article>
 
-        <article class="card w-span-5" id="webMihomoCard" data-wsec="infra">
+        <article class="card w-span-5" data-wsec="infra">
           <div class="card-header">
             <div class="card-title"><span class="dot-accent"></span>Mihomo 代理</div>
             <div class="header-badges" id="webMihomoBadges">
-              <span class="badge badge-muted" id="webMihomoBadge">检测中</span>
+              <span class="badge badge-muted">检测中</span>
             </div>
           </div>
           <div class="mihomo-body" id="webMihomoBody" onclick="openMihomoModal()"></div>
@@ -1142,7 +1127,7 @@
           </div>
           <div class="frame-gallery-dock">
             <div class="fg-clock-wrap">
-              <div class="fg-time"><span id="fgClockH">--</span><span class="fg-colon">:</span><span id="fgClockM">--</span></div>
+              <div class="fg-time"><span class="clk-dig" id="fgClockH">--</span><span class="clk-colon" aria-hidden="true"><i></i><i></i></span><span class="clk-dig" id="fgClockM">--</span></div>
               <div class="fg-meta">
                 <div class="fg-date" id="fgDate">--月--日</div>
                 <div class="fg-weather" id="fgWeather">武汉 --</div>
@@ -1177,7 +1162,7 @@
           <div class="photo-top-bar"><div class="photo-tag"><span id="fsPhotoMeta">精选相册</span></div></div>
           <div class="frame-gallery-dock" style="left:20px;right:20px;bottom:18px;">
             <div class="fg-meta">
-              <div class="fg-time" style="font-size:74px;"><span id="fsClockH">--</span><span class="fg-colon">:</span><span id="fsClockM">--</span></div>
+              <div class="fg-time" style="font-size:74px;"><span class="clk-dig" id="fsClockH">--</span><span class="clk-colon" aria-hidden="true"><i></i><i></i></span><span class="clk-dig" id="fsClockM">--</span></div>
               <div class="fg-date" id="fsDate" style="font-size:17px;">--</div>
               <div class="fg-weather" id="fsWeather" style="font-size:18px;">--</div>
             </div>
@@ -1197,7 +1182,7 @@
     </div>
   </main>
 
-  <!-- ==================== 3. TV 端（65寸4K 12列 Bento 极致积木小方块矩阵） ==================== -->
+  <!-- ==================== 3. TV 端（65寸4K 24列 Bento 极致积木小方块矩阵） ==================== -->
   <main class="profile-view fixed-canvas" id="viewTv">
     <div class="tv-shell">
       <div class="tv-alert-strip" id="tvAlertStrip"></div>
@@ -1218,9 +1203,7 @@
     var lastData = null;
     var photos = [], photoIdx = -1, showingA = true, photoTimer = null, photoIntervalMs = 45000, photoPlayCount = 0;
     var briefActive = false, briefTimer = null;
-    var dkFilter = "all", manualMode = "auto";
-    var MODE_CYCLE = ["auto", "day", "night", "sleep"];
-    var MODE_LABELS = { auto: "自动节律", day: "日间预览", night: "暗夜预览", sleep: "助眠预览" };
+    var dkFilter = "all";
     var uiConfig = {
       day_start: "07:00", night_start: "20:00", sleep_start: "23:00",
       sleep_title: "夜深了，该准备休息了", sleep_title_late: "已经很晚了，早点睡吧",
@@ -1290,16 +1273,14 @@
         document.getElementById("sleepTitle").textContent = late ? (uiConfig.sleep_title_late || "已经很晚了，早点睡吧") : (uiConfig.sleep_title || "夜深了，该准备休息了");
       }
     }
-    function cycleMode() {
-      if (PROFILE !== "web") return;
-      manualMode = MODE_CYCLE[(MODE_CYCLE.indexOf(manualMode) + 1) % MODE_CYCLE.length];
-      var bWeb = document.getElementById("btnModeWeb");
-      if (bWeb) bWeb.textContent = MODE_LABELS[manualMode];
-      updateClock();
+
+    var WEEK_DAYS_CN = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+    function formatDateCN(now) {
+      return (now.getMonth() + 1) + "月" + now.getDate() + "日 · " + WEEK_DAYS_CN[now.getDay()];
     }
 
     function fmtClockHtml(hh, mm) {
-      return esc(hh) + '<span class="clk-colon">:</span>' + esc(mm);
+      return '<span class="clk-dig">' + esc(hh) + '</span><span class="clk-colon" aria-hidden="true"><i></i><i></i></span><span class="clk-dig">' + esc(mm) + '</span>';
     }
 
     function updateClock() {
@@ -1308,8 +1289,7 @@
       var mm = String(now.getMinutes()).padStart(2, "0");
       var hm = hh + ":" + mm;
       var hmHtml = fmtClockHtml(hh, mm);
-      var weeks = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
-      var dateStr = (now.getMonth() + 1) + "月" + now.getDate() + "日 · " + weeks[now.getDay()];
+      var dateStr = formatDateCN(now);
       var dn = lastData && lastData.daily_note ? lastData.daily_note : null;
       var lunar = dn && dn.lunar ? ("农历" + dn.lunar) : "";
       var dateWithLunar = lunar ? (dateStr + " · " + lunar) : dateStr;
@@ -1331,7 +1311,7 @@
       if (elSleepDate) elSleepDate.textContent = dateStr;
 
       if (now.getHours() === 4 && now.getMinutes() === 0 && now.getSeconds() < 3) window.location.reload();
-      applyVisualMode(manualMode === "auto" ? resolveAutoMode(now) : manualMode, now);
+      applyVisualMode(resolveAutoMode(now), now);
     }
 
     /* ==========================================================================
@@ -1384,7 +1364,7 @@
       var rLast = rc[rc.length - 1], tLast = tc[tc.length - 1];
       var rArea = "M" + rc[0][0] + "," + baseY + " L" + rPoly.replace(/ /g, " L") + " L" + rLast[0] + "," + baseY + " Z";
       var midY = (padTop + usableH * 0.5).toFixed(1);
-      return '<svg viewBox="0 0 ' + width + ' ' + height + '" preserveAspectRatio="none">' +
+      return '<svg viewBox="0 0 ' + width + ' ' + height + '" preserveAspectRatio="none" style="width:100%;height:100%;display:block;overflow:visible;">' +
         '<line x1="0" y1="' + midY + '" x2="' + width + '" y2="' + midY + '" stroke="var(--border-hairline)" stroke-width="0.8" stroke-dasharray="3 4"/>' +
         '<line x1="0" y1="' + baseY + '" x2="' + width + '" y2="' + baseY + '" stroke="var(--border-hairline)" stroke-width="0.8"/>' +
         '<path d="' + rArea + '" fill="var(--spark-rx-fill)"/><polyline points="' + rPoly + '" fill="none" stroke="var(--spark-rx)" stroke-width="1.8" stroke-linecap="round"/>' +
@@ -1415,13 +1395,29 @@
         return { bars: ps.join(""), spanLabel: "已暂停" };
       }
       var rts = Array.isArray(s.response_times) && s.response_times.length ? s.response_times : null;
+      var cnRts = Array.isArray(s.cn_response_times) && s.cn_response_times.length ? s.cn_response_times : null;
       if (rts) {
-        var vals = rts.map(function (x) { return typeof x === "number" ? x : (x && x.ms ? x.ms : 0); });
-        var maxMs = Math.max(120, Math.max.apply(null, vals));
-        var barsHtml = vals.map(function (ms) {
-          var pct = Math.max(22, Math.min(100, Math.round((ms / maxMs) * 100)));
-          var cls = ms >= 1000 ? "slow" : "";
-          return '<span class="rt-bar ' + cls + '" style="height:' + pct + '%;" title="' + ms + 'ms"></span>';
+        var osVals = rts.map(function (x) { return typeof x === "number" ? x : (x && x.ms ? x.ms : 0); });
+        var cnVals = cnRts ? cnRts.map(function (x) { return x && x.up && x.ms ? x.ms : 0; }) : [];
+        var maxMs = Math.max(150, Math.max.apply(null, osVals.concat(cnVals, [0])));
+        var offset = cnRts ? Math.max(0, osVals.length - cnRts.length) : osVals.length;
+        var barsHtml = osVals.map(function (ms, idx) {
+          var osPct = Math.max(20, Math.min(100, Math.round((ms / maxMs) * 100)));
+          var osCls = ms >= 1000 ? "slow" : "";
+          var osBar = '<span class="rt-bar ' + osCls + '" style="height:' + osPct + '%;" title="海外 ' + ms + 'ms"></span>';
+          if (!cnRts) return osBar;
+          var cnIdx = idx - offset;
+          if (cnIdx < 0) {
+            return '<span class="rt-pair">' + osBar + '<span class="rt-bar cn-empty"></span></span>';
+          }
+          var cnPt = cnRts[cnIdx];
+          if (!cnPt || cnPt.up === false) {
+            return '<span class="rt-pair">' + osBar + '<span class="rt-bar fail" title="国内直连异常"></span></span>';
+          }
+          var cnMs = cnPt.ms || 0;
+          var cnPct = Math.max(20, Math.min(100, Math.round((cnMs / maxMs) * 100)));
+          var cnCls = cnMs >= 1200 ? "slow" : "cn";
+          return '<span class="rt-pair">' + osBar + '<span class="rt-bar ' + cnCls + '" style="height:' + cnPct + '%;" title="国内 ' + cnMs + 'ms"></span></span>';
         }).join("");
         var spanHrs = Math.round((rts.length * (s.interval_sec || 600)) / 3600);
         return { bars: barsHtml, spanLabel: "近 " + Math.max(1, spanHrs) + "h (" + rts.length + "次)" };
@@ -1431,6 +1427,24 @@
         bars: hist.map(function (v) { return '<span class="rt-bar ' + (v ? "" : "fail") + '" style="height:85%;"></span>'; }).join(""),
         spanLabel: "实时探测"
       };
+    }
+
+    function buildDualPingHtml(s, compact) {
+      if (s.paused) return '<span class="svc-ping">暂停</span>';
+      var osTxt = s.up ? fmtPing(s.ping_ms) : "中断";
+      var osSlow = (s.up && s.ping_ms != null && s.ping_ms >= 1000) ? " slow" : "";
+      var hasCn = s.cn_up !== undefined && s.cn_up !== null;
+      if (!hasCn) {
+        return '<span class="svc-ping' + osSlow + '">' + esc(osTxt) + '</span>';
+      }
+      var cnTxt = s.cn_up ? fmtPing(s.cn_ping_ms) : "中断";
+      var cnSlow = (s.cn_up && s.cn_ping_ms != null && s.cn_ping_ms >= 1200) ? " slow" : "";
+      var cnLbl = compact ? "内" : "国内";
+      var osLbl = compact ? "外" : "海外";
+      return '<span class="svc-ping-dual">' +
+        '<span class="svc-ping-chip"><span class="svc-mini-dot cn"></span><span class="svc-ping-lbl">' + cnLbl + '</span><span class="svc-ping' + cnSlow + '">' + esc(cnTxt) + '</span></span>' +
+        '<span class="svc-ping-chip"><span class="svc-mini-dot os"></span><span class="svc-ping-lbl">' + osLbl + '</span><span class="svc-ping' + osSlow + '">' + esc(osTxt) + '</span></span>' +
+        '</span>';
     }
 
     /* ==========================================================================
@@ -1485,15 +1499,15 @@
       var rows = [
         ["实时有功功率", (ha.power_w || "--") + " W"],
         ["电压 / 电流", [ha.voltage_v, ha.current_a].filter(Boolean).join(" · ") || "--"],
-        ["真·今日实时用电 (0点起)", [ha.today_live_kwh, ha.today_live_cost ? ("约 " + ha.today_live_cost) : ""].filter(Boolean).join(" · ") || "--"],
+        ["今日实时用电 (0点起)", [ha.today_live_kwh, ha.today_live_cost ? ("约 " + ha.today_live_cost) : ""].filter(Boolean).join(" · ") || "--"],
         ["参考折算电价", ha.unit_price || "--"],
         ["国网账户余额", ha.account_balance ? ha.account_balance.replace("余额 ", "") : "未配置"],
         ["近期功率 (峰 / 均 / 谷)", maxP + " W / " + avgP + " W / " + minP + " W"],
         [(ha.energy_label || "昨日") + "官方用电", (ha.energy_today_kwh || "--") + " kWh"]
       ];
       if (ha.month_usage_kwh) rows.push(["本月累计用电", ha.month_usage_kwh]);
-      if (ha.prev_month_usage_kwh || ha.month_short) rows.push(["上结算月电量 / 电费", [ha.prev_month_usage_kwh, ha.month_short.replace("月 ", "")].filter(Boolean).join(" · ")]);
-      if (ha.year_usage_kwh || ha.year_charge_short) rows.push(["本年累计电量 / 电费", [ha.year_usage_kwh, ha.year_charge_short.replace("年 ", "")].filter(Boolean).join(" · ")]);
+      if (ha.prev_month_usage_kwh || ha.month_short) rows.push(["上结算月电量 / 电费", [ha.prev_month_usage_kwh, (ha.month_short || "").replace("月 ", "")].filter(Boolean).join(" · ")]);
+      if (ha.year_usage_kwh || ha.year_charge_short) rows.push(["本年累计电量 / 电费", [ha.year_usage_kwh, (ha.year_charge_short || "").replace("年 ", "")].filter(Boolean).join(" · ")]);
       if (ha.pf) rows.push(["功率因数 (PF)", ha.pf]);
       if (ha.freq_hz) rows.push(["电网频率", ha.freq_hz]);
       if (ha.apparent_va || ha.reactive_var) rows.push(["视在 / 无功功率", [ha.apparent_va, ha.reactive_var].filter(Boolean).join(" · ")]);
@@ -1617,15 +1631,20 @@
       showModal("网络设备详情 · " + d.name, rows, acts);
     }
 
-    function openContainerModal(name) {
+    function openContainerModal(idx) {
       if (!lastData || !lastData.containers) return;
-      var list = lastData.containers.items || [], c = null;
-      for (var i = 0; i < list.length; i++) { if (list[i].name === name) { c = list[i]; break; } }
+      var c = (lastData.containers.items || [])[idx];
       if (!c) return;
       var acts = [], u = pickBestUrl(c);
       if (u) acts.push({ label: "打开 " + c.label + " 页面", href: u });
       if (c.url && c.lan_url && c.url !== c.lan_url) acts.push({ label: isLanHost() ? "公网地址" : "内网地址", href: isLanHost() ? c.url : c.lan_url });
-      var lvTxt = c.level === "ok" ? "正常运行" : (c.level === "warn" ? "进程在但 Web 无响应" : (c.level === "stopped" ? "手动/长期停用" : "异常故障"));
+      var lvTxt = c.level === "ok"
+        ? "正常运行"
+        : (c.icloud_status === "expired"
+          ? "Apple 2FA 验证已失效"
+          : (c.icloud_status === "expiring"
+            ? "Apple 2FA 临近到期"
+            : (c.level === "warn" ? "进程在但 Web 无响应" : (c.level === "stopped" ? "手动/长期停用" : "异常故障"))));
       var probeTxt = c.http_ok === true
         ? ("可访问 (" + (c.http_code || 200) + " · " + (c.http_ms || "--") + "ms)")
         : (c.http_ok === false ? ("探活失败 (" + (c.http_code || "err") + ")") : "未绑定 Web 入口");
@@ -1633,6 +1652,13 @@
         ["简写名称", c.label], ["运行状态", c.state || "--"], ["健康归类", lvTxt],
         ["Web HTTP 探活", probeTxt]
       ];
+      if (c.icloud_status || c.icloud_expiry) {
+        var icTxt = c.icloud_status === "expired"
+          ? "已失效（请重新验证）"
+          : (c.icloud_days_left != null ? ("有效 · 剩余 " + c.icloud_days_left + " 天") : "正常");
+        rows.push(["Apple 2FA 状态", icTxt]);
+        if (c.icloud_expiry) rows.push(["验证到期日期", c.icloud_expiry]);
+      }
       if (c.port_hint) rows.push(["映射端口", c.port_hint]);
       rows.push(["Exit Code", c.exit_code != null ? String(c.exit_code) : "无"]);
       rows.push(["OOM Killed", c.oom_killed ? "是 (内存溢出)" : "否"]);
@@ -1659,6 +1685,7 @@
     function fmtDkProbeTag(c) {
       if (c.level === "down") return "故障";
       if (c.http_ok === false) return "HTTP异常";
+      if (c.icloud_tag) return c.icloud_tag;
       if (c.http_ok === true) return (c.http_ms != null ? c.http_ms + "ms" : "正常");
       if (c.level === "stopped") return "停用";
       return "";
@@ -1678,12 +1705,13 @@
       });
       if (!filtered.length) { area.innerHTML = '<div class="empty-hint">当前分类下无容器</div>'; return; }
       area.innerHTML = '<div class="docker-grid">' + filtered.map(function (c) {
+        var origIdx = list.indexOf(c);
         var cls = c.level === "down" ? "down" : (c.level === "warn" ? "warn" : (c.level === "stopped" ? "stopped" : ""));
         var bestUrl = pickBestUrl(c);
         var pTag = fmtDkProbeTag(c);
         var pHtml = pTag ? '<span class="dk-probe-tag">' + esc(pTag) + '</span>' : '';
         var linkIcon = bestUrl ? '<a class="svc-open-a" href="' + esc(bestUrl) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="打开 ' + esc(bestUrl) + '">' + extIconSVG() + '</a>' : '';
-        return '<div class="dk-item ' + cls + '" onclick="openContainerModal(\'' + esc(c.name).replace(/'/g, "\\'") + '\')" title="' + esc(c.name + ": " + (c.status_text || c.state)) + '">' +
+        return '<div class="dk-item ' + cls + '" onclick="openContainerModal(' + origIdx + ')" title="' + esc(c.name + ": " + (c.status_text || c.state)) + '">' +
           '<div class="dk-left"><span class="dk-dot"></span><span class="dk-name">' + esc(c.label) + '</span></div>' +
           '<div class="dk-right">' + pHtml + linkIcon + '</div></div>';
       }).join("") + '</div>';
@@ -1723,7 +1751,7 @@
         return '<div class="ha-uni-card ' + (anyWarn ? "filter-warn" : (d.active ? "active-ok" : "")) + '" onclick="openDeviceModal(' + idx + ')">' +
           '<div class="ha-uni-head"><span>' + esc(d.name) + '</span>' + topR + '</div>' +
           '<div class="ha-uni-main ' + (d.active ? "" : "is-idle") + '">' + esc(d.main) + '</div>' +
-          '<div style="display:flex;flex-direction:column;gap:3px;">' + fHtml + '</div></div>';
+          '<div class="filter-list">' + fHtml + '</div></div>';
       }
       if (d.air_grade) {
         var gCls = d.air_grade === "宜通风" ? "p-tag-warn" : "p-tag-ok";
@@ -1830,7 +1858,7 @@
       var lRun = devs.find(function (d) { return d.type === "laundry" && d.alert_kind !== "idle"; });
       var haBCls = lRun ? (lRun.alert_kind === "done" ? "badge badge-warn" : "badge badge-ok") : "badge badge-muted";
       var haBTxt = lRun ? ("● " + lRun.main) : (ha.account_balance || "实时监测");
-      document.getElementById("webHaBadges").innerHTML = haLinkHtml + '<span class="' + haBCls + '" id="webHaBadge">' + esc(haBTxt) + '</span>';
+      document.getElementById("webHaBadges").innerHTML = haLinkHtml + '<span class="' + haBCls + '">' + esc(haBTxt) + '</span>';
 
       // 服务与容器（2个监控平分占满宽度 + 24格真实延迟柱 + HTTP 探活统计）
       var svc = data.services || {}, svcList = svc.items || [], svcBadge = document.getElementById("webSvcBadge"), svcDown = svc.down_count || 0;
@@ -1847,13 +1875,11 @@
           var rtInfo = buildServiceBarsHtml(s);
           var cardCls = s.paused ? "paused" : (s.up ? "" : "down");
           var ledCls = s.paused ? "paused" : (s.up ? "" : "off");
-          var pingTxt = s.paused ? "暂停" : (s.up ? fmtPing(s.ping_ms) : "中断");
-          var slowCls = (!s.paused && s.up && s.ping_ms != null && s.ping_ms >= 1000) ? "slow" : "";
           var linkBtn = s.url ? '<a class="svc-open-a" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer" title="打开 ' + esc(s.url) + '">' + extIconSVG() + '</a>' : '';
           var u1 = fmtPctSafe(s.uptime_1d), u30 = fmtPctSafe(s.uptime_30d);
           var upRatio = [u1 ? ("24h " + u1) : "", u30 ? ("30d " + u30) : ""].filter(Boolean).join(" · ");
           return '<div class="svc-card ' + cardCls + '"><div class="svc-top-row"><div class="svc-left"><span class="svc-led ' + ledCls + '"></span><span class="svc-name">' + esc(s.name) + '</span></div>' +
-            '<div class="svc-right"><span class="svc-ping ' + slowCls + '">' + pingTxt + '</span>' + linkBtn + '</div></div>' +
+            '<div class="svc-right">' + buildDualPingHtml(s, false) + linkBtn + '</div></div>' +
             '<div class="rt-bars-wrap">' + rtInfo.bars + '</div>' +
             '<div class="rt-meta-row"><span>' + esc(rtInfo.spanLabel) + '</span><span>' + esc(upRatio) + '</span></div></div>';
         }).join("");
@@ -1903,8 +1929,6 @@
         } else {
           if (n.temp_c != null) metas.push('<span class="net-temp ' + srvTempLevelClass(n.temp_c) + '">' + n.temp_c + '°C</span>');
         }
-        var extHref = n.url || (n.name.toLowerCase().indexOf("racknerd") >= 0 ? "https://ctrl.racknerd.com/" : "");
-        var nameLink = extHref ? '<a class="svc-open-a" style="margin-left:5px;" href="' + esc(extHref) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="打开 ' + esc(extHref) + '">' + extIconSVG() + '</a>' : '';
         var quotaHtml = "";
         if (n.month_tx || n.month_rx) {
           quotaHtml = '<div class="vps-quota-row"><span>本月 ' + esc(n.month_tx) + ' ' + esc(n.month_rx) + '</span>' +
@@ -1913,7 +1937,7 @@
         }
         var loadClean = n.load ? String(n.load).replace("负载 ", "") : "";
         var bottomRight = !isVps ? ([loadClean, n.uptime].filter(Boolean).join(" · ") || n.traffic_total || "") : (n.traffic_total || "");
-        return '<div class="srv-compact" style="flex:1;" onclick="openServerModal(' + sIdx + ')"><div class="srv-head"><div class="srv-name-wrap"><span class="svc-led ' + (n.online ? "" : "off") + '"></span>' + esc(n.name) + nameLink + '</div>' +
+        return '<div class="srv-compact" style="flex:1;" onclick="openServerModal(' + sIdx + ')"><div class="srv-head"><div class="srv-name-wrap"><span class="svc-led ' + (n.online ? "" : "off") + '"></span>' + esc(n.name) + '</div>' +
           '<div class="srv-meta">' + metas.join('<span>·</span>') + '</div></div>' +
           '<div class="srv-rings-grid">' +
           buildRingGaugeHTML("CPU", n.cpu, "var(--bar-fill-cpu)", false, 52) +
@@ -1967,11 +1991,11 @@
       var mBadges = [];
       if (m.url) mBadges.push('<a class="hdr-link-pill" href="' + esc(m.url) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()"><span>面板</span>' + extIconSVG() + '</a>');
       if (m.status === "ok") {
-        mBadges.push('<span class="badge badge-ok" id="webMihomoBadge">● ' + (m.connections != null ? m.connections : 0) + ' 连接</span>');
+        mBadges.push('<span class="badge badge-ok">● ' + (m.connections != null ? m.connections : 0) + ' 连接</span>');
       } else if (m.status === "auth_error" || m.status === "error") {
-        mBadges.push('<span class="badge badge-warn" id="webMihomoBadge">▲ ' + esc(m.status === "auth_error" ? "需Secret" : "异常") + '</span>');
+        mBadges.push('<span class="badge badge-warn">▲ ' + esc(m.status === "auth_error" ? "需Secret" : "异常") + '</span>');
       } else {
-        mBadges.push('<span class="badge badge-muted" id="webMihomoBadge">待配置</span>');
+        mBadges.push('<span class="badge badge-muted">待配置</span>');
       }
       document.getElementById("webMihomoBadges").innerHTML = mBadges.join("");
       var mBody = document.getElementById("webMihomoBody");
@@ -2046,7 +2070,7 @@
 
     function renderFrame(data) {
       var w = data.weather || {}, tm = w.tomorrow || {}, ha = data.home_assistant || {}, devs = ha.devices || [];
-      var sum = data.summary || {}, dn = data.daily_note || {}, events = data.events || [], rem = data.reminders || {};
+      var sum = data.summary || {}, dn = data.daily_note || {}, events = data.events || [];
       var airDev = devs.find(function (d) { return d.name === "室内空气"; }) || devs[0] || {};
       var roomsDev = devs.find(function (d) { return d.type === "rooms"; }), livingRoom = roomsDev && roomsDev.rooms && roomsDev.rooms[0], rackRoom = roomsDev && roomsDev.rooms && roomsDev.rooms[1];
       var tdsDev = devs.find(function (d) { return String(d.name || "").indexOf("净水") >= 0; });
@@ -2080,7 +2104,7 @@
 
       var fullEvents = events.filter(function (e) { return e.takeover === "full"; });
       var focusEvents = events.filter(function (e) { return e.takeover === "focus"; });
-      var todos = rem.todos || [], shell = document.getElementById("frameShell");
+      var shell = document.getElementById("frameShell");
 
       if (fullEvents.length > 0) {
         briefActive = false; shell.setAttribute("data-fstate", "urgent");
@@ -2128,11 +2152,11 @@
     }
 
     /* ==========================================================================
-       RENDER PROFILE 3: TV 端（65寸4K 12列×5行 Bento 极致积木小方块矩阵）
+       RENDER PROFILE 3: TV 端（65寸4K 24列×5行 Bento 极致积木小方块矩阵）
        ========================================================================== */
     function renderTv(data) {
       var w = data.weather || {}, ha = data.home_assistant || {}, devs = ha.devices || [];
-      var sum = data.summary || {}, dn = data.daily_note || {}, events = data.events || [], rem = data.reminders || {};
+      var sum = data.summary || {}, dn = data.daily_note || {}, events = data.events || [];
       var svc = data.services || {}, dk = data.containers || {}, srvList = (data.servers && data.servers.items) || [];
       var net = data.network || {}, netList = net.devices || [];
 
@@ -2151,8 +2175,7 @@
 
       var now = new Date();
       var hh = String(now.getHours()).padStart(2, "0"), mm = String(now.getMinutes()).padStart(2, "0");
-      var weeks = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
-      var dateStr = (now.getMonth() + 1) + "月" + now.getDate() + "日 · " + weeks[now.getDay()];
+      var dateStr = formatDateCN(now);
 
       var airDev = devs.find(function (d) { return d.name === "室内空气"; }) || devs[0] || {};
       var freshDev = devs.find(function (d) { return String(d.name || "").indexOf("新风") >= 0; });
@@ -2167,9 +2190,9 @@
       var pmSi = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("pm2") >= 0; });
 
       var is720p = document.documentElement.classList.contains("native-720p");
-      var ringSz = is720p ? 34 : 46;
+      var ringSz = is720p ? 42 : 58;
       var sparkH = is720p ? 24 : 30;
-      var wanH = is720p ? 42 : 60;
+      var wanH = is720p ? 58 : 88;
 
       // Row 1 (12 cols): 时钟(3) + 气象温差与3日预报(3) + Mihomo代理(3) + 节气年度(3)
       var mh = data.mihomo || {};
@@ -2202,7 +2225,7 @@
         '<div class="bt-val lg">' + esc(ha.power_w || "--") + ' <span style="font-size:' + (is720p ? 14 : 18) + 'px;font-weight:400;color:var(--text-secondary);">W</span></div>' +
         '<div style="height:' + sparkH + 'px;">' + buildPowerSparkSVG(ha.power_history || [], sparkH) + '</div></div>' +
 
-        '<div class="b-tile span-3 ' + balWarnCls + '"><div class="bt-head"><span>真·今日用电与国网账单</span><span>' + esc(ha.account_balance || "") + '</span></div>' +
+        '<div class="b-tile span-3 ' + balWarnCls + '"><div class="bt-head"><span>今日用电与国网账单</span><span>' + esc(ha.account_balance || "") + '</span></div>' +
         '<div class="bt-val">' + esc(ha.today_live_kwh || "--") + ' <span style="font-size:' + (is720p ? 13 : 16) + 'px;font-weight:500;color:var(--text-secondary);">' + esc(ha.today_live_cost ? ("约" + ha.today_live_cost) : "") + '</span></div>' +
         '<div class="bt-kv"><span>昨日 ' + esc(ha.energy_today_kwh || "--") + '度 · 本月 ' + esc(ha.month_usage_kwh ? ha.month_usage_kwh.replace(" kWh", "度") : "--") + '</span><strong>' + esc([ha.month_short, ha.year_charge_short].filter(Boolean).join(" · ")) + '</strong></div></div>' +
 
@@ -2266,7 +2289,7 @@
 
         '<div class="b-tile span-3"><div class="bt-head"><span>WAN 近 1 小时</span><span>' + esc([net.wan_latency_ms != null ? net.wan_latency_ms + "ms" : "", peakS, (!is720p && net.total_clients) ? net.total_clients + "终端" : ""].filter(Boolean).join(" · ")) + '</span></div>' +
         '<div style="display:flex;align-items:baseline;font-size:' + (is720p ? 13.5 : 16) + 'px;font-weight:600;margin:1px 0;"><span class="wan-rx-val">↓ ' + esc(net.wan_rx || "0 Kbps") + '</span><span class="wan-tx-val" style="margin-left:12px;">↑ ' + esc(net.wan_tx || "0 Kbps") + '</span></div>' +
-        '<div style="position:relative;flex:1;min-height:' + wanH + 'px;">' + buildDualWaveSVG(rxArr, txArr, wanH) + '<div class="wan-axis">' + buildWanAxisLabels(tsArr).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join("") + '</div></div></div>' +
+        '<div class="tv-wan-box">' + buildDualWaveSVG(rxArr, txArr, wanH) + '<div class="wan-axis">' + buildWanAxisLabels(tsArr).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join("") + '</div></div></div>' +
 
         '<div class="b-tile span-4" style="padding:' + (is720p ? 4 : 6) + 'px;"><div class="tv-unifi-2x2">' +
         netList.slice(0, 4).map(function (d) {
@@ -2296,7 +2319,7 @@
           var hostTxt = s.url ? String(s.url).replace(/^https?:\/\//i, "").replace(/\/.*$/, "") : "";
           return '<div class="svc-card ' + (s.paused ? "paused" : (s.up ? "" : "down")) + '" style="padding:' + (is720p ? "3px 8px" : "5px 10px") + ';"><div class="svc-top-row"><div class="svc-left"><span class="svc-led ' + (s.paused ? "paused" : (s.up ? "" : "off")) + '"></span><span class="svc-name" style="font-size:' + (is720p ? 13 : 15) + 'px;">' + esc(s.name) + '</span>' +
             ((!is720p && hostTxt) ? '<span style="font-size:13px;color:var(--text-muted);margin-left:8px;">' + esc(hostTxt) + '</span>' : '') + '</div>' +
-            '<span class="svc-ping" style="font-size:' + (is720p ? 13 : 15) + 'px;">' + (s.up ? fmtPing(s.ping_ms) : "中断") + '</span></div><div class="rt-bars-wrap" style="height:' + (is720p ? 11 : 15) + 'px;">' + rtInfo.bars + '</div>' +
+            '<div class="svc-right" style="font-size:' + (is720p ? 12 : 14) + 'px;">' + buildDualPingHtml(s, is720p) + '</div></div><div class="rt-bars-wrap" style="height:' + (is720p ? 11 : 15) + 'px;">' + rtInfo.bars + '</div>' +
             '<div class="rt-meta-row" style="font-size:' + (is720p ? 12 : 13) + 'px;"><span>' + esc(rtInfo.spanLabel) + '</span><span>' + esc([u1 ? "24h " + u1 : "", (!is720p && u30) ? "30d " + u30 : ""].filter(Boolean).join(" · ")) + '</span></div></div>';
         }).join("") + '</div>' +
         '<div class="tv-dk-grid">' + dkItems.slice(0, is720p ? 30 : 36).map(function (c) {

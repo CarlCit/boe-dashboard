@@ -1,4 +1,4 @@
-# BOE E1s Home Dashboard V3.1 配置文件示例（脱敏模板，不含任何 Emoji 以兼容各类 NAS 编辑器）
+# BOE E1s Home Dashboard 配置文件示例（脱敏模板，不含任何 Emoji 以兼容各类 NAS 编辑器）
 # 部署时请复制为 config.yaml 存放在本地（例如 /share/Container/boe-dashboard/config.yaml）
 
 ui:
@@ -26,10 +26,19 @@ weather:
   city: "武汉"
   lat: 30.5928
   lon: 114.3055
+  # 可选：和风天气（QWeather）优先，支持 Ed25519 JWT 或 API Key；未启用或失败时自动无缝回退 Open-Meteo
+  qweather:
+    enabled: false
+    api_host: "YOUR_QWEATHER_API_HOST"     # 在和风控制台查看专属 API Host（如 xxxx.re.qweatherapi.com）
+    project_id: "YOUR_PROJECT_ID"          # JWT sub（项目 ID）
+    credential_id: "YOUR_CREDENTIAL_ID"    # JWT kid（凭据 ID）
+    private_key_path: "qweather_ed25519_private.pem" # 相对 /config 目录或绝对路径
+    location: "101200101"                  # 武汉 LocationID，或填 "114.31,30.59"
 
-# 1. 线上服务监控（UptimeRobot 免费只读 API，支持 5x2 展示全部 10 项）
+# 1. 线上服务监控（UptimeRobot 免费只读 API + NAS 国内宽带同频双视角直连探测）
 monitoring:
   uptimerobot_api_key: "YOUR_UPTIMEROBOT_READ_ONLY_KEY"
+  cn_probe_enabled: true                   # 按 UptimeRobot 同频率从 NAS 国内宽带直连探测并绘制双色对比柱
   show_paused: true                        # 暂停中的监控项灰显占位
   local_monitors: []                       # 可选：补充内网 HTTP 探测（与 UptimeRobot 合计最多 10 项）
 
@@ -41,7 +50,7 @@ docker:
   hide: []                                 # 可选：不展示的容器名
   aliases: {}                              # 可选：自定义精简短名，如 "my_long_container": "short"
 
-# 2. Home Assistant（上排3大主卡：全屋功率 + 2个 priority: primary；下排4枚紧凑小字格）
+# 2. Home Assistant（电力账单 + 全屋智能设备矩阵）
 home_assistant:
   url: "http://127.0.0.1:8123"
   token: "YOUR_HA_LONG_LIVED_TOKEN"
@@ -62,12 +71,9 @@ home_assistant:
   apparent_power_entity: ""                       # 可选：视在功率 (VA)
   reactive_power_entity: ""                       # 可选：无功功率 (var)
   total_ep_entity: ""                             # 可选：电表总读数 (kWh)
-  todo_entity: "todo.home_board"                  # HA 本地待办实体
   weather_entity: ""                              # 留空则自动使用 Open-Meteo（含体感+紫外线+未来3天）
   devices:
-    # 上排大字主卡（priority: primary，最多 2 个，与左侧全屋功率组成 3 大主卡）
     - name: "室内空气"
-      priority: "primary"
       entity: "sensor.indoor_temperature"
       sub_entity: "sensor.indoor_co2"
       sub_prefix: "CO2 "
@@ -75,7 +81,6 @@ home_assistant:
       extra_sub_prefix: "PM2.5 "
       warn_above: 1000
     - name: "新风机"
-      priority: "primary"
       entity: "switch.fresh_air"
       mode_entity: "select.fresh_air_mode"
       sub_entity: "sensor.fresh_air_hepa_filter"
@@ -85,9 +90,7 @@ home_assistant:
       extra_sub_days_entity: "sensor.fresh_air_mid_filter_left_days"
       extra_sub_prefix: "中效 "
       warn_below: 15
-    # 下排 4 枚紧凑小字格（priority: secondary）
     - name: "净水器"
-      priority: "secondary"
       entity: "sensor.water_purifier_tds_out"
       prefix: "TDS "
       sub_entity: "sensor.water_purifier_tds_in"
@@ -103,7 +106,6 @@ home_assistant:
           used_time_entity: "sensor.water_purifier_filter_uf_used_time"
           used_flow_entity: "sensor.water_purifier_filter_uf_used_flow"
     - name: "房间温湿度"
-      priority: "secondary"
       type: "rooms"
       rooms:
         - name: "客厅"
@@ -116,7 +118,6 @@ home_assistant:
           battery_entity: "sensor.rack_battery"
           warn_above: 38
     - name: "阳台洗烘"
-      priority: "secondary"
       type: "laundry"
       washer_entity: "sensor.washer_status"
       washer_progress_entity: "sensor.washer_progress"
@@ -128,7 +129,6 @@ home_assistant:
       done_remind_minutes: 30
       static_sub: "洗衣 / 烘干"
     - name: "全屋空调"
-      priority: "secondary"
       type: "climates"
       climates:
         - name: "客厅"
@@ -140,7 +140,6 @@ home_assistant:
         - name: "书房"
           entity: "climate.study"
     - name: "智能插座"
-      priority: "secondary"
       type: "plug"
       entity: "sensor.smart_plug_power"
       energy_entity: "sensor.smart_plug_energy"
@@ -184,29 +183,7 @@ immich:
   orientation: "all"       # 可选: all / portrait_only / landscape_only
   interval_sec: 45
 
-# 5. 可选：每月固定节奏节点（与内置法定节假日倒计时呈现在底栏中列）
-monthly_events:
-  - title: "月度账单日"
-    day: 15
-    urgent_days: 2
-
-# 6. 周期维保与续费倒计时提醒
-countdowns:
-  - title: "新风高效滤芯"
-    ha_entity: "sensor.fresh_air_filter_left_days"
-    unit: "天"
-    urgent_days: 30
-  - title: "净水器滤芯"
-    badge: "待更换"
-    urgent: true
-  - title: "车辆年检"
-    date: "2027-09-01"
-    urgent_days: 30
-  - title: "个人域名续费"
-    date: "2027-10-01"
-    urgent_days: 30
-
-# 7. Web 端容器直达外链（点击容器旁跳转图标直接打开对应网页）
+# 5. Web 端容器直达外链（点击容器旁跳转图标直接打开对应网页）
 container_links:
   ha:
     url: "https://ha.example.com"
@@ -215,28 +192,22 @@ container_links:
     url: "https://immich.example.com"
     lan_url: "http://192.168.1.10:2283"
 
-# 8. Web 端卡片标题外链补充（NAS/UniFi/RackNerd/Beszel等）
+# 6. Web 端卡片标题外链补充（NAS/UniFi/RackNerd/Beszel等）
 quick_links:
   - name: "QNAP NAS"
     url: "https://nas.example.com"
     lan_url: "http://192.168.1.10:5000"
-    category: "主机"
   - name: "UniFi 网络"
     url: "https://unifi.example.com"
     lan_url: "https://192.168.1.10:8443"
-    category: "网络"
   - name: "RackNerd VPS"
     url: "https://ctrl.racknerd.com/"
-    category: "主机"
   - name: "Beszel 监控"
     url: "http://192.168.1.10:8090"
     lan_url: "http://192.168.1.10:8090"
-    category: "主机"
   - name: "Home Assistant"
     url: "https://ha.example.com"
     lan_url: "http://192.168.1.10:8123"
-    category: "家居"
   - name: "Immich"
     url: "https://immich.example.com"
     lan_url: "http://192.168.1.10:2283"
-    category: "媒体"
