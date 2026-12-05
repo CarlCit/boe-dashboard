@@ -90,6 +90,13 @@ home_assistant:
       prefix: "TDS "
       sub_entity: "sensor.water_purifier_tds_in"
       sub_prefix: "入水 TDS "
+      detail_filters:
+        - name: "1# 滤芯"
+          used_time_entity: "sensor.water_purifier_filter_1_used_time"
+          used_flow_entity: "sensor.water_purifier_filter_1_used_flow"
+        - name: "2# 滤芯"
+          used_time_entity: "sensor.water_purifier_filter_2_used_time"
+          used_flow_entity: "sensor.water_purifier_filter_2_used_flow"
     - name: "房间温湿度"
       priority: "secondary"
       type: "rooms"
@@ -140,7 +147,16 @@ beszel:
   url: "http://127.0.0.1:8090"
   email: "your-email@example.com"
   password: "YOUR_BESZEL_PASSWORD"
-  monthly_limit_gb: 1536                   # 可选：VPS 月度流量上限 (GB, 如 1.5TB=1536)
+  monthly_limit_gb: 1495                   # 可选：VPS 月度流量上限 (GB, 如 1.46TB=1495)
+  racknerd_url: "https://ctrl.racknerd.com/" # 可选：RackNerd 控制面板直达链接
+
+# 3C. Mihomo (Clash Meta) REST API（仅后端聚合，不向前端暴露 Secret）
+mihomo:
+  enabled: true
+  url: "http://127.0.0.1:9090"
+  secret: "YOUR_MIHOMO_SECRET"
+  group: ""                                # 可选：主策略组名（留空自动探测）
+  ui_url: "http://192.168.1.10:9090/ui"    # 可选：Web 端面板跳转链接
 
 # 3B. UniFi Controller API（WAN 双曲线波动 + 出口延迟 + 4台核心设备卡）
 unifi:
@@ -194,8 +210,23 @@ container_links:
     url: "https://immich.example.com"
     lan_url: "http://192.168.1.10:2283"
 
-# 8. Web 端卡片标题外链补充（NAS/Beszel/UniFi等）
+# 8. Web 端卡片标题外链补充（NAS/UniFi/RackNerd/Beszel等）
 quick_links:
+  - name: "QNAP NAS"
+    url: "https://nas.example.com"
+    lan_url: "http://192.168.1.10:5000"
+    category: "主机"
+  - name: "UniFi 网络"
+    url: "https://unifi.example.com"
+    lan_url: "https://192.168.1.10:8443"
+    category: "网络"
+  - name: "RackNerd VPS"
+    url: "https://ctrl.racknerd.com/"
+    category: "主机"
+  - name: "Beszel 监控"
+    url: "http://192.168.1.10:8090"
+    lan_url: "http://192.168.1.10:8090"
+    category: "主机"
   - name: "Home Assistant"
     url: "https://ha.example.com"
     lan_url: "http://192.168.1.10:8123"

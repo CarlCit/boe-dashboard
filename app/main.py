@@ -214,32 +214,32 @@ def compute_rhythm(now: datetime, cfg: dict[str, Any]) -> list[dict[str, Any]]:
     return [{k: v for k, v in it.items() if k != "days"} for it in items[:4]]
 
 
-# 二十四节气近似公历日期与极简类纸物候短句（误差 <= 1 天，零外部依赖）
+# 二十四节气近似公历日期与哲学风格物候短句（误差 <= 1 天，零外部依赖）
 SOLAR_TERMS: list[tuple[int, int, str, str]] = [
-    (1, 6, "小寒", "岁暮天寒，宜温饮暖食，静候春信"),
-    (1, 20, "大寒", "寒极生暖，一岁将尽，万事从容"),
-    (2, 4, "立春", "东风解冻，万物初醒，宜启新篇"),
-    (2, 19, "雨水", "细雨润物，春意渐浓，顺时安好"),
-    (3, 6, "惊蛰", "春雷初动，草木抽芽，生机盎然"),
-    (3, 21, "春分", "昼夜均分，清风和畅，不负春光"),
-    (4, 5, "清明", "气清景明，新绿满枝，宜散步透气"),
-    (4, 20, "谷雨", "雨生百谷，暮春温润，宜清茶小憩"),
-    (5, 6, "立夏", "绿荫渐厚，风暖昼长，宜清淡养心"),
-    (5, 21, "小满", "小得盈满，恰到好处，人生最好状态"),
-    (6, 6, "芒种", "忙而不乱，顺应时节，收获可期"),
-    (6, 21, "夏至", "白昼最长，盛夏初临，注意补水防暑"),
-    (7, 7, "小暑", "温风至，宜静心纳凉，多饮白水"),
-    (7, 23, "大暑", "暑气正盛，早晚微风，安然度夏"),
-    (8, 8, "立秋", "一叶知秋，暑气渐消，晚风渐爽"),
-    (8, 23, "处暑", "出暑清凉，云淡风轻，宜早睡养神"),
-    (9, 8, "白露", "露凝而白，早晚添凉，注意保暖"),
-    (9, 23, "秋分", "秋色平分，天高气爽，静享安宁"),
-    (10, 8, "寒露", "露寒草木黄，宜温水润燥，规律作息"),
-    (10, 23, "霜降", "深秋微霜，枫叶渐红，添衣护暖"),
-    (11, 7, "立冬", "水始冰，宜藏精蓄锐，早卧晚起"),
-    (11, 22, "小雪", "气寒未雪，灯火可亲，宜暖居慢读"),
-    (12, 7, "大雪", "仲冬已至，室内暖意，宜温水早眠"),
-    (12, 22, "冬至", "昼短夜长，一阳初生，岁暖平安"),
+    (1, 6, "小寒", "万物潜藏于寒，真正的生长总在寂静深处"),
+    (1, 20, "大寒", "极寒之处藏生机，凡所有相皆在流转之中"),
+    (2, 4, "立春", "旧序未尽而新意已动，时间从不曾真正静止"),
+    (2, 19, "雨水", "润物无声者最久长，柔弱往往胜过刚强"),
+    (3, 6, "惊蛰", "内有春雷者，不必等待外界的唤醒"),
+    (3, 21, "春分", "昼夜平分于天地，秩序来自对立的平衡"),
+    (4, 5, "清明", "清明不在山川而在心境，见天地亦见自己"),
+    (4, 20, "谷雨", "万物各得其时而长，急于求果者反失其根"),
+    (5, 6, "立夏", "盛大之前必有蓄势，所有丰盈皆始于微末"),
+    (5, 21, "小满", "满招损而小满胜全满，留白才是存在的余地"),
+    (6, 6, "芒种", "有所耕耘必有所舍，生命的意义在于亲手作答"),
+    (6, 21, "夏至", "盛极而折是天道，清醒者在繁华处预见秋风"),
+    (7, 7, "小暑", "外境愈炽而内心愈静，自在源自不被暑气所役"),
+    (7, 23, "大暑", "至热之中见定力，喧嚣世界里守住一方清凉"),
+    (8, 8, "立秋", "一叶落而知天下秋，变化总在无声处已成定局"),
+    (8, 23, "处暑", "退热之后天地澄明，减法比加法更接近本质"),
+    (9, 8, "白露", "露凝而草木知秋，微小的凉意往往先于真相抵达"),
+    (9, 23, "秋分", "平分秋色而后知收敛，丰收的尽头是归于本真"),
+    (10, 8, "寒露", "繁华落尽见真淳，外物渐简而思想渐深"),
+    (10, 23, "霜降", "经霜而后知松柏，唯有剥落浮华才见风骨"),
+    (11, 7, "立冬", "万物归藏以养精神，懂得暂停方能走得更远"),
+    (11, 22, "小雪", "天地渐入简素，在微寒中安顿自己的精神宇宙"),
+    (12, 7, "大雪", "万籁俱寂之时，世界退后，人得以直面本心"),
+    (12, 22, "冬至", "至暗之处一阳初生，最深的夜里永远孕育着黎明"),
 ]
 
 
@@ -342,6 +342,7 @@ class DashboardState:
         self.unifi_login_ts: float = 0.0
         self.unifi_last_error: str = ""
         self.immich_last_error: str = ""
+        self.mihomo_prev_totals: tuple[float, float, float] | None = None
         self.cache: dict[str, Any] = {
             "weather": {
                 "status": "pending",
@@ -405,6 +406,24 @@ class DashboardState:
             },
             "photos": {"status": "pending", "interval_sec": 45, "items": []},
             "reminders": {"todos": [], "countdowns": []},
+            "mihomo": {
+                "status": "unconfigured",
+                "error": "",
+                "group": "",
+                "via_group": "",
+                "node": "",
+                "delay_ms": None,
+                "up_bps": 0.0,
+                "down_bps": 0.0,
+                "up_str": "0 B/s",
+                "down_str": "0 B/s",
+                "connections": 0,
+                "upload_total": "",
+                "download_total": "",
+                "memory_mb": None,
+                "groups": [],
+                "url": "",
+            },
         }
 
 
@@ -693,7 +712,7 @@ def _shorten_container_name(raw_name: str, aliases: dict[str, str]) -> str:
         return _DEFAULT_CONTAINER_SHORT[clean]
     if clean.lower() in _DEFAULT_CONTAINER_SHORT:
         return _DEFAULT_CONTAINER_SHORT[clean.lower()]
-    return clean[:12]
+    return clean[:15]
 
 
 async def fetch_docker_containers() -> None:
@@ -1173,9 +1192,11 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         except ValueError:
                             h_str = f"{h_raw['state']}%"
                     low_batt = ""
+                    batt_pct: int | None = None
                     if _valid(b_raw):
                         try:
                             bv = int(round(float(b_raw["state"])))
+                            batt_pct = bv
                             if bv <= 20:
                                 low_batt = f"电量{bv}%"
                                 r_warn = True
@@ -1188,6 +1209,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             "name": rname,
                             "temp": t_str,
                             "humidity": h_str,
+                            "battery_pct": batt_pct,
+                            "battery": f"{batt_pct}%" if batt_pct is not None else "",
                             "low_batt": low_batt,
                             "warn": r_warn,
                         }
@@ -1558,15 +1581,74 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     pass
 
             purify_rate = ""
+            water_grade = ""
+            tds_out_num: float | None = None
+            tds_in_num: float | None = None
+            if is_tds_dev and _valid(st_data):
+                try:
+                    tds_out_num = float(st_data["state"])
+                    if tds_out_num <= 10.0:
+                        water_grade = "极佳 (直饮推荐)"
+                    elif tds_out_num < 20.0:
+                        water_grade = "良好 (可直饮)"
+                    elif tds_out_num < 30.0:
+                        water_grade = "偏高 (关注滤芯)"
+                    else:
+                        water_grade = "超标 (建议换芯)"
+                except (TypeError, ValueError):
+                    pass
             if "tds" in str(dc.get("prefix", "")).lower() and _valid(st_data) and _valid(sub_data):
                 try:
                     tds_out_v = float(st_data["state"])
                     tds_in_v = float(sub_data["state"])
+                    tds_in_num = tds_in_v
                     if tds_in_v > 0 and tds_out_v >= 0:
                         rate = max(0.0, min(100.0, (1.0 - tds_out_v / tds_in_v) * 100.0))
                         purify_rate = f"脱盐 {int(round(rate))}%"
                 except ValueError:
                     pass
+
+            detail_filters_out: list[dict[str, Any]] = []
+            df_cfgs = dc.get("detail_filters") or []
+            if isinstance(df_cfgs, list) and df_cfgs:
+                df_tasks = []
+                for dfc in df_cfgs[:6]:
+                    df_tasks.append(get_state(str(dfc.get("used_time_entity", "")).strip()))
+                    df_tasks.append(get_state(str(dfc.get("used_flow_entity", "")).strip()))
+                df_states = await asyncio.gather(*df_tasks)
+                for idx_f, dfc in enumerate(df_cfgs[:6]):
+                    fname = str(dfc.get("name", f"滤芯 {idx_f + 1}")).strip()
+                    t_st = df_states[idx_f * 2]
+                    f_st = df_states[idx_f * 2 + 1]
+                    hours_val: int | None = None
+                    days_val: int | None = None
+                    flow_val: int | None = None
+                    if _valid(t_st):
+                        try:
+                            hours_val = int(round(float(t_st["state"])))
+                            days_val = int(round(hours_val / 24.0))
+                        except (TypeError, ValueError):
+                            pass
+                    if _valid(f_st):
+                        try:
+                            flow_val = int(round(float(f_st["state"])))
+                        except (TypeError, ValueError):
+                            pass
+                    parts_df: list[str] = []
+                    if hours_val is not None:
+                        parts_df.append(f"已用 {days_val} 天 ({hours_val:,}h)")
+                    if flow_val is not None:
+                        parts_df.append(f"制水 {flow_val:,} L" if flow_val > 0 else "流量 0 L")
+                    if parts_df:
+                        detail_filters_out.append(
+                            {
+                                "name": fname,
+                                "used_hours": hours_val,
+                                "used_days": days_val,
+                                "used_flow_l": flow_val,
+                                "summary": " · ".join(parts_df),
+                            }
+                        )
 
             devices_out.append(
                 {
@@ -1577,7 +1659,11 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     "mode_badge": mode_badge,
                     "air_grade": air_grade,
                     "purify_rate": purify_rate,
+                    "water_grade": water_grade,
+                    "tds_out": int(round(tds_out_num)) if tds_out_num is not None else None,
+                    "tds_in": int(round(tds_in_num)) if tds_in_num is not None else None,
                     "filters": filters_out,
+                    "detail_filters": detail_filters_out,
                     "sub_items": sub_items,
                     "sub": sub_text or "状态正常",
                     "active": active,
@@ -2008,7 +2094,7 @@ async def _fetch_beszel_monthly_traffic(
                 "month_tx": f"↑{_format_bytes_compact(best_tx)}",
                 "month_rx": f"↓{_format_bytes_compact(best_rx)}",
                 "month_total": _format_bytes_compact(total_b, with_space=True),
-                "month_limit_tb": f"{limit_gb / 1024:.1f}TB" if limit_gb >= 1024 else f"{int(limit_gb)}GB",
+                "month_limit_tb": f"{limit_gb / 1024:.2f}TB" if limit_gb >= 1024 else f"{int(limit_gb)}GB",
                 "month_pct": pct,
             }
     except Exception:
@@ -2103,7 +2189,7 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
             monthly_net: dict[str, Any] = {}
             if temp_val is None:
                 sys_id = str(rec.get("id", ""))
-                limit_gb = float(bz_cfg.get("monthly_limit_gb", 1536))
+                limit_gb = float(bz_cfg.get("monthly_limit_gb", 1495.04))
                 traffic_total, monthly_net = await asyncio.gather(
                     _fetch_beszel_traffic_total(client, base_url, token, sys_id),
                     _fetch_beszel_monthly_traffic(client, base_url, token, sys_id, limit_gb),
@@ -2116,9 +2202,14 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
             if host_str.startswith("/"):
                 host_str = "本机 Socket"
 
+            srv_url = ""
+            if "racknerd" in sname.lower():
+                srv_url = _sanitize_http_url(bz_cfg.get("racknerd_url") or "https://ctrl.racknerd.com/")
+
             servers_out.append(
                 {
                     "name": sname,
+                    "url": srv_url,
                     "online": str(rec.get("status", "")).lower() == "up",
                     "cpu": round(cpu, 1),
                     "mem": round(mem, 1),
@@ -2420,8 +2511,16 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             online = int(d.get("state", 0) or 0) == 1
             upgradable = bool(d.get("upgradable", False))
             sys_stats = d.get("system-stats") or {}
+            sys_stats_raw = d.get("sys_stats") or {}
             cpu = sys_stats.get("cpu")
             mem = sys_stats.get("mem")
+            load_1_raw = sys_stats_raw.get("loadavg_1")
+            load_1_str = ""
+            if load_1_raw is not None:
+                try:
+                    load_1_str = f"{float(load_1_raw):.2f}"
+                except (TypeError, ValueError):
+                    pass
             temp_c = _extract_unifi_temp(d)
             uptime = d.get("uptime")
 
@@ -2468,24 +2567,23 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
             cpu_tag = f"CPU {int(round(float(cpu)))}%" if cpu is not None else ""
             mem_tag = f"RAM {int(round(float(mem)))}%" if mem is not None else ""
             up_tag = _format_uptime(uptime)
+            load_tag = f"负载 {load_1_str}" if load_1_str else ""
+            top_meta = " · ".join(x for x in (load_tag, up_tag) if x)
 
             if not online:
                 hero_val = "离线"
                 hero_label = ""
                 right_lines = [ip]
             elif dtype in ("ugw", "udm", "uxg"):
-                # 优先展示网关本次运行累计 WAN 总流量（下行/上行），无流量数据时回退 CPU
+                # 左下角显下行流量，右侧显 CPU 数据；右上角显系统负载与运行时长
                 wan_obj = d.get("wan1") or d.get("uplink") or {}
                 gw_rx = float(wan_obj.get("rx_bytes") or 0)
                 gw_tx = float(wan_obj.get("tx_bytes") or 0)
-                gw_total = gw_rx + gw_tx if (gw_rx > 0 or gw_tx > 0) else float(d.get("bytes") or 0)
-                if gw_total > 0:
-                    hero_val = _format_bytes_compact(gw_total, with_space=True)
-                    hero_label = "总流量"
-                    flow_detail = ""
-                    if gw_rx > 0 or gw_tx > 0:
-                        flow_detail = f"↓{_format_bytes_compact(gw_rx)} ↑{_format_bytes_compact(gw_tx)}"
-                    right_lines = [x for x in (flow_detail, up_tag or mem_tag or ip) if x]
+                if gw_rx > 0:
+                    hero_val = _format_bytes_compact(gw_rx, with_space=True)
+                    hero_label = "下行流量"
+                    flow_detail = f"↑{_format_bytes_compact(gw_tx)}" if gw_tx > 0 else ""
+                    right_lines = [x for x in (cpu_tag or mem_tag or ip, flow_detail) if x]
                 else:
                     hero_val = f"{int(round(float(cpu)))}%" if cpu is not None else "在线"
                     hero_label = "CPU" if cpu is not None else ""
@@ -2527,6 +2625,9 @@ async def fetch_unifi(_: httpx.AsyncClient) -> None:
                     "temp_c": temp_c,
                     "cpu_pct": int(round(float(cpu))) if cpu is not None else None,
                     "mem_pct": int(round(float(mem))) if mem is not None else None,
+                    "load": load_tag,
+                    "load_1": load_1_str,
+                    "top_meta": top_meta,
                     "uptime_str": up_tag,
                     "num_sta": num_sta,
                     "active_ports": active_ports,
@@ -2784,6 +2885,264 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
 
 
 # =============================================================================
+# 6. Mihomo (Clash Meta) REST API 聚合（策略组/节点 + 实时上下行 + 连接数）
+# =============================================================================
+def _format_speed_bytes(bps: float | int | None) -> str:
+    if bps is None or bps <= 0:
+        return "0 KB/s"
+    v = float(bps)
+    if v >= 1024 * 1024 * 1024:
+        return f"{v / (1024 ** 3):.2f} GB/s"
+    if v >= 1024 * 1024:
+        mb = v / (1024 * 1024)
+        return f"{mb:.1f} MB/s" if mb < 100 else f"{int(round(mb))} MB/s"
+    if v >= 1024:
+        kb = v / 1024.0
+        return f"{kb:.1f} KB/s" if kb < 100 else f"{int(round(kb))} KB/s"
+    return f"{int(round(v))} B/s"
+
+
+def _extract_mihomo_delay(proxy_obj: dict[str, Any] | None) -> int | None:
+    if not isinstance(proxy_obj, dict):
+        return None
+    hist = proxy_obj.get("history") or []
+    for item in reversed(hist):
+        if isinstance(item, dict):
+            d = item.get("delay")
+            if isinstance(d, (int, float)) and d > 0:
+                return int(round(d))
+    return None
+
+
+def _resolve_mihomo_active(
+    proxies: dict[str, Any], preferred_group: str = ""
+) -> tuple[str, str, str, int | None, list[dict[str, Any]]]:
+    """解析主策略组、二级策略组与最终生效节点，以及各主要策略组摘要"""
+    group_types = {"selector", "urltest", "fallback", "loadbalance"}
+    skip_names = {"GLOBAL", "DIRECT", "REJECT", "PASS"}
+
+    def _find_group_key(name: str) -> str:
+        if name in proxies:
+            return name
+        low = name.lower()
+        for k in proxies:
+            if k.lower() == low:
+                return k
+        return ""
+
+    root_name = ""
+    if preferred_group:
+        root_name = _find_group_key(preferred_group)
+
+    if not root_name:
+        # 优先按 GLOBAL.all 的展示顺序找第一个非 DIRECT/REJECT 的 Selector
+        global_obj = proxies.get("GLOBAL") or {}
+        candidates: list[str] = []
+        for cand in (global_obj.get("all") or []) + list(proxies.keys()):
+            if cand in proxies and cand not in skip_names and cand not in candidates:
+                candidates.append(cand)
+
+        common_keywords = ("节点选择", "proxy", "select", "代理", "出国", "国外")
+        for kw in common_keywords:
+            for k in candidates:
+                obj = proxies.get(k) or {}
+                if str(obj.get("type", "")).lower() == "selector" and kw in k.lower():
+                    root_name = k
+                    break
+            if root_name:
+                break
+
+        if not root_name:
+            for k in candidates:
+                obj = proxies.get(k) or {}
+                if str(obj.get("type", "")).lower() == "selector" and str(obj.get("now", "")).upper() not in ("DIRECT", "REJECT", ""):
+                    root_name = k
+                    break
+
+        if not root_name:
+            for k in candidates:
+                obj = proxies.get(k) or {}
+                if str(obj.get("type", "")).lower() in group_types and obj.get("now"):
+                    root_name = k
+                    break
+
+        if not root_name and "GLOBAL" in proxies and proxies["GLOBAL"].get("now"):
+            root_name = "GLOBAL"
+
+    via_group = ""
+    leaf_node = ""
+    delay_ms: int | None = None
+    if root_name and root_name in proxies:
+        cur = str((proxies[root_name] or {}).get("now") or "")
+        visited = {root_name}
+        hops: list[str] = []
+        while cur and cur in proxies and cur not in visited and len(hops) < 5:
+            visited.add(cur)
+            p_obj = proxies[cur] or {}
+            if p_obj.get("now"):
+                hops.append(cur)
+                cur = str(p_obj.get("now") or "")
+            else:
+                break
+        leaf_node = cur or root_name
+        if hops:
+            via_group = hops[-1]
+        delay_ms = _extract_mihomo_delay(proxies.get(leaf_node))
+
+    groups_summary: list[dict[str, Any]] = []
+    ordered_keys = (proxies.get("GLOBAL") or {}).get("all") or list(proxies.keys())
+    seen_g: set[str] = set()
+    for k in list(ordered_keys) + list(proxies.keys()):
+        if k in seen_g or k in skip_names or k not in proxies:
+            continue
+        seen_g.add(k)
+        obj = proxies.get(k) or {}
+        ptype = str(obj.get("type", ""))
+        if ptype.lower() not in group_types:
+            continue
+        now_sel = str(obj.get("now") or "")
+        if not now_sel:
+            continue
+        groups_summary.append(
+            {
+                "name": k,
+                "type": ptype,
+                "now": now_sel,
+                "delay_ms": _extract_mihomo_delay(proxies.get(now_sel)),
+            }
+        )
+        if len(groups_summary) >= 8:
+            break
+
+    return root_name, via_group, leaf_node, delay_ms, groups_summary
+
+
+async def fetch_mihomo(client: httpx.AsyncClient) -> None:
+    m_cfg = state.config.get("mihomo", {}) or {}
+    if m_cfg.get("enabled") is False:
+        state.cache["mihomo"]["status"] = "disabled"
+        return
+
+    base_url = str(m_cfg.get("url", "")).rstrip("/")
+    secret = str(m_cfg.get("secret", "")).strip()
+    if secret in ("YOUR_MIHOMO_SECRET", "CHANGE_ME"):
+        secret = ""
+    preferred_group = str(m_cfg.get("group", "")).strip()
+    ui_url = _sanitize_http_url(m_cfg.get("ui_url") or (f"{base_url}/ui" if base_url else ""))
+
+    if not base_url:
+        state.cache["mihomo"]["status"] = "unconfigured"
+        return
+
+    headers = {"Accept": "application/json"}
+    if secret:
+        headers["Authorization"] = f"Bearer {secret}"
+
+    async def _read_one_traffic() -> tuple[float, float] | None:
+        try:
+            async with client.stream("GET", f"{base_url}/traffic", headers=headers, timeout=2.2) as sr:
+                if sr.status_code != 200:
+                    return None
+                async for line in sr.aiter_lines():
+                    s = line.strip()
+                    if not s:
+                        continue
+                    import json as _json
+                    obj = _json.loads(s)
+                    return float(obj.get("up", 0) or 0), float(obj.get("down", 0) or 0)
+        except Exception:
+            return None
+        return None
+
+    try:
+        r_proxies, r_conns, traffic_sample = await asyncio.gather(
+            client.get(f"{base_url}/proxies", headers=headers, timeout=4.0),
+            client.get(f"{base_url}/connections", headers=headers, timeout=4.0),
+            _read_one_traffic(),
+        )
+
+        if r_proxies.status_code in (401, 403) or r_conns.status_code in (401, 403):
+            state.cache["mihomo"].update(
+                {
+                    "status": "auth_error",
+                    "error": "需要配置 Mihomo Secret（401 未授权）",
+                    "url": ui_url,
+                }
+            )
+            return
+
+        if r_proxies.status_code != 200:
+            state.cache["mihomo"].update(
+                {
+                    "status": "error",
+                    "error": f"Mihomo /proxies HTTP {r_proxies.status_code}",
+                    "url": ui_url,
+                }
+            )
+            return
+
+        proxies = (r_proxies.json() or {}).get("proxies") or {}
+        group_name, via_group, leaf_node, delay_ms, groups_summary = _resolve_mihomo_active(
+            proxies, preferred_group
+        )
+
+        conns_count = 0
+        up_total_b = 0.0
+        down_total_b = 0.0
+        mem_mb: float | None = None
+        if r_conns.status_code == 200:
+            cj = r_conns.json() or {}
+            conns_list = cj.get("connections")
+            if isinstance(conns_list, list):
+                conns_count = len(conns_list)
+            up_total_b = float(cj.get("uploadTotal") or 0)
+            down_total_b = float(cj.get("downloadTotal") or 0)
+            mem_raw = cj.get("memory")
+            if isinstance(mem_raw, (int, float)) and mem_raw > 0:
+                mem_mb = round(float(mem_raw) / (1024 * 1024), 1)
+
+        now_t = time.time()
+        if traffic_sample is not None:
+            up_bps, down_bps = traffic_sample
+        elif state.mihomo_prev_totals is not None and (now_t - state.mihomo_prev_totals[0]) >= 1.0:
+            prev_t, prev_u, prev_d = state.mihomo_prev_totals
+            dt = now_t - prev_t
+            up_bps = max(0.0, (up_total_b - prev_u) / dt)
+            down_bps = max(0.0, (down_total_b - prev_d) / dt)
+        else:
+            up_bps, down_bps = 0.0, 0.0
+        state.mihomo_prev_totals = (now_t, up_total_b, down_total_b)
+
+        state.cache["mihomo"] = {
+            "status": "ok",
+            "error": "",
+            "group": group_name,
+            "via_group": via_group,
+            "node": leaf_node,
+            "delay_ms": delay_ms,
+            "up_bps": round(up_bps, 1),
+            "down_bps": round(down_bps, 1),
+            "up_str": _format_speed_bytes(up_bps),
+            "down_str": _format_speed_bytes(down_bps),
+            "connections": conns_count,
+            "upload_total": _format_bytes_compact(up_total_b, with_space=True),
+            "download_total": _format_bytes_compact(down_total_b, with_space=True),
+            "memory_mb": mem_mb,
+            "groups": groups_summary,
+            "url": ui_url,
+        }
+    except Exception as exc:
+        logger.warning("Mihomo 状态拉取失败: %s", exc)
+        state.cache["mihomo"].update(
+            {
+                "status": "error",
+                "error": f"连接异常: {type(exc).__name__}",
+                "url": ui_url,
+            }
+        )
+
+
+# =============================================================================
 # 后台调度循环
 # =============================================================================
 async def background_poller() -> None:
@@ -2803,6 +3162,7 @@ async def background_poller() -> None:
                 fetch_beszel(client),
                 fetch_unifi(client),
                 fetch_docker_containers(),
+                fetch_mihomo(client),
             ]
             if now - last_svc >= svc_sec:
                 tasks.append(fetch_services(client))
@@ -3624,6 +3984,97 @@ async def discover_docker() -> dict[str, Any]:
         "socket_path": sock_path,
         "socket_exists": Path(sock_path).exists(),
         **state.cache["containers"],
+    }
+
+
+@app.get("/api/discover/mihomo")
+async def discover_mihomo() -> dict[str, Any]:
+    """辅助排查接口（严格脱敏，不输出 Secret）：检查 Mihomo API 连通性与策略组解析结果"""
+    m_cfg = state.config.get("mihomo", {}) or {}
+    async with httpx.AsyncClient(verify=False) as client:
+        await fetch_mihomo(client)
+    return {
+        "configured_url": str(m_cfg.get("url", "")).rstrip("/"),
+        "secret_configured": bool(str(m_cfg.get("secret", "")).strip() not in ("", "YOUR_MIHOMO_SECRET")),
+        **state.cache["mihomo"],
+    }
+
+
+_FONT_MIME_MAP: dict[str, str] = {
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+}
+_RECOMMENDED_FONT_FILES: tuple[str, ...] = (
+    "PingFangSC-Regular.woff2",
+    "PingFangSC-Medium.woff2",
+    "PingFangSC-Semibold.woff2",
+)
+
+
+def _font_search_dirs() -> list[Path]:
+    """返回本地自托管字体目录列表（优先读取 /config/fonts，兼容 app/static/fonts）"""
+    candidates = [CONFIG_PATH.resolve().parent / "fonts", STATIC_DIR.resolve() / "fonts"]
+    seen: list[Path] = []
+    for d in candidates:
+        if d not in seen:
+            seen.append(d)
+    return seen
+
+
+def _find_font_file(filename: str) -> Path | None:
+    if not filename or Path(filename).name != filename or filename.startswith("."):
+        return None
+    if Path(filename).suffix.lower() not in _FONT_MIME_MAP:
+        return None
+    for d in _font_search_dirs():
+        target = d / filename
+        if target.is_file():
+            return target
+    return None
+
+
+@app.get("/fonts/{filename}")
+async def serve_font(filename: str) -> FileResponse:
+    """提供外置本地字体文件服务并附带长效强缓存"""
+    target = _find_font_file(filename)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Font file not found")
+    mime = _FONT_MIME_MAP.get(target.suffix.lower(), "application/octet-stream")
+    return FileResponse(
+        target,
+        media_type=mime,
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
+
+
+@app.get("/api/discover/fonts")
+async def discover_fonts() -> dict[str, Any]:
+    """辅助排查接口：查看外置字体目录挂载情况与推荐苹方 WOFF2 就绪状态"""
+    dirs = _font_search_dirs()
+    found_files: list[dict[str, Any]] = []
+    for d in dirs:
+        if d.is_dir():
+            for p in sorted(d.iterdir()):
+                if p.is_file() and p.suffix.lower() in _FONT_MIME_MAP:
+                    found_files.append(
+                        {
+                            "name": p.name,
+                            "dir": str(d),
+                            "size_kb": round(p.stat().st_size / 1024, 1),
+                        }
+                    )
+    missing = [name for name in _RECOMMENDED_FONT_FILES if _find_font_file(name) is None]
+    return {
+        "search_dirs": [str(d) for d in dirs],
+        "recommended_files": list(_RECOMMENDED_FONT_FILES),
+        "ready": len(missing) == 0,
+        "missing": missing,
+        "found_files": found_files,
     }
 
 
