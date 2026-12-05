@@ -52,6 +52,7 @@ monitoring:
 docker:
   enabled: true
   socket: "/var/run/docker.sock"
+  probe_seconds: 60                        # 正常容器 Web 端口 HTTP 探活周期（秒，异常容器每 15s 快速重试）
   ignore: []                               # 可选：定时退出型容器名（退出时不标红）
   hide: []                                 # 可选：不展示的容器名
   aliases: {}                              # 可选：自定义精简短名，如 "my_long_container": "short"

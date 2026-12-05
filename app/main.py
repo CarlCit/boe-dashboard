@@ -25,6 +25,8 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
 )
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("boe-dashboard")
 
 TZ_CN = timezone(timedelta(hours=8))
@@ -266,6 +268,8 @@ class DashboardState:
         self.cn_probe_history: dict[str, deque[dict[str, Any]]] = {}
         self.cn_probe_last_ts: dict[str, float] = {}
         self.icloudpd_cache: tuple[float, dict[str, Any]] = (0.0, {})
+        self.docker_probe_cache: dict[str, dict[str, Any]] = {}
+        self.docker_inspect_cache: dict[str, tuple[str, dict[str, Any]]] = {}
         self.qweather_last_error: str = ""
         self.qweather_now_ts: float = 0.0
         self.qweather_daily_ts: float = 0.0
@@ -804,7 +808,10 @@ async def _fetch_icloudpd_expiry(dclient: httpx.AsyncClient, cid: str) -> dict[s
     return cached_info
 
 
-async def fetch_docker_containers(client: httpx.AsyncClient | None = None) -> None:
+async def fetch_docker_containers(
+    client: httpx.AsyncClient | None = None,
+    force_probe: bool = False,
+) -> None:
     d_cfg = state.config.get("docker", {}) or {}
     if d_cfg.get("enabled") is False:
         state.cache["containers"]["status"] = "disabled"
@@ -859,32 +866,52 @@ async def fetch_docker_containers(client: httpx.AsyncClient | None = None) -> No
                         exit_code = int(m_ec.group(1))
                     restart_policy = ""
                     stopped_days = 0.0
-                    # 仅对少数非运行态容器补一次 inspect，精确拿到 ExitCode / OOMKilled / Error / RestartPolicy / FinishedAt
+                    # 仅对少数非运行态容器补一次 inspect，并按 (cid, status_text) 缓存避免每 15s 重复查询
                     if cid:
-                        try:
-                            ir = await dclient.get(f"/containers/{cid}/json", timeout=2.0)
-                            if ir.status_code == 200:
-                                ij = ir.json() or {}
-                                st_obj = ij.get("State") or {}
-                                hc_obj = ij.get("HostConfig") or {}
-                                if st_obj.get("ExitCode") is not None:
-                                    exit_code = int(st_obj["ExitCode"])
-                                oom_killed = bool(st_obj.get("OOMKilled", False))
-                                state_error = str(st_obj.get("Error", "") or "").strip()
-                                rp = hc_obj.get("RestartPolicy") or {}
-                                restart_policy = str(rp.get("Name", "") or "").lower()
-                                fin_at = str(st_obj.get("FinishedAt", "") or "").strip()
-                                if fin_at and not fin_at.startswith("0001-"):
-                                    try:
-                                        fin_dt = datetime.fromisoformat(fin_at.replace("Z", "+00:00"))
-                                        stopped_days = max(
-                                            0.0,
-                                            (datetime.now(timezone.utc) - fin_dt).total_seconds() / 86400.0,
-                                        )
-                                    except ValueError:
-                                        pass
-                        except Exception:
-                            pass
+                        cached_insp = state.docker_inspect_cache.get(cid)
+                        if cached_insp and cached_insp[0] == c_status_txt:
+                            insp_d = cached_insp[1]
+                            if insp_d.get("exit_code") is not None:
+                                exit_code = insp_d["exit_code"]
+                            oom_killed = bool(insp_d.get("oom_killed", False))
+                            state_error = str(insp_d.get("state_error", ""))
+                            restart_policy = str(insp_d.get("restart_policy", ""))
+                            stopped_days = float(insp_d.get("stopped_days", 0.0))
+                        else:
+                            try:
+                                ir = await dclient.get(f"/containers/{cid}/json", timeout=2.0)
+                                if ir.status_code == 200:
+                                    ij = ir.json() or {}
+                                    st_obj = ij.get("State") or {}
+                                    hc_obj = ij.get("HostConfig") or {}
+                                    if st_obj.get("ExitCode") is not None:
+                                        exit_code = int(st_obj["ExitCode"])
+                                    oom_killed = bool(st_obj.get("OOMKilled", False))
+                                    state_error = str(st_obj.get("Error", "") or "").strip()
+                                    rp = hc_obj.get("RestartPolicy") or {}
+                                    restart_policy = str(rp.get("Name", "") or "").lower()
+                                    fin_at = str(st_obj.get("FinishedAt", "") or "").strip()
+                                    if fin_at and not fin_at.startswith("0001-"):
+                                        try:
+                                            fin_dt = datetime.fromisoformat(fin_at.replace("Z", "+00:00"))
+                                            stopped_days = max(
+                                                0.0,
+                                                (datetime.now(timezone.utc) - fin_dt).total_seconds() / 86400.0,
+                                            )
+                                        except ValueError:
+                                            pass
+                                    state.docker_inspect_cache[cid] = (
+                                        c_status_txt,
+                                        {
+                                            "exit_code": exit_code,
+                                            "oom_killed": oom_killed,
+                                            "state_error": state_error,
+                                            "restart_policy": restart_policy,
+                                            "stopped_days": stopped_days,
+                                        },
+                                    )
+                            except Exception:
+                                pass
 
                     # 判定手动/长期停用（显示但变灰沉底）：
                     # 1) ignore 名单或 created/paused；
@@ -959,22 +986,49 @@ async def fetch_docker_containers(client: httpx.AsyncClient | None = None) -> No
                     }
                 )
 
-        # 对带有 Web 入口的运行中容器并发执行真实 HTTP 可访问性探活（lan_url 优先，外网兜底）
+        # 对带有 Web 入口的运行中容器执行 HTTP 可访问性探活（正常容器默认 60s 刷新一次，异常容器每 15s 快速重试）
         warn_cnt = 0
+        now_probe_ts = time.time()
+        probe_interval = max(30, int(d_cfg.get("probe_seconds", 60)))
         probe_targets = [
             it
             for it in items_out
             if it["level"] == "ok" and (it.get("lan_url") or it.get("url"))
         ]
+        # 清理已移除容器的探活与 inspect 缓存
+        active_names = {it["name"] for it in items_out}
+        active_cids = {str(c.get("Id", "")) for c in raw_list if c.get("Id")}
+        for k in list(state.docker_probe_cache.keys()):
+            if k not in active_names:
+                state.docker_probe_cache.pop(k, None)
+        for k in list(state.docker_inspect_cache.keys()):
+            if k not in active_cids:
+                state.docker_inspect_cache.pop(k, None)
+
         if probe_targets:
-            async def _probe_one(pclient: httpx.AsyncClient, it: dict[str, Any]) -> None:
+            need_probe: list[dict[str, Any]] = []
+            for it in probe_targets:
                 lbl_low = str(it.get("label") or it.get("name") or "").lower()
                 raw_low = str(it.get("name", "")).lower()
                 if "boe-dash" in raw_low or "boe dashboard" in lbl_low:
                     it["http_ok"] = True
                     it["http_ms"] = 1
                     it["http_code"] = 200
-                    return
+                    continue
+                cached_p = state.docker_probe_cache.get(it["name"])
+                if (
+                    not force_probe
+                    and cached_p is not None
+                    and cached_p.get("http_ok") is True
+                    and (now_probe_ts - float(cached_p.get("ts", 0.0))) < probe_interval
+                ):
+                    it["http_ok"] = True
+                    it["http_ms"] = cached_p.get("http_ms")
+                    it["http_code"] = cached_p.get("http_code", 200)
+                else:
+                    need_probe.append(it)
+
+            async def _probe_one(pclient: httpx.AsyncClient, it: dict[str, Any]) -> None:
                 urls: list[str] = []
                 for u in (it.get("lan_url"), it.get("url")):
                     if u and u not in urls:
@@ -986,9 +1040,16 @@ async def fetch_docker_containers(client: httpx.AsyncClient | None = None) -> No
                         pr = await pclient.get(u, timeout=2.5, follow_redirects=True)
                         last_code = pr.status_code
                         if pr.status_code < 500:
+                            ms_v = max(1, int((time.perf_counter() - t0) * 1000))
                             it["http_ok"] = True
-                            it["http_ms"] = max(1, int((time.perf_counter() - t0) * 1000))
+                            it["http_ms"] = ms_v
                             it["http_code"] = pr.status_code
+                            state.docker_probe_cache[it["name"]] = {
+                                "ts": time.time(),
+                                "http_ok": True,
+                                "http_ms": ms_v,
+                                "http_code": pr.status_code,
+                            }
                             return
                     except httpx.TimeoutException:
                         last_code = "timeout"
@@ -998,12 +1059,19 @@ async def fetch_docker_containers(client: httpx.AsyncClient | None = None) -> No
                 it["http_ms"] = None
                 it["http_code"] = last_code
                 it["level"] = "warn"
+                state.docker_probe_cache[it["name"]] = {
+                    "ts": time.time(),
+                    "http_ok": False,
+                    "http_ms": None,
+                    "http_code": last_code,
+                }
 
-            if client is not None:
-                await asyncio.gather(*[_probe_one(client, it) for it in probe_targets])
-            else:
-                async with httpx.AsyncClient(verify=False) as pclient:
-                    await asyncio.gather(*[_probe_one(pclient, it) for it in probe_targets])
+            if need_probe:
+                if client is not None:
+                    await asyncio.gather(*[_probe_one(client, it) for it in need_probe])
+                else:
+                    async with httpx.AsyncClient(verify=False) as pclient:
+                        await asyncio.gather(*[_probe_one(pclient, it) for it in need_probe])
             warn_cnt = sum(1 for it in probe_targets if it.get("http_ok") is False)
 
         probe_ok_cnt = sum(1 for it in probe_targets if it.get("http_ok") is True)
@@ -1053,9 +1121,26 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         "Content-Type": "application/json",
     }
 
+    # 优先单次批量拉取 /api/states（1次请求替代约50次逐实体请求，失败时自动回退逐实体拉取）
+    states_map: dict[str, dict[str, Any]] | None = None
+    try:
+        r_all = await client.get(f"{base_url}/api/states", headers=headers, timeout=5.0)
+        if r_all.status_code == 200:
+            raw_states = r_all.json()
+            if isinstance(raw_states, list):
+                states_map = {
+                    str(item["entity_id"]): item
+                    for item in raw_states
+                    if isinstance(item, dict) and item.get("entity_id")
+                }
+    except Exception as exc:
+        logger.warning("HA 批量状态拉取失败，回退逐实体模式: %s: %s", type(exc).__name__, exc)
+
     async def get_state(entity_id: str) -> dict[str, Any] | None:
         if not entity_id:
             return None
+        if states_map is not None:
+            return states_map.get(entity_id)
         try:
             r = await client.get(
                 f"{base_url}/api/states/{entity_id}", headers=headers, timeout=4.0
@@ -4370,7 +4455,7 @@ async def discover_unifi() -> dict[str, Any]:
 @app.get("/api/discover/docker")
 async def discover_docker() -> dict[str, Any]:
     """辅助排查接口：查看 docker.sock 只读挂载连通性与全部容器名列表"""
-    await fetch_docker_containers(state.http_client)
+    await fetch_docker_containers(state.http_client, force_probe=True)
     d_cfg = state.config.get("docker", {}) or {}
     sock_path = str(d_cfg.get("socket", "/var/run/docker.sock")).strip() or "/var/run/docker.sock"
     return {
