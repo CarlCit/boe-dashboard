@@ -1849,7 +1849,21 @@
         ["实时网卡速率", n.net || "--"],
         ["连续运行时长", n.uptime || "--"]
       ];
-      if (n.temp) rows.push(["节点温度", n.temp]);
+      if (n.qts_cpu_temp_c != null) rows.push(["CPU 温度 (QTS)", n.qts_cpu_temp_c + " °C"]);
+      if (n.qts_sys_temp_c != null) rows.push(["系统温度 (QTS)", n.qts_sys_temp_c + " °C"]);
+      if (n.soc_temp_c != null && n.soc_temp_c !== n.qts_cpu_temp_c && n.soc_temp_c !== n.qts_sys_temp_c) {
+        rows.push(["SoC 原始结温 (Beszel)", n.soc_temp_c + " °C"]);
+      } else if (n.temp && n.qts_cpu_temp_c == null && n.qts_sys_temp_c == null) {
+        rows.push(["节点温度", n.temp]);
+      }
+      if (n.fan_rpm != null) rows.push(["系统风扇转速", n.fan_rpm + " RPM"]);
+      if (Array.isArray(n.qts_drive_temps) && n.qts_drive_temps.length) rows.push(["硬盘温度 (QTS)", n.qts_drive_temps.join(" · ")]);
+      if (Array.isArray(n.qts_volumes) && n.qts_volumes.length) rows.push(["存储卷占用 (QTS)", n.qts_volumes.join(" · ")]);
+      if (n.qts_status) {
+        var qsLow = String(n.qts_status).toLowerCase();
+        var qsTxt = qsLow === "good" ? "正常 (good)" : (qsLow === "warning" ? "警告 (warning)" : n.qts_status);
+        rows.push(["QTS 系统健康", qsTxt]);
+      }
       if (n.month_tx || n.month_rx) rows.push(["本月流量 (↑上 / ↓下)", (n.month_tx || "") + " · " + (n.month_rx || "") + " (总 " + (n.month_total || "--") + " / " + (n.month_limit_tb || "1.5TB") + ")"]);
       if (n.traffic_total) rows.push(["本次开机累计总流量", n.traffic_total]);
       if (n.services_num != null) rows.push(["监控服务数", n.services_num + " 个"]);

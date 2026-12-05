@@ -397,6 +397,7 @@ class DashboardState:
         self.cn_probe_last_ts: dict[str, float] = hydrated_last
         self.service_logs: dict[str, list[dict[str, Any]]] = {}
         self.history_last_prune: float = 0.0
+        self.nas_ha_metrics: dict[str, Any] = {}
         self.icloudpd_cache: tuple[float, dict[str, Any]] = (0.0, {})
         self.docker_probe_cache: dict[str, dict[str, Any]] = {}
         self.docker_inspect_cache: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -726,35 +727,43 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
 
         if to_probe:
             async def _probe_cn(cn_client: httpx.AsyncClient, pkey: str, it: dict[str, Any]) -> None:
-                t0 = time.perf_counter()
                 cn_up = False
                 cn_ms: int | None = None
                 cn_code = ""
-                try:
-                    async with cn_client.stream(
-                        "GET",
-                        str(it["url"]),
-                        timeout=httpx.Timeout(12.0, connect=8.0, read=12.0),
-                        follow_redirects=True,
-                    ) as r_cn:
-                        cn_code = str(r_cn.status_code)
-                        cn_up = r_cn.status_code < 500
-                        cn_ms = max(1, int((time.perf_counter() - t0) * 1000))
-                except httpx.TimeoutException:
-                    cn_up = False
-                    cn_ms = None
-                    cn_code = "timeout"
-                except Exception as exc:
-                    cn_up = False
-                    cn_ms = None
-                    cn_code = type(exc).__name__
+                # 最多尝试 2 次：首轮遇连接超时或连接异常（如 Cloudflare 高丢包节点）自动重试 1 次
+                for attempt in range(2):
+                    t0 = time.perf_counter()
+                    try:
+                        async with cn_client.stream(
+                            "GET",
+                            str(it["url"]),
+                            timeout=httpx.Timeout(12.0, connect=6.0, read=12.0),
+                            follow_redirects=True,
+                        ) as r_cn:
+                            cn_code = str(r_cn.status_code)
+                            cn_up = r_cn.status_code < 500
+                            cn_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                            if cn_up:
+                                break
+                    except httpx.TimeoutException:
+                        cn_up = False
+                        cn_ms = None
+                        cn_code = "timeout"
+                    except Exception as exc:
+                        cn_up = False
+                        cn_ms = None
+                        cn_code = type(exc).__name__
+                    if attempt == 0:
+                        await asyncio.sleep(0.4)
                 ts_now = int(time.time())
                 hist_q = state.cn_probe_history.setdefault(pkey, deque(maxlen=24))
                 hist_q.append({"ts": ts_now, "ms": cn_ms if cn_up else 0, "up": cn_up, "code": cn_code})
                 state.cn_probe_last_ts[pkey] = float(ts_now)
                 db_rows_to_save.append((pkey, "cn", ts_now, 1 if cn_up else 0, int(cn_ms or 0) if cn_up else 0, cn_code))
 
-            async with httpx.AsyncClient(verify=False, trust_env=False) as cn_client:
+            # 强制绑定 IPv4，彻底绕开 NAS 黑洞 IPv6 默认路由导致的 ConnectTimeout
+            cn_transport = httpx.AsyncHTTPTransport(verify=False, local_address="0.0.0.0")
+            async with httpx.AsyncClient(transport=cn_transport, trust_env=False) as cn_client:
                 await asyncio.gather(*[_probe_cn(cn_client, pkey, it) for pkey, it in to_probe])
 
         for it in cn_targets:
@@ -1293,6 +1302,152 @@ _CLIMATE_MODE_MAP = {
     "heat_cool": "自动",
     "auto": "自动",
 }
+
+
+def _extract_qnap_ha_metrics(
+    states_map: dict[str, dict[str, Any]] | None,
+    qnap_cfg: dict[str, Any],
+) -> dict[str, Any]:
+    """从已拉取的 HA states_map 中自动提取 QNAP 官方集成的原生温度/状态/卷/硬盘指标（支持显式覆盖）"""
+    if not states_map:
+        return {}
+
+    def _valid_val(ent: dict[str, Any] | None) -> str:
+        if not ent:
+            return ""
+        v = str(ent.get("state", "") or "").strip()
+        return "" if v.lower() in ("", "unknown", "unavailable", "none") else v
+
+    def _parse_int_c(v: str) -> int | None:
+        try:
+            f = float(v)
+            if 5 <= f <= 115:
+                return int(round(f))
+        except (TypeError, ValueError):
+            pass
+        return None
+
+    sys_temp_c: int | None = None
+    cpu_temp_c: int | None = None
+    fan_rpm: int | None = None
+    qts_status = ""
+    volumes: list[str] = []
+    drive_temps: list[str] = []
+
+    # 1. 支持 config.yaml home_assistant.qnap 显式指定实体
+    if isinstance(qnap_cfg, dict):
+        for cfg_k, target in (
+            ("system_temperature_entity", "sys"),
+            ("cpu_temperature_entity", "cpu"),
+            ("fan_entity", "fan"),
+            ("status_entity", "status"),
+        ):
+            eid = str(qnap_cfg.get(cfg_k, "") or "").strip()
+            if not eid:
+                continue
+            sv = _valid_val(states_map.get(eid))
+            if not sv:
+                continue
+            if target == "sys":
+                sys_temp_c = _parse_int_c(sv)
+            elif target == "cpu":
+                cpu_temp_c = _parse_int_c(sv)
+            elif target == "fan":
+                try:
+                    fan_rpm = int(round(float(sv)))
+                except ValueError:
+                    pass
+            elif target == "status":
+                qts_status = sv
+
+    # 2. 自动发现 QNAP / NAS 传感器（兼容带房间前缀如 sensor.ke_ting_carl_nas_*）
+    for eid, ent in sorted(states_map.items()):
+        if not eid.startswith("sensor."):
+            continue
+        low = eid.lower()
+        if not ("_nas_" in low or "qnap" in low):
+            continue
+        sv = _valid_val(ent)
+        if not sv:
+            continue
+        attrs = ent.get("attributes") or {}
+        fn = str(attrs.get("friendly_name", "") or "")
+        if sys_temp_c is None and low.endswith("_system_temperature"):
+            sys_temp_c = _parse_int_c(sv)
+        elif cpu_temp_c is None and (low.endswith("_cpu_temperature") or low.endswith("_cpu_temp")):
+            cpu_temp_c = _parse_int_c(sv)
+        elif fan_rpm is None and ("fan" in low and ("rpm" in str(attrs.get("unit_of_measurement", "")).lower() or "speed" in low)):
+            try:
+                fan_rpm = int(round(float(sv)))
+            except ValueError:
+                pass
+        elif not qts_status and low.endswith("_status") and "smart" not in low and "drive" not in low:
+            qts_status = sv
+        elif "_volume_used_" in low:
+            try:
+                pct = float(sv)
+                vol_suffix = eid.split("_volume_used_", 1)[1].upper()
+                m_vol = re.search(r"[（(]([^）)]+)[）)]", fn)
+                vol_lbl = m_vol.group(1) if m_vol else vol_suffix
+                volumes.append(f"{vol_lbl} {pct:.1f}%")
+            except ValueError:
+                pass
+        elif "drive" in low and "temp" in low:
+            dt_c = _parse_int_c(sv)
+            if dt_c is not None:
+                m_drv = re.search(r"[（(]([^）)]+)[）)]", fn)
+                drv_lbl = m_drv.group(1) if m_drv else eid.split("_")[-2].upper()
+                drive_temps.append(f"{drv_lbl} {dt_c}°C")
+
+    out: dict[str, Any] = {}
+    if sys_temp_c is not None:
+        out["sys_temp_c"] = sys_temp_c
+    if cpu_temp_c is not None:
+        out["cpu_temp_c"] = cpu_temp_c
+    if fan_rpm is not None:
+        out["fan_rpm"] = fan_rpm
+    if qts_status:
+        out["qts_status"] = qts_status
+    if volumes:
+        out["volumes"] = volumes
+    if drive_temps:
+        out["drive_temps"] = drive_temps
+    return out
+
+
+def _apply_qnap_ha_to_servers() -> None:
+    """将 HA QNAP 原生温度/状态/卷信息融合到 servers 缓存中的 QNAP NAS 节点"""
+    qm = state.nas_ha_metrics
+    if not qm:
+        return
+    items = (state.cache.get("servers") or {}).get("items") or []
+    for srv in items:
+        low_name = str(srv.get("name", "")).lower()
+        if "qnap" not in low_name and "nas" not in low_name:
+            continue
+        if "soc_temp_c" not in srv and srv.get("temp_c") is not None:
+            srv["soc_temp_c"] = srv.get("temp_c")
+        # 优先采用 QTS 原生 CPU 温度，其次采用 QTS 原生系统温度，替代 Beszel 偏高的 SoC 结温
+        if qm.get("cpu_temp_c") is not None:
+            srv["temp_c"] = qm["cpu_temp_c"]
+            srv["temp"] = f"{qm['cpu_temp_c']}°C"
+            srv["temp_label"] = "CPU"
+        elif qm.get("sys_temp_c") is not None:
+            srv["temp_c"] = qm["sys_temp_c"]
+            srv["temp"] = f"{qm['sys_temp_c']}°C"
+            srv["temp_label"] = "系统"
+        if qm.get("sys_temp_c") is not None:
+            srv["qts_sys_temp_c"] = qm["sys_temp_c"]
+        if qm.get("cpu_temp_c") is not None:
+            srv["qts_cpu_temp_c"] = qm["cpu_temp_c"]
+        if qm.get("fan_rpm") is not None:
+            srv["fan_rpm"] = qm["fan_rpm"]
+        if qm.get("qts_status"):
+            srv["qts_status"] = qm["qts_status"]
+        if qm.get("volumes"):
+            srv["qts_volumes"] = qm["volumes"]
+        if qm.get("drive_temps"):
+            srv["qts_drive_temps"] = qm["drive_temps"]
 
 
 async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
@@ -2075,6 +2230,12 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "total_ep_kwh": total_ep_kwh,
             "devices": devices_out,
         }
+
+        # 复用已拉取的 HA states_map 自动提取 QNAP 官方集成传感器（零额外 HTTP 请求）
+        qnap_metrics = _extract_qnap_ha_metrics(states_map, ha_cfg.get("qnap") or {})
+        if qnap_metrics:
+            state.nas_ha_metrics = qnap_metrics
+            _apply_qnap_ha_to_servers()
 
         weather_ent = str(ha_cfg.get("weather_entity", "")).strip()
         if weather_ent:
@@ -2933,6 +3094,7 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "disk": round(disk, 1),
                     "temp": f"{temp_val}°C" if temp_val is not None else "",
                     "temp_c": temp_val,
+                    "soc_temp_c": temp_val,
                     "disk_warn": bool(disk >= 85.0),
                     "mem_warn": bool(mem >= 90.0),
                     "traffic_total": traffic_total,
@@ -2954,6 +3116,7 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
             )
 
         state.cache["servers"] = {"status": "ok", "items": servers_out[:3]}
+        _apply_qnap_ha_to_servers()
     except Exception as exc:
         logger.warning("Beszel 拉取失败: %s", exc)
         state.cache["servers"]["status"] = "error"
