@@ -679,20 +679,15 @@
     .frame-shell[data-fstate="split"] #frameSplitView { display: grid; }
     .frame-shell[data-fstate="urgent"] #frameUrgentView { display: flex; }
 
-    .photo-stage { position: relative; width: 100%; height: 100%; overflow: hidden; background: #141311; }
-    .photo-slide { position: absolute; top: 0; right: 0; bottom: 0; left: 0; opacity: 0; transition: opacity 1.6s ease-in-out; overflow: hidden; }
+    .photo-stage { position: relative; width: 100%; height: 100%; overflow: hidden; background: #0d0c0b; margin: 0; padding: 0; }
+    .photo-slide { position: absolute; top: 0; right: 0; bottom: 0; left: 0; opacity: 0; transition: opacity 1.5s ease-in-out; overflow: hidden; background: #0d0c0b; margin: 0; padding: 0; }
     .photo-slide.active { opacity: 1; z-index: 1; }
-    .photo-bg-blur {
-      position: absolute; top: -24px; right: -24px; bottom: -24px; left: -24px;
-      background-size: cover; background-position: center;
-      filter: blur(32px) brightness(0.68) saturate(0.95); transform: scale(1.12); display: none;
-    }
-    .photo-slide.landscape .photo-bg-blur { display: block; }
-    .photo-fg-wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; }
-    .photo-fg-img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; transform: scale(1.02); transition: transform 14s ease-out; }
-    .photo-slide.active .photo-fg-img { transform: scale(1); }
+    .photo-bg-blur { display: none !important; }
+    .photo-fg-wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; margin: 0; padding: 0; overflow: hidden; }
+    .photo-fg-img { display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; object-fit: cover; object-position: center 42%; transform: scale(1.045); transition: transform 16s ease-out; }
+    .photo-slide.active .photo-fg-img { transform: scale(1.02); }
     .photo-slide.landscape .photo-fg-wrap { padding: 0; }
-    .photo-slide.landscape .photo-fg-img { width: 100%; height: 100%; object-fit: cover; transform: none; }
+    .photo-slide.landscape .photo-fg-img { width: 100%; height: 100%; object-fit: cover; object-position: center center; }
     .photo-night-dim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; opacity: var(--photo-dim); pointer-events: none; z-index: 2; }
     .photo-vignette {
       position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 3;
@@ -770,27 +765,111 @@
     .fs-ev-title { font-size: 50px; font-weight: 700; line-height: 1.15; }
     .fs-ev-sub { font-size: 25px; color: var(--text-secondary); margin-top: 10px; }
 
-    #frameUrgentView { flex-direction: column; justify-content: space-between; padding: 20px 24px; }
-    .fu-top { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; border-radius: 18px; background: var(--bg-card); border: 1px solid var(--border-hairline); }
-    .fu-top-badge { font-size: 20px; font-weight: 700; padding: 6px 18px; border-radius: 999px; }
-    .fu-top-clock { font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 36px; font-weight: 400; font-variant-numeric: tabular-nums; }
-    .fu-cards { display: grid; gap: 20px; flex: 1; margin: 20px 0; min-height: 0; }
-    .fu-cards.cnt-1 { grid-template-columns: 1fr; }
-    .fu-cards.cnt-2 { grid-template-columns: 1fr 1fr; }
-    .fu-cards.cnt-3 { grid-template-columns: 1fr 1fr; }
-    .fu-card {
-      padding: 40px 52px; border-radius: 24px; background: var(--bg-card);
-      border: 3px solid var(--status-warn); display: flex; flex-direction: column; justify-content: center;
+    @keyframes framePulseErr {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(217, 56, 41, 0.34), 0 18px 48px rgba(217, 56, 41, 0.16); }
+      50% { box-shadow: 0 0 0 16px rgba(217, 56, 41, 0.0), 0 22px 58px rgba(217, 56, 41, 0.30); }
     }
-    .fu-cards.cnt-1 .fu-card { align-items: center; text-align: center; }
-    .fu-card.lv-err { background: var(--status-err-bg); border-color: var(--status-err); }
-    .fu-card.lv-warn { background: var(--status-warn-bg); border-color: var(--status-warn); }
+    @keyframes framePulseWarn {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.28), 0 16px 42px rgba(217, 119, 6, 0.12); }
+      50% { box-shadow: 0 0 0 12px rgba(217, 119, 6, 0.0), 0 20px 50px rgba(217, 119, 6, 0.22); }
+    }
+    @keyframes frameDotBlink {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.38; transform: scale(0.78); }
+    }
+    @keyframes frameFlowBar {
+      0% { transform: translateX(-60%); }
+      100% { transform: translateX(160%); }
+    }
+
+    #frameUrgentView { flex-direction: column; justify-content: space-between; padding: 22px 28px; background: var(--bg-canvas); }
+    .fu-top { display: flex; justify-content: space-between; align-items: center; padding: 14px 26px; border-radius: 18px; background: var(--bg-card); border: 1px solid var(--border-hairline); flex-shrink: 0; }
+    .fu-top-badge { display: inline-flex; align-items: center; font-size: 24px; font-weight: 700; padding: 8px 22px; border-radius: 999px; letter-spacing: 0.5px; }
+    .fu-top-badge.badge-err { background: #D93829; color: #FFFFFF; }
+    .fu-top-badge.badge-warn { background: #D97706; color: #FFFFFF; }
+    .fu-top-badge.badge-ok { background: #0D9488; color: #FFFFFF; }
+    .fu-dot { width: 12px; height: 12px; border-radius: 50%; background: #FFFFFF; margin-right: 11px; flex-shrink: 0; animation: frameDotBlink 1.5s ease-in-out infinite; }
+    .fu-top-badge.badge-warn .fu-dot { animation-duration: 2.4s; }
+    .fu-top-badge.badge-ok .fu-dot { animation-duration: 3.0s; }
+    .fu-top-clock { font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 40px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+
+    .fu-cards { display: grid; gap: 22px; flex: 1; margin: 20px 0; min-height: 0; }
+    .fu-cards.cnt-1 { grid-template-columns: 1fr; }
+    .fu-cards.cnt-2 { grid-template-columns: 1fr; grid-template-rows: 1.55fr 1fr; }
+    .fu-cards.cnt-3 { grid-template-columns: 1fr 1fr; grid-template-rows: 1.5fr 1fr; }
     .fu-cards.cnt-3 .fu-card:first-child { grid-column: 1 / -1; }
-    .fu-card-k { font-size: 24px; font-weight: 600; color: var(--text-secondary); margin-bottom: 16px; }
-    .fu-card-h { font-size: 74px; font-weight: 700; line-height: 1.15; letter-spacing: -1px; }
-    .fu-cards.cnt-2 .fu-card-h, .fu-cards.cnt-3 .fu-card-h { font-size: 46px; }
-    .fu-card-d { font-size: 28px; color: var(--text-secondary); margin-top: 16px; line-height: 1.4; }
-    .fu-bottom { display: flex; justify-content: space-between; align-items: center; padding: 16px 26px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-hairline); font-size: 21px; font-variant-numeric: tabular-nums; }
+
+    .fu-card {
+      position: relative; overflow: hidden;
+      padding: 48px 64px; border-radius: 28px; background: var(--bg-card);
+      border: 5px solid var(--status-warn);
+      display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+    }
+    .fu-card.lv-err {
+      background: linear-gradient(145deg, #FFF2F0 0%, #FCE1DD 100%);
+      border-color: #D93829;
+      animation: framePulseErr 1.6s ease-in-out infinite;
+    }
+    .fu-card.lv-warn {
+      background: linear-gradient(145deg, #FFF9EC 0%, #FDEFD1 100%);
+      border-color: #D97706;
+      animation: framePulseWarn 2.8s ease-in-out infinite;
+    }
+    .fu-card.lv-ok {
+      background: linear-gradient(145deg, #EEFAF6 0%, #D9F2EA 100%);
+      border-color: #0D9488;
+    }
+    [data-theme="night-oled"] .fu-card.lv-err {
+      background: linear-gradient(145deg, #2D0C0A 0%, #1B0605 100%);
+      border-color: #FF5A4E;
+    }
+    [data-theme="night-oled"] .fu-card.lv-warn {
+      background: linear-gradient(145deg, #281B06 0%, #191003 100%);
+      border-color: #F59E0B;
+    }
+    [data-theme="night-oled"] .fu-card.lv-ok {
+      background: linear-gradient(145deg, #082220 0%, #051513 100%);
+      border-color: #2DD4BF;
+    }
+
+    .fu-card-k { display: inline-flex; align-items: center; font-size: 34px; font-weight: 700; margin-bottom: 24px; letter-spacing: 0.5px; }
+    .fu-card.lv-err .fu-card-k { color: #B42318; }
+    .fu-card.lv-warn .fu-card-k { color: #9A4A03; }
+    .fu-card.lv-ok .fu-card-k { color: #0F6A62; }
+    [data-theme="night-oled"] .fu-card.lv-err .fu-card-k { color: #FF948C; }
+    [data-theme="night-oled"] .fu-card.lv-warn .fu-card-k { color: #FCD34D; }
+    [data-theme="night-oled"] .fu-card.lv-ok .fu-card-k { color: #5EEAD4; }
+
+    .fu-card-pill { font-size: 24px; font-weight: 700; padding: 6px 18px; border-radius: 999px; color: #FFFFFF; margin-right: 16px; }
+    .fu-card.lv-err .fu-card-pill { background: #D93829; }
+    .fu-card.lv-warn .fu-card-pill { background: #D97706; }
+    .fu-card.lv-ok .fu-card-pill { background: #0D9488; }
+
+    .fu-card-h { font-size: 112px; font-weight: 800; line-height: 1.12; letter-spacing: -1.5px; color: var(--text-primary); max-width: 96%; word-break: break-word; }
+    .fu-card.lv-err .fu-card-h { color: #8F150B; }
+    .fu-card.lv-warn .fu-card-h { color: #6E3300; }
+    .fu-card.lv-ok .fu-card-h { color: #0B4641; }
+    [data-theme="night-oled"] .fu-card.lv-err .fu-card-h { color: #FFF1F0; }
+    [data-theme="night-oled"] .fu-card.lv-warn .fu-card-h { color: #FFF7E0; }
+    [data-theme="night-oled"] .fu-card.lv-ok .fu-card-h { color: #E6FFFA; }
+
+    .fu-cards.cnt-2 .fu-card:first-child .fu-card-h,
+    .fu-cards.cnt-3 .fu-card:first-child .fu-card-h { font-size: 84px; }
+    .fu-cards.cnt-2 .fu-card:not(:first-child),
+    .fu-cards.cnt-3 .fu-card:not(:first-child) { padding: 26px 38px; border-width: 4px; }
+    .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-k,
+    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-k { font-size: 26px; margin-bottom: 12px; }
+    .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-pill,
+    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-pill { font-size: 19px; padding: 4px 13px; }
+    .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-h,
+    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-h { font-size: 56px; }
+    .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-d,
+    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-d { font-size: 26px; margin-top: 12px; }
+
+    .fu-card-d { font-size: 38px; font-weight: 500; color: var(--text-secondary); margin-top: 26px; line-height: 1.42; max-width: 90%; }
+    .fu-flow-track { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(13, 148, 136, 0.16); overflow: hidden; }
+    .fu-flow-bar { width: 42%; height: 100%; background: linear-gradient(90deg, transparent, #0D9488, #2DD4BF, transparent); animation: frameFlowBar 2.8s ease-in-out infinite; }
+    .fu-bottom { display: flex; justify-content: space-between; align-items: center; padding: 16px 28px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-hairline); font-size: 24px; color: var(--text-secondary); font-variant-numeric: tabular-nums; flex-shrink: 0; }
 
     /* ==========================================================================
        PROFILE 3: TV 端（65寸4K 24列 Bento 极致积木小方块矩阵｜锁高防裁切+过扫描安全边距）
@@ -2325,7 +2404,7 @@
     }
 
     /* ==========================================================================
-       IMMICH 照片轮播 & FRAME 端（冒号居中 + 维保不进重要提示）
+       IMMICH 照片轮播 & FRAME 端（纯横图满屏零白边 + 有重要信息时切最大化大字单卡）
        ========================================================================== */
     function applySlidePair(slideAId, slideBId, item, isLandscape) {
       var sA = document.getElementById(slideAId), sB = document.getElementById(slideBId);
@@ -2333,33 +2412,27 @@
       var nextS = showingA ? sB : sA, currS = showingA ? sA : sB;
       nextS.classList.toggle("landscape", isLandscape);
       nextS.querySelector(".photo-fg-img").src = item.url;
-      nextS.querySelector(".photo-bg-blur").style.backgroundImage = isLandscape ? ('url("' + item.url + '")') : "none";
+      var blurEl = nextS.querySelector(".photo-bg-blur");
+      if (blurEl) blurEl.style.backgroundImage = "none";
       nextS.classList.add("active"); currS.classList.remove("active");
     }
 
-    function showBriefOverlayTemporarily() {
-      var shell = document.getElementById("frameShell");
-      if (!shell || shell.getAttribute("data-fstate") !== "gallery") return;
-      briefActive = true; shell.setAttribute("data-fstate", "brief");
-      if (briefTimer) clearTimeout(briefTimer);
-      briefTimer = setTimeout(function () { briefActive = false; if (lastData) renderFrame(lastData); }, Math.max(8, Number(uiConfig.frame_brief_seconds) || 15) * 1000);
-    }
-
-    function nextPhoto(isInit) {
+    function nextPhoto(isInit, skipCount) {
       if (PROFILE !== "frame" || !photos.length) return;
-      var everyN = Number(uiConfig.frame_brief_every_photos);
-      if (!isInit && !briefActive && everyN > 0 && photoPlayCount > 0 && photoPlayCount % everyN === 0) {
-        if (document.getElementById("frameShell").getAttribute("data-fstate") === "gallery") { photoPlayCount++; showBriefOverlayTemporarily(); return; }
-      }
-      photoPlayCount++; photoIdx = (photoIdx + 1) % photos.length;
+      var tried = Number(skipCount) || 0;
+      photoPlayCount++;
+      photoIdx = (photoIdx + 1) % photos.length;
       var item = photos[photoIdx], img = new Image();
       img.onload = function () {
-        var isLand = img.naturalWidth > img.naturalHeight * 1.08;
+        var isLand = img.naturalWidth >= img.naturalHeight * 1.02;
+        // 前端双保险：若遇到未带 EXIF 尺寸的漏网竖图，且相册中还有其他候选，自动跳过寻找横版照片
+        if (!isLand && photos.length > 1 && tried < photos.length - 1) {
+          nextPhoto(isInit, tried + 1);
+          return;
+        }
         applySlidePair("fgSlideA", "fgSlideB", item, isLand);
-        applySlidePair("fsSlideA", "fsSlideB", item, isLand);
         showingA = !showingA;
         document.getElementById("fgPhotoMeta").textContent = item.meta || "精选照片";
-        document.getElementById("fsPhotoMeta").textContent = item.meta || "精选照片";
         var ctr = document.getElementById("fgPhotoCounter");
         if (photos.length > 1) { ctr.style.display = "inline-flex"; ctr.textContent = (photoIdx + 1) + " / " + photos.length; }
       };
@@ -2368,7 +2441,7 @@
 
     function renderFrame(data) {
       var w = data.weather || {}, tm = w.tomorrow || {}, ha = data.home_assistant || {}, devs = ha.devices || [];
-      var sum = data.summary || {}, dn = data.daily_note || {}, events = data.events || [];
+      var sum = data.summary || {}, events = data.events || [];
       var airDev = devs.find(function (d) { return d.name === "室内空气"; }) || devs[0] || {};
       var roomsDev = devs.find(function (d) { return d.type === "rooms"; }), livingRoom = roomsDev && roomsDev.rooms && roomsDev.rooms[0], rackRoom = roomsDev && roomsDev.rooms && roomsDev.rooms[1];
       var tdsDev = devs.find(function (d) { return String(d.name || "").indexOf("净水") >= 0; });
@@ -2376,7 +2449,6 @@
 
       var weatherLine = (w.city || "武汉") + " · " + (w.condition || "--") + " " + (w.temp != null ? w.temp : "--") + "°  (体感 " + (w.feels_like || "--") + "° · 明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + "~" + (tm.temp_max || "--") + "°)";
       document.getElementById("fgWeather").textContent = weatherLine;
-      document.getElementById("fsWeather").textContent = weatherLine;
 
       var co2Si = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("co2") >= 0; });
       var row1 = '<div class="fg-v-row">' +
@@ -2385,10 +2457,10 @@
         (rackRoom ? '<span class="fg-v-item"><span class="fg-v-k">网络柜</span><span class="fg-v-v">' + esc(rackRoom.temp) + '</span></span>' : '') +
         (tdsDev ? '<span class="fg-v-item"><span class="fg-v-k">净水</span><span class="fg-v-v">' + esc(tdsDev.main) + '</span></span>' : '') + '</div>';
 
-      // 画屏仅当存在真实需要关注的动态事件(takeover != none)或基础设施故障时才提示，绝不把日常周期维保算进告警
-      var urgentEvs = events.filter(function (e) { return e.takeover !== "none"; });
-      var hasFrameErr = urgentEvs.some(function (e) { return e.level === "err"; });
-      var hasFrameWarn = urgentEvs.some(function (e) { return e.level === "warn"; });
+      // 画屏仅当存在真实需要关注的动态/告警事件(takeover != none)时直接切换为最大化大字单卡
+      var activeEvs = events.filter(function (e) { return e.takeover !== "none"; });
+      var hasFrameErr = activeEvs.some(function (e) { return e.level === "err"; });
+      var hasFrameWarn = activeEvs.some(function (e) { return e.level === "warn"; });
       var sysTxt = hasFrameErr ? "● 需处理异常" : (hasFrameWarn ? "● 有动态提醒" : "● 系统正常");
       var sysColor = hasFrameErr ? "#f28b82" : (hasFrameWarn ? "#f5c27a" : "#8ce0b3");
 
@@ -2400,52 +2472,36 @@
         '<span class="fg-v-item" style="color:' + sysColor + ';font-weight:600;">' + sysTxt + ' (' + (sum.containers_running || 0) + '容器)</span></div>';
       document.getElementById("fgVitalsPanel").innerHTML = row1 + row2;
 
-      var fullEvents = events.filter(function (e) { return e.takeover === "full"; });
-      var focusEvents = events.filter(function (e) { return e.takeover === "focus"; });
       var shell = document.getElementById("frameShell");
+      if (activeEvs.length > 0) {
+        briefActive = false;
+        shell.setAttribute("data-fstate", "urgent");
+        var topB = document.getElementById("fuTopBadge");
+        var topTone = hasFrameErr ? "err" : (hasFrameWarn ? "warn" : "ok");
+        topB.className = "fu-top-badge badge-" + topTone;
+        var topLabel = hasFrameErr
+          ? ("紧急告警 · " + activeEvs.length + " 项")
+          : (hasFrameWarn ? ("重要提醒 · " + activeEvs.length + " 项") : ("实时动态 · " + activeEvs.length + " 项"));
+        topB.innerHTML = '<span class="fu-dot"></span><span>' + topLabel + '</span>';
 
-      if (fullEvents.length > 0) {
-        briefActive = false; shell.setAttribute("data-fstate", "urgent");
-        var topB = document.getElementById("fuTopBadge"), hasErr = fullEvents.some(function (e) { return e.level === "err"; });
-        topB.className = "fu-top-badge " + (hasErr ? "badge-err" : "badge-warn");
-        topB.textContent = hasErr ? ("▲ " + fullEvents.length + " 项紧急告警") : ("● " + fullEvents.length + " 项需立即处理");
-        var showList = fullEvents.slice(0, 3), cardsEl = document.getElementById("fuCards");
+        var showList = activeEvs.slice(0, 3), cardsEl = document.getElementById("fuCards");
         cardsEl.className = "fu-cards cnt-" + showList.length;
         cardsEl.innerHTML = showList.map(function (e) {
-          return '<div class="fu-card lv-' + esc(e.level) + '"><div class="fu-card-k">' + esc(e.badge || e.priority) + ' · ' + esc(e.title) + '</div>' +
-            '<div class="fu-card-h">' + esc(e.headline) + '</div><div class="fu-card-d">' + esc(e.detail) + '</div></div>';
+          var lv = (e.level === "err" || e.level === "warn") ? e.level : "ok";
+          var flowHtml = lv === "ok" ? '<div class="fu-flow-track"><div class="fu-flow-bar"></div></div>' : '';
+          return '<div class="fu-card lv-' + lv + '">' +
+            '<div class="fu-card-k"><span class="fu-card-pill">' + esc(e.badge || e.priority || "提醒") + '</span><span>' + esc(e.title) + '</span></div>' +
+            '<div class="fu-card-h">' + esc(e.headline) + '</div>' +
+            '<div class="fu-card-d">' + esc(e.detail) + '</div>' +
+            flowHtml + '</div>';
         }).join("");
+
         document.getElementById("fuBottom").innerHTML =
           '<span>室内 ' + esc(airDev.main || "--") + ' (' + esc(airDev.air_grade || "监测中") + ') · 客厅 ' + esc(livingRoom ? livingRoom.temp : "--") + ' · 净水 ' + esc(tdsDev ? tdsDev.main : "--") + '</span>' +
           '<span>全屋 ' + esc(ha.power_w || "--") + ' W · ' + esc(ha.account_balance || "") + ' · 服务 ' + (sum.services_up || 0) + '/' + (sum.services_total || 0) + '</span>';
-      } else if (focusEvents.length > 0) {
-        briefActive = false; shell.setAttribute("data-fstate", "split");
-        var evHtml = focusEvents.slice(0, 2).map(function (e) {
-          return '<div class="fs-ev-card lv-' + esc(e.level) + '"><div class="fs-ev-badge">' + esc(e.badge) + ' · ' + esc(e.title) + '</div>' +
-            '<div class="fs-ev-title">' + esc(e.headline) + '</div><div class="fs-ev-sub">' + esc(e.detail) + '</div></div>';
-        }).join("");
-        document.getElementById("fsRightCol").innerHTML = '<div class="fs-events-wrap">' + evHtml + '</div>' +
-          '<div class="fb-card" style="padding:20px 24px;"><div class="fb-card-title">家居环境与今日焦点</div><div class="fb-list" style="margin-top:10px;">' +
-          '<div class="fb-row"><span>室内空气</span><strong>' + esc(airDev.main || "--") + ' · ' + esc(airDev.sub || "") + '</strong></div>' +
-          '<div class="fb-row"><span>全屋功率 / 余额</span><strong>' + esc(ha.power_w || "--") + ' W · ' + esc(ha.account_balance || "") + '</strong></div>' +
-          (livingRoom ? '<div class="fb-row"><span>客厅 / 净水</span><strong>' + esc(livingRoom.temp + " " + livingRoom.humidity) + ' · ' + esc(tdsDev ? tdsDev.main : "") + '</strong></div>' : '') + '</div></div>';
       } else {
-        shell.setAttribute("data-fstate", briefActive ? "brief" : "gallery");
-        document.getElementById("fbWeatherMain").textContent = (w.city || "武汉") + " " + (w.temp != null ? w.temp : "--") + "° · " + (w.condition || "--");
-        document.getElementById("fbWeatherSub").textContent = "体感 " + (w.feels_like || "--") + "° · 明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + "~" + (tm.temp_max || "--") + "° (" + (tm.tip || "") + ")";
-        document.getElementById("fbGrid").innerHTML =
-          '<div class="fb-card"><div class="fb-card-title">室内环境</div><div class="fb-big">' + esc(airDev.main || "--") + ' <span style="font-size:24px;color:var(--status-ok);">' + esc(airDev.air_grade || "") + '</span></div>' +
-          '<div class="fb-list"><div class="fb-row"><span>环境指标</span><strong>' + esc(airDev.sub || "--") + '</strong></div>' +
-          (livingRoom ? '<div class="fb-row"><span>客厅温湿度</span><strong>' + esc(livingRoom.temp + " / " + livingRoom.humidity) + '</strong></div>' : '') +
-          (tdsDev ? '<div class="fb-row"><span>净水器 S1</span><strong>' + esc(tdsDev.main) + ' (' + esc(tdsDev.purify_rate || "") + ')</strong></div>' : '') + '</div></div>' +
-          '<div class="fb-card"><div class="fb-card-title">全屋能源与设备</div><div class="fb-big">' + esc(ha.power_w || "--") + ' <span style="font-size:24px;font-weight:400;">W</span></div>' +
-          '<div class="fb-list"><div class="fb-row"><span>今日 / 余额</span><strong>' + esc(ha.today_live_kwh || "--") + ' · ' + esc(ha.account_balance || "--") + '</strong></div>' +
-          devs.filter(function (d) { return d.type === "laundry" || d.type === "climates"; }).map(function (d) { return '<div class="fb-row"><span>' + esc(d.name) + '</span><strong>' + esc(d.main) + '</strong></div>'; }).join("") + '</div></div>' +
-          '<div class="fb-card"><div class="fb-card-title">' + esc(dn.term || "节气") + ' · 第' + (dn.term_day || "--") + '天</div><div class="fb-quote">“' + esc(dn.quote || "顺时安好") + '”</div>' +
-          '<div class="fb-list"><div class="fb-row"><span>距' + esc(dn.next_term || "下节气") + '</span><strong>' + (dn.days_to_next != null ? dn.days_to_next + " 天" : "--") + '</strong></div>' +
-          '<div class="fb-row"><span>' + esc((dn.year || "") + " 第" + (dn.week_of_year || "--") + "周") + '</span><strong>年度 ' + esc(dn.year_progress || "--") + '%</strong></div>' +
-          '<div class="fb-row"><span>明日预报</span><strong>' + esc((tm.condition || "--") + " " + (tm.temp_min || "--") + "~" + (tm.temp_max || "--") + "°") + '</strong></div></div></div>';
-        document.getElementById("fbFooter").innerHTML = '<span>● 全系统绿灯运行中 · 线上服务 ' + (sum.services_up || 0) + '/' + (sum.services_total || 0) + ' · NAS 容器 ' + (sum.containers_running || 0) + ' 运行</span><span>网络节点 ' + (sum.nodes_up || 0) + '/' + (sum.nodes_total || 0) + ' 在线</span>';
+        briefActive = false;
+        shell.setAttribute("data-fstate", "gallery");
       }
     }
 

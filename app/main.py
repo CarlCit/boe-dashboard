@@ -3626,7 +3626,7 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
     album_name = str(im_cfg.get("album_name", "画屏精选")).strip()
     orientation_mode = str(im_cfg.get("orientation", "")).strip().lower()
     if not orientation_mode:
-        orientation_mode = "landscape_only" if im_cfg.get("landscape_only") else "all"
+        orientation_mode = "landscape_only" if im_cfg.get("landscape_only") else "prefer_landscape"
     interval_sec = int(im_cfg.get("interval_sec", 45))
 
     try:
@@ -3657,7 +3657,7 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
                 sr_alb = await client.post(
                     f"{base_url}/api/search/metadata",
                     headers=headers,
-                    json={"albumIds": [album_id], "type": "IMAGE", "size": 60},
+                    json={"albumIds": [album_id], "type": "IMAGE", "size": 120},
                     timeout=8.0,
                 )
                 if sr_alb.status_code == 200:
@@ -3686,8 +3686,12 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
                 skipped_non_image += 1
                 continue
             exif = a.get("exifInfo") or {}
-            w = exif.get("exifImageWidth") or 0
-            h = exif.get("exifImageHeight") or 0
+            raw_w = int(exif.get("exifImageWidth") or 0)
+            raw_h = int(exif.get("exifImageHeight") or 0)
+            raw_ori = str(exif.get("orientation") or "").strip().lower()
+            rotated_90 = raw_ori in {"5", "6", "7", "8"} or "90" in raw_ori or "270" in raw_ori
+            w, h = (raw_h, raw_w) if (rotated_90 and raw_w and raw_h) else (raw_w, raw_h)
+            is_landscape = bool(w and h and w > h * 1.05)
 
             raw_dt = str(exif.get("dateTimeOriginal") or a.get("fileCreatedAt") or "")
             date_label = raw_dt[:7].replace("-", ".") if len(raw_dt) >= 7 else ""
@@ -3725,19 +3729,22 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
                 "id": aid,
                 "url": f"/api/photo/{aid}",
                 "meta": " · ".join(meta_parts),
+                "w": w,
+                "h": h,
+                "is_landscape": is_landscape,
             }
             photos_all.append(item)
             if w and h:
-                if h >= w:
-                    photos_portrait.append(item)
-                else:
+                if is_landscape:
                     photos_landscape.append(item)
+                else:
+                    photos_portrait.append(item)
             else:
                 photos_portrait.append(item)
 
         if orientation_mode == "portrait_only" and photos_portrait:
             photos_out = photos_portrait
-        elif orientation_mode == "landscape_only" and photos_landscape:
+        elif orientation_mode in ("landscape_only", "prefer_landscape") and photos_landscape:
             photos_out = photos_landscape
         else:
             photos_out = photos_all
@@ -3748,7 +3755,7 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
             state.cache["photos"] = {
                 "status": "ok",
                 "interval_sec": interval_sec,
-                "items": photos_out[:60],
+                "items": photos_out[:80],
             }
         else:
             if skipped_non_image > 0:
@@ -4529,7 +4536,7 @@ async def get_dashboard(simulate: str = "") -> dict[str, Any]:
         "sleep_start": "23:00",
         "sleep_title": "夜深了，该准备休息了",
         "sleep_title_late": "已经很晚了，早点睡吧",
-        "frame_brief_every_photos": 4,
+        "frame_brief_every_photos": 0,
         "frame_brief_seconds": 15,
     }
     ui_merged = {**ui_defaults, **(state.config.get("ui") or {})}
