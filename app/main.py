@@ -99,6 +99,22 @@ def _init_history_db() -> None:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS plug_power_samples (
+                    entity TEXT NOT NULL,
+                    ts INTEGER NOT NULL,
+                    watts REAL NOT NULL,
+                    PRIMARY KEY (entity, ts)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_plug_power_ent_ts
+                    ON plug_power_samples (entity, ts)
+                """
+            )
     except Exception as exc:
         logger.warning("初始化监控历史库失败: %s: %s", type(exc).__name__, exc)
 
@@ -116,11 +132,25 @@ def _record_power_samples_db(rows: list[tuple[int, int]]) -> None:
         logger.warning("写入功率历史库失败: %s: %s", type(exc).__name__, exc)
 
 
+def _record_plug_power_samples_db(rows: list[tuple[str, int, float]]) -> None:
+    if not rows:
+        return
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO plug_power_samples (entity, ts, watts) VALUES (?, ?, ?)",
+                rows,
+            )
+    except Exception as exc:
+        logger.warning("写入插座功率历史库失败: %s: %s", type(exc).__name__, exc)
+
+
 def _prune_old_power_samples(keep_days: int = 7) -> None:
     cutoff = int(time.time()) - keep_days * 86400
     try:
         with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
             conn.execute("DELETE FROM power_samples WHERE ts < ?", (cutoff,))
+            conn.execute("DELETE FROM plug_power_samples WHERE ts < ?", (cutoff,))
     except Exception:
         pass
 
@@ -509,6 +539,9 @@ class DashboardState:
         self.power_history: deque[tuple[int, int]] = hydrated_power
         self.power_hist_ts: float = hydrated_power_ts
         self.power_backfilled: bool = False
+        self.plug_power_history: dict[str, deque[tuple[int, float]]] = {}
+        self.plug_power_hist_ts: dict[str, float] = {}
+        self.plug_backfilled: set[tuple[str, str]] = set()
         self.wan_rx_history: deque[float] = deque(maxlen=120)
         self.wan_tx_history: deque[float] = deque(maxlen=120)
         self.wan_ts_history: deque[str] = deque(maxlen=120)
@@ -692,6 +725,29 @@ def _record_power_point(val: int) -> list[int]:
     while len(state.power_history) > 2 and state.power_history[0][0] < mem_cutoff:
         state.power_history.popleft()
     return _build_power_spark_points(state.power_history, max_pts=90)
+
+
+def _record_plug_power_point(entity_id: str, val: float) -> None:
+    ent = str(entity_id or "").strip()
+    if not ent:
+        return
+    now = time.time()
+    now_i = int(now)
+    w_val = round(max(0.0, float(val)), 1)
+    q = state.plug_power_history.get(ent)
+    if q is None:
+        q = deque(maxlen=420)
+        state.plug_power_history[ent] = q
+    last_ts = state.plug_power_hist_ts.get(ent, 0.0)
+    if not q or (now - last_ts) >= 9.0:
+        q.append((now_i, w_val))
+        state.plug_power_hist_ts[ent] = now
+        _record_plug_power_samples_db([(ent, now_i, w_val)])
+    else:
+        q[-1] = (q[-1][0], w_val)
+    mem_cutoff = now_i - 4500
+    while len(q) > 2 and q[0][0] < mem_cutoff:
+        q.popleft()
 
 
 def _record_wan_rate(rx_mbps: float, tx_mbps: float) -> tuple[list[float], list[float], list[str]]:
@@ -2328,8 +2384,9 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
 
             # 3B) 智能功率插座卡片（开关状态 + 实时功率 W + 累计电量 kWh）
             if kind == "plug":
+                plug_ent_id = str(dc.get("entity", "")).strip()
                 p_raw, sw_raw, en_raw = await asyncio.gather(
-                    get_state(str(dc.get("entity", "")).strip()),
+                    get_state(plug_ent_id),
                     get_state(str(dc.get("switch_entity", "")).strip()),
                     get_state(str(dc.get("energy_entity", "")).strip()),
                 )
@@ -2340,10 +2397,14 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         p_num = float(p_raw["state"])
                     except (TypeError, ValueError):
                         pass
+                if p_num is not None and plug_ent_id:
+                    _record_plug_power_point(plug_ent_id, p_num)
                 en_str = ""
+                en_kwh_val: float | None = None
                 if _valid(en_raw):
                     try:
                         en_v = float(en_raw["state"])
+                        en_kwh_val = round(en_v, 2)
                         en_str = f"累计 {en_v:.1f} kWh" if en_v < 10 else f"累计 {int(round(en_v))} kWh"
                     except (TypeError, ValueError):
                         pass
@@ -2356,7 +2417,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 elif sw_state == "off" and (p_num is None or p_num < active_above):
                     main_text = "已关闭"
                 elif is_working:
-                    main_text = f"{int(round(p_num))} W"
+                    main_text = f"{int(round(p_num))} W" if p_num >= 10 else f"{p_num:.1f} W"
                 else:
                     main_text = "待机 0W"
                 sub_parts_plug: list[str] = []
@@ -2373,6 +2434,9 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "main": main_text,
                         "sub": " · ".join(sub_parts_plug) or "功率监测",
                         "power_w": round(p_num, 1) if p_num is not None else None,
+                        "switch_state": sw_state,
+                        "energy_kwh": en_kwh_val,
+                        "active_above": round(active_above, 1),
                         "active": is_working,
                         "warn": is_plug_warn,
                         "alert_level": "warn" if is_plug_warn else "",
@@ -5905,6 +5969,298 @@ async def get_power_history(range: str = "1h") -> dict[str, Any]:
         "summary": summary,
         "series": series,
     }
+
+
+def _find_plug_config(name: str = "") -> tuple[str, str]:
+    """在已配置的 Home Assistant 设备中查找 type=plug 的插座，返回 (name, power_entity_id)"""
+    ha_cfg = state.config.get("home_assistant", {}) or {}
+    devs = ha_cfg.get("devices") or []
+    plugs: list[tuple[str, str]] = []
+    target = str(name or "").strip()
+    for dc in devs:
+        if not isinstance(dc, dict):
+            continue
+        if str(dc.get("type", "")).strip().lower() != "plug":
+            continue
+        d_name = str(dc.get("name", "")).strip() or "Wi-Fi 插座"
+        ent = str(dc.get("entity", "")).strip()
+        if not ent:
+            continue
+        plugs.append((d_name, ent))
+        if target and d_name == target:
+            return d_name, ent
+    if not target and plugs:
+        return plugs[0]
+    return "", ""
+
+
+async def _backfill_plug_power_from_ha(entity_id: str, range_sec: int) -> list[tuple[int, float]]:
+    """按需从 Home Assistant recorder 回填指定时间窗内的插座功率历史并写入 SQLite"""
+    ha_cfg = state.config.get("home_assistant", {}) or {}
+    base_url = str(ha_cfg.get("url", "")).rstrip("/")
+    token = str(ha_cfg.get("token", "")).strip()
+    if not base_url or not token or not entity_id:
+        return []
+
+    now_i = int(time.time())
+    start_dt = datetime.now(TZ_CN) - timedelta(seconds=range_sec)
+    start_iso = start_dt.isoformat(timespec="seconds")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    client = state.http_client
+    close_after = False
+    if client is None:
+        client = httpx.AsyncClient(timeout=8.0)
+        close_after = True
+
+    bf_rows: list[tuple[str, int, float]] = []
+    out_pairs: list[tuple[int, float]] = []
+    try:
+        resp = await client.get(
+            f"{base_url}/api/history/period/{start_iso}",
+            params={
+                "filter_entity_id": entity_id,
+                "minimal_responses": "1",
+                "no_attributes": "1",
+            },
+            headers=headers,
+            timeout=8.0,
+        )
+        if resp.status_code == 200:
+            arr = resp.json() or []
+            if arr and isinstance(arr[0], list):
+                for pt in arr[0]:
+                    if not isinstance(pt, dict):
+                        continue
+                    st_s = pt.get("state")
+                    lu_s = pt.get("last_updated") or pt.get("last_changed")
+                    if st_s in (None, "", "unavailable", "unknown") or not lu_s:
+                        continue
+                    try:
+                        w_f = round(max(0.0, float(st_s)), 1)
+                        ts_i = int(
+                            datetime.fromisoformat(
+                                str(lu_s).replace("Z", "+00:00")
+                            ).timestamp()
+                        )
+                        if now_i - range_sec - 600 <= ts_i <= now_i + 60:
+                            bf_rows.append((entity_id, ts_i, w_f))
+                            out_pairs.append((ts_i, w_f))
+                    except (TypeError, ValueError):
+                        continue
+        if bf_rows:
+            _record_plug_power_samples_db(bf_rows)
+            # 若回填包含近 1 小时数据，同步补充内存缓存
+            mem_cutoff = now_i - 4500
+            recent = [(t, w) for t, w in out_pairs if t >= mem_cutoff]
+            if recent:
+                existing = state.plug_power_history.get(entity_id) or deque(maxlen=420)
+                merged: dict[int, float] = {t: w for t, w in existing}
+                for t, w in recent:
+                    merged.setdefault(t, w)
+                ordered = sorted(merged.items(), key=lambda x: x[0])[-420:]
+                state.plug_power_history[entity_id] = deque(ordered, maxlen=420)
+                if ordered:
+                    state.plug_power_hist_ts[entity_id] = max(
+                        state.plug_power_hist_ts.get(entity_id, 0.0),
+                        float(ordered[-1][0]),
+                    )
+    except Exception as exc:
+        logger.debug("回填插座 %s 近 %ds HA 功率历史失败: %s", entity_id, range_sec, exc)
+    finally:
+        if close_after:
+            await client.aclose()
+    return out_pairs
+
+
+def _build_plug_power_history_payload(
+    plug_name: str,
+    rng: str,
+    raw_rows: list[tuple[int, float]],
+    earliest_ts: int,
+    cur_w: float | None,
+    now_i: int | None = None,
+) -> dict[str, Any]:
+    """根据插座原始采样点聚合摘要与分桶序列（1h / 24h / 7d，保留 1 位小数精度与真实峰值）"""
+    now_t = int(time.time()) if now_i is None else int(now_i)
+    bucket_sec_map = {"1h": 15, "24h": 300, "7d": 1800}
+    bucket_sec = bucket_sec_map.get(rng, 15)
+
+    def _fmt_w(val: float) -> float:
+        r = round(float(val), 1)
+        return float(int(round(r))) if r >= 100 else r
+
+    if raw_rows:
+        peak_row = max(raw_rows, key=lambda x: x[1])
+        min_row = min(raw_rows, key=lambda x: x[1])
+        avg_w = _fmt_w(sum(w for _, w in raw_rows) / len(raw_rows))
+        peak_dt = datetime.fromtimestamp(peak_row[0], tz=TZ_CN)
+        peak_time_str = peak_dt.strftime("%H:%M:%S" if rng == "1h" else "%m-%d %H:%M")
+        summary = {
+            "current_w": _fmt_w(cur_w) if cur_w is not None else _fmt_w(raw_rows[-1][1]),
+            "peak_w": _fmt_w(peak_row[1]),
+            "peak_time": peak_time_str,
+            "avg_w": avg_w,
+            "min_w": _fmt_w(min_row[1]),
+            "samples": len(raw_rows),
+        }
+    else:
+        summary = {
+            "current_w": _fmt_w(cur_w) if cur_w is not None else None,
+            "peak_w": None,
+            "peak_time": "",
+            "avg_w": None,
+            "min_w": None,
+            "samples": 0,
+        }
+
+    series: list[dict[str, Any]] = []
+    if raw_rows:
+        if rng == "1h" and len(raw_rows) <= 240:
+            for ts_v, w_v in raw_rows:
+                dt = datetime.fromtimestamp(ts_v, tz=TZ_CN)
+                fv = _fmt_w(w_v)
+                series.append(
+                    {
+                        "ts": ts_v,
+                        "label": dt.strftime("%H:%M"),
+                        "full_time": dt.strftime("%H:%M:%S"),
+                        "w": fv,
+                        "max_w": fv,
+                    }
+                )
+        else:
+            buckets: dict[int, list[tuple[int, float]]] = {}
+            for ts_v, w_v in raw_rows:
+                b = (ts_v // bucket_sec) * bucket_sec
+                buckets.setdefault(b, []).append((ts_v, w_v))
+            for b_ts in sorted(buckets.keys()):
+                pts = buckets[b_ts]
+                avg_v = _fmt_w(sum(x[1] for x in pts) / len(pts))
+                peak_pt = max(pts, key=lambda x: x[1])
+                peak_v = _fmt_w(peak_pt[1])
+                dt = datetime.fromtimestamp(peak_pt[0] if rng == "1h" else b_ts, tz=TZ_CN)
+                if rng == "1h":
+                    lbl = dt.strftime("%H:%M")
+                    ft = dt.strftime("%H:%M:%S")
+                    val_w = peak_v
+                elif rng == "24h":
+                    lbl = dt.strftime("%H:%M")
+                    ft = dt.strftime("%m-%d %H:%M")
+                    val_w = avg_v
+                else:
+                    lbl = dt.strftime("%m/%d")
+                    ft = dt.strftime("%m-%d %H:%M")
+                    val_w = avg_v
+                series.append(
+                    {
+                        "ts": peak_pt[0] if rng == "1h" else b_ts,
+                        "label": lbl,
+                        "full_time": ft,
+                        "w": val_w,
+                        "max_w": peak_v,
+                    }
+                )
+
+    span_hours = round(max(0.0, (now_t - earliest_ts) / 3600.0), 1) if earliest_ts else 0.0
+    return {
+        "name": plug_name,
+        "range": rng,
+        "persisted": DATA_DIR_PERSISTED,
+        "data_dir": str(DATA_DIR),
+        "accumulated_hours": span_hours,
+        "summary": summary,
+        "series": series,
+    }
+
+
+@app.get("/api/plug_power_history")
+async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str, Any]:
+    """查询指定智能/Wi-Fi 插座的持久化历史功率（1h / 24h / 7d），首次按需回填 HA 历史"""
+    rng = str(range or "1h").strip().lower()
+    if rng not in ("1h", "24h", "7d"):
+        rng = "1h"
+
+    plug_name, entity_id = _find_plug_config(name)
+    if not entity_id:
+        return _build_plug_power_history_payload(name or "Wi-Fi 插座", rng, [], 0, None)
+
+    range_sec_map = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
+    range_sec = range_sec_map[rng]
+    now_i = int(time.time())
+    since_ts = now_i - range_sec
+
+    def _load_db_rows() -> tuple[list[tuple[int, float]], int]:
+        rows_out: list[tuple[int, float]] = []
+        min_ts = 0
+        try:
+            if HISTORY_DB_PATH.is_file():
+                with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+                    rows_out = [
+                        (int(r[0]), float(r[1]))
+                        for r in conn.execute(
+                            "SELECT ts, watts FROM plug_power_samples WHERE entity = ? AND ts >= ? ORDER BY ts ASC",
+                            (entity_id, since_ts),
+                        ).fetchall()
+                    ]
+                    er = conn.execute(
+                        "SELECT MIN(ts) FROM plug_power_samples WHERE entity = ?",
+                        (entity_id,),
+                    ).fetchone()
+                    if er and er[0]:
+                        min_ts = int(er[0])
+        except Exception as exc:
+            logger.warning("读取插座功率历史库失败: %s", exc)
+        return rows_out, min_ts
+
+    raw_rows, earliest_ts = _load_db_rows()
+
+    # 若本地数据在目标时间窗内覆盖不足且尚未回填过该区间，尝试从 HA recorder 回填真实历史
+    bf_key = (entity_id, rng)
+    need_backfill = (
+        bf_key not in state.plug_backfilled
+        and (
+            len(raw_rows) < 8
+            or (raw_rows and raw_rows[0][0] > since_ts + int(range_sec * 0.25))
+        )
+    )
+    if need_backfill:
+        state.plug_backfilled.add(bf_key)
+        bf_pairs = await _backfill_plug_power_from_ha(entity_id, range_sec)
+        if bf_pairs:
+            raw_rows, earliest_ts = _load_db_rows()
+            if not raw_rows:
+                raw_rows = sorted(
+                    [(t, w) for t, w in bf_pairs if t >= since_ts],
+                    key=lambda x: x[0],
+                )
+                if raw_rows:
+                    earliest_ts = raw_rows[0][0]
+
+    mem_q = state.plug_power_history.get(entity_id)
+    if not raw_rows and mem_q:
+        raw_rows = [(t, w) for t, w in mem_q if t >= since_ts]
+        if mem_q and not earliest_ts:
+            earliest_ts = int(mem_q[0][0])
+
+    # 获取当前实时功率（来自最新 HA 缓存）
+    cur_w: float | None = None
+    ha_cache = state.cache.get("home_assistant") or {}
+    for dev in ha_cache.get("devices") or []:
+        if isinstance(dev, dict) and dev.get("type") == "plug" and dev.get("name") == plug_name:
+            cur_w = _parse_float(dev.get("power_w"))
+            break
+
+    return _build_plug_power_history_payload(
+        plug_name=plug_name,
+        rng=rng,
+        raw_rows=raw_rows,
+        earliest_ts=earliest_ts,
+        cur_w=cur_w,
+        now_i=now_i,
+    )
 
 
 @app.get("/api/discover/weather")

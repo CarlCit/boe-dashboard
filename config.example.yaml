@@ -158,7 +158,7 @@ home_assistant:
           entity: "climate.second_bedroom"
         - name: "书房"
           entity: "climate.study"
-    - name: "智能插座"
+    - name: "Wi-Fi 插座"
       type: "plug"
       entity: "sensor.smart_plug_power"
       energy_entity: "sensor.smart_plug_energy"

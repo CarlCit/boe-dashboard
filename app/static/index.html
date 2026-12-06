@@ -2120,13 +2120,22 @@
       loadServiceHistory(s.full_name || s.name, "24h");
     }
 
+    var activePowerModalMode = "home";
     var activePowerModalRange = "1h";
     var activePowerSeries = [];
     var activePowerCoords = [];
+    var activePowerDecimal = false;
+    var activePlugIdx = -1;
 
-    function fmtPowerW(w) {
+    function fmtPowerW(w, allowDecimal) {
       if (w == null || isNaN(w)) return "--";
-      return Math.round(Number(w)).toLocaleString("en-US") + " W";
+      var n = Number(w);
+      if (allowDecimal && n < 100) {
+        var r = Math.round(n * 10) / 10;
+        var s = Math.abs(r - Math.round(r)) < 0.01 ? String(Math.round(r)) : r.toFixed(1);
+        return s + " W";
+      }
+      return Math.round(n).toLocaleString("en-US") + " W";
     }
 
     function setPhHover(idx) {
@@ -2141,8 +2150,8 @@
         return;
       }
       var pt = activePowerSeries[idx];
-      var extra = (pt.max_w != null && pt.max_w !== pt.w) ? (" · 桶峰 " + fmtPowerW(pt.max_w)) : "";
-      el.textContent = pt.full_time + " · " + fmtPowerW(pt.w) + extra;
+      var extra = (pt.max_w != null && pt.max_w !== pt.w) ? (" · 桶峰 " + fmtPowerW(pt.max_w, activePowerDecimal)) : "";
+      el.textContent = pt.full_time + " · " + fmtPowerW(pt.w, activePowerDecimal) + extra;
       var c = activePowerCoords[idx];
       if (c && line && dot) {
         line.setAttribute("x1", c[0]);
@@ -2154,19 +2163,36 @@
       }
     }
 
-    function buildPowerTrendSvg(series) {
+    function buildPowerTrendSvg(series, opts) {
       activePowerCoords = [];
       if (!series || !series.length) {
         return '<div class="empty-hint" style="padding:36px 0;text-align:center;">该时间段暂无功率采样点，等待后台累计中…</div>';
       }
+      var fineScale = !!(opts && opts.fineScale);
       var W = 600, H = 168, pL = 48, pR = 12, pT = 14, pB = 12;
       var plotW = W - pL - pR, plotH = H - pT - pB;
       var vals = series.map(function (pt) { return Number(pt.w) || 0; });
       var minV = Math.min.apply(null, vals);
       var maxV = Math.max.apply(null, vals);
-      var yLow = Math.max(0, Math.floor((minV * 0.85) / 50) * 50);
-      var yHigh = Math.max(yLow + 200, Math.ceil((maxV * 1.12) / 50) * 50);
-      var ySpan = Math.max(1, yHigh - yLow);
+      var yLow, yHigh;
+      if (fineScale) {
+        yLow = 0;
+        if (maxV <= 2) {
+          yHigh = 2;
+        } else if (maxV <= 10) {
+          yHigh = Math.max(4, Math.ceil((maxV * 1.2) / 2) * 2);
+        } else if (maxV <= 50) {
+          yHigh = Math.ceil((maxV * 1.18) / 5) * 5;
+        } else if (maxV <= 200) {
+          yHigh = Math.ceil((maxV * 1.15) / 20) * 20;
+        } else {
+          yHigh = Math.ceil((maxV * 1.12) / 50) * 50;
+        }
+      } else {
+        yLow = Math.max(0, Math.floor((minV * 0.85) / 50) * 50);
+        yHigh = Math.max(yLow + 200, Math.ceil((maxV * 1.12) / 50) * 50);
+      }
+      var ySpan = Math.max(0.1, yHigh - yLow);
 
       function xOf(idx) {
         if (series.length <= 1) return pL + plotW / 2;
@@ -2179,10 +2205,12 @@
       var gridHtml = "";
       var ticks = [0, 0.5, 1];
       for (var t = 0; t < ticks.length; t++) {
-        var tv = Math.round(yLow + ySpan * ticks[t]);
-        var ty = yOf(tv);
+        var rawTv = yLow + ySpan * ticks[t];
+        var tv = fineScale && ySpan <= 4 ? (Math.round(rawTv * 10) / 10) : Math.round(rawTv);
+        var ty = yOf(rawTv);
+        var tLbl = (fineScale && ySpan <= 4 && Math.abs(tv - Math.round(tv)) >= 0.01) ? tv.toFixed(1) : String(Math.round(tv));
         gridHtml += '<line x1="' + pL + '" y1="' + ty.toFixed(1) + '" x2="' + (W - pR) + '" y2="' + ty.toFixed(1) + '" stroke="var(--border-hairline)" stroke-dasharray="' + (t === 0 ? '' : '3,3') + '" stroke-width="1"/>';
-        gridHtml += '<text x="' + (pL - 6) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--text-muted)" font-size="10">' + tv + 'W</text>';
+        gridHtml += '<text x="' + (pL - 6) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--text-muted)" font-size="10">' + tLbl + 'W</text>';
       }
 
       var pts = [];
@@ -2300,6 +2328,8 @@
 
     function loadPowerHistory(range) {
       var reqRange = range || "1h";
+      activePowerModalMode = "home";
+      activePowerDecimal = false;
       activePowerModalRange = reqRange;
       var ha = (lastData && lastData.home_assistant) || {};
       var rowsEl = document.getElementById("modalRows");
@@ -2310,16 +2340,124 @@
           return r.json();
         })
         .then(function (d) {
-          if (activePowerModalRange !== reqRange) return;
+          if (activePowerModalMode !== "home" || activePowerModalRange !== reqRange) return;
           renderPowerModalBody(d);
         })
         .catch(function (err) {
+          if (activePowerModalMode !== "home" || activePowerModalRange !== reqRange) return;
           rowsEl.innerHTML = '<div class="empty-hint" style="padding:14px 0;text-align:center;">功率历史加载失败：' + esc(err && err.message ? err.message : "网络异常") + '</div>' + buildPowerDetailRowsHtml(ha);
         });
     }
 
+    function buildPlugDetailRowsHtml(d) {
+      var rows = [
+        ["设备名称", d.name || "Wi-Fi 插座"],
+        ["当前状态", d.main || "--"]
+      ];
+      if (d.switch_state === "on") rows.push(["开关状态", "已通电 (on)"]);
+      else if (d.switch_state === "off") rows.push(["开关状态", "已断开 (off)"]);
+      if (d.power_w != null) rows.push(["实时功率", fmtPowerW(d.power_w, true)]);
+      if (d.energy_kwh != null) rows.push(["累计用电量", d.energy_kwh + " kWh"]);
+      if (d.active_above != null) rows.push(["工作判定阈值", "≥ " + d.active_above + " W 视为运行中"]);
+      if (d.sub) rows.push(["附加摘要", d.sub]);
+      return rows.map(function (r) {
+        return '<div class="modal-row"><span class="modal-rk">' + esc(r[0]) + '</span><span class="modal-rv">' + esc(r[1]) + '</span></div>';
+      }).join("");
+    }
+
+    function renderPlugPowerModalBody(d, hist) {
+      activePowerSeries = hist.series || [];
+      activePowerDecimal = true;
+      var sum = hist.summary || {};
+      var rng = hist.range || "1h";
+      var accTxt = hist.accumulated_hours >= 24
+        ? ("已累计 " + (hist.accumulated_hours / 24).toFixed(1) + " 天")
+        : ("已累计 " + (hist.accumulated_hours || 0) + " 小时");
+
+      var tabsHtml = [
+        ["1h", "近 1 小时"],
+        ["24h", "近 24 小时"],
+        ["7d", "近 7 天"]
+      ].map(function (pair) {
+        var act = pair[0] === rng ? " active" : "";
+        return '<button class="sh-tab' + act + '" onclick="switchPowerRange(\'' + pair[0] + '\')">' + pair[1] + '</button>';
+      }).join("");
+
+      var curVal = sum.current_w != null ? sum.current_w : d.power_w;
+      var statHtml =
+        '<div class="ph-stat-strip">' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">实时功率</div><div class="ph-stat-v">' + esc(fmtPowerW(curVal, true)) + '</div><div class="ph-stat-s">' + esc((sum.samples || 0) + " 次采样") + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">区间峰值</div><div class="ph-stat-v" style="color:var(--spark-power);">' + esc(fmtPowerW(sum.peak_w, true)) + '</div><div class="ph-stat-s">' + esc(sum.peak_time || "--") + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">区间均值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.avg_w, true)) + '</div><div class="ph-stat-s">平滑平均功率</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">区间谷值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.min_w, true)) + '</div><div class="ph-stat-s">最低待机功率</div></div>' +
+        '</div>';
+
+      var bodyHtml =
+        '<div class="sh-bar"><div class="sh-meta">' + esc(["10 秒精度采样", accTxt].join(" · ")) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
+        statHtml +
+        '<div class="sh-chart-box">' +
+          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>插座功率 (W)</span></span></span>' +
+          '<span class="sh-hover-readout" id="phHoverReadout">悬停曲线查看时间与功率</span></div>' +
+          buildPowerTrendSvg(activePowerSeries, { fineScale: true }) +
+        '</div>' +
+        '<div class="ph-detail-hd">插座实时状态与参数明细</div>' +
+        buildPlugDetailRowsHtml(d);
+
+      document.getElementById("modalRows").innerHTML = bodyHtml;
+      var actEl = document.getElementById("modalActions");
+      actEl.style.display = "flex";
+      var persistNote = hist.persisted
+        ? ('已持久化至 ' + esc(hist.data_dir || "/data") + '（10 秒精度，保留 7 天，首次自动回填 HA 历史）')
+        : '当前临时存储（挂载 /data 卷可跨重启保留 7 天）';
+      actEl.innerHTML = '<span class="sh-foot-note">' + persistNote + '</span>';
+    }
+
+    function loadPlugPowerHistory(idx, range) {
+      var reqRange = range || "1h";
+      var d = (lastData && lastData.home_assistant && lastData.home_assistant.devices || [])[idx];
+      if (!d) return;
+      activePowerModalMode = "plug";
+      activePowerDecimal = true;
+      activePlugIdx = idx;
+      activePowerModalRange = reqRange;
+      var rowsEl = document.getElementById("modalRows");
+      rowsEl.innerHTML = '<div class="empty-hint" style="padding:20px 0;text-align:center;">正在加载插座历史功率曲线…</div>' + buildPlugDetailRowsHtml(d);
+      var url = "/api/plug_power_history?name=" + encodeURIComponent(d.name || "") + "&range=" + encodeURIComponent(reqRange);
+      fetch(url, { cache: "no-store" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        })
+        .then(function (hist) {
+          if (activePowerModalMode !== "plug" || activePlugIdx !== idx || activePowerModalRange !== reqRange) return;
+          var latestDev = (lastData && lastData.home_assistant && lastData.home_assistant.devices || [])[idx] || d;
+          renderPlugPowerModalBody(latestDev, hist);
+        })
+        .catch(function (err) {
+          if (activePowerModalMode !== "plug" || activePlugIdx !== idx || activePowerModalRange !== reqRange) return;
+          rowsEl.innerHTML = '<div class="empty-hint" style="padding:14px 0;text-align:center;">插座历史功率加载失败：' + esc(err && err.message ? err.message : "网络异常") + '</div>' + buildPlugDetailRowsHtml(d);
+        });
+    }
+
+    function openPlugModal(idx) {
+      if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
+      var d = (lastData.home_assistant.devices || [])[idx];
+      if (!d) return;
+      var cardEl = document.querySelector("#modalMask .modal-card");
+      if (cardEl) cardEl.classList.add("wide");
+      document.getElementById("modalTitle").textContent = (d.name || "Wi-Fi 插座") + " · 历史功率与明细";
+      document.getElementById("modalActions").style.display = "none";
+      document.getElementById("modalActions").innerHTML = "";
+      document.getElementById("modalMask").classList.add("open");
+      loadPlugPowerHistory(idx, "1h");
+    }
+
     function switchPowerRange(range) {
-      loadPowerHistory(range);
+      if (activePowerModalMode === "plug") {
+        loadPlugPowerHistory(activePlugIdx, range);
+      } else {
+        loadPowerHistory(range);
+      }
     }
 
     var activeWeatherHourly = [];
@@ -2548,6 +2686,10 @@
       if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
       var d = (lastData.home_assistant.devices || [])[idx];
       if (!d) return;
+      if (d.type === "plug") {
+        openPlugModal(idx);
+        return;
+      }
       var rows = [["设备名称", d.name], ["类型", d.type || "standard"]];
       if (d.main) rows.push(["当前状态", d.main]);
       if (d.mode_badge) rows.push(["运行模式", d.mode_badge]);
