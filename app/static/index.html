@@ -243,8 +243,15 @@
     .web-date-txt { font-size: 12.5px; color: var(--text-secondary); white-space: nowrap; line-height: 1.2; padding-top: 1px; }
     .web-weather-pill {
       display: inline-flex; align-items: center; flex-wrap: wrap; padding: 4px 10px;
-      border-radius: 8px; background: var(--bg-card-subtle); font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums;
+      border-radius: 8px; background: var(--bg-card-subtle); border: 1px solid transparent;
+      font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums;
     }
+    html.profile-web .web-weather-pill { cursor: pointer; transition: border-color 0.16s ease, background-color 0.16s ease; }
+    html.profile-web .web-weather-pill:hover { border-color: var(--border-hairline); background: var(--bg-pill); }
+    html.profile-web #webForecastCard { cursor: pointer; }
+    html.profile-web #webForecastCard:hover .weather-compact-top,
+    html.profile-web #webForecastCard:hover .web-fc-box { border-color: var(--border-hairline); }
+    .weather-compact-top, .web-fc-box { border: 1px solid transparent; }
     .web-weather-pill > * + * { margin-left: 7px; }
     .web-w-temp { font-size: 15px; font-weight: 600; color: var(--text-primary); }
     .web-w-sep { opacity: 0.4; }
@@ -653,10 +660,62 @@
     .ph-stat-s { font-size: 10.5px; color: var(--text-muted); margin-top: 1px; }
     .ph-svg { width: 100%; height: 168px; display: block; }
     .ph-detail-hd { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin: 4px 0 6px; }
+
+    /* 天气详情宽弹窗（苹果天气 + 极客趋势融合版） */
+    .wm-hero {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+      padding: 12px 14px; border-radius: 12px; background: var(--bg-card-subtle);
+      border: 1px solid var(--border-hairline); margin-bottom: 10px; font-variant-numeric: tabular-nums;
+    }
+    .wm-hero-left { display: flex; align-items: baseline; }
+    .wm-hero-left > * + * { margin-left: 10px; }
+    .wm-hero-temp { font-size: 40px; font-weight: 300; line-height: 1; color: var(--text-primary); }
+    .wm-hero-cond { font-size: 16px; font-weight: 600; color: var(--text-primary); }
+    .wm-hero-sub { font-size: 12px; color: var(--text-secondary); margin-top: 3px; }
+    .wm-hero-right { text-align: right; font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+    .wm-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 10px; }
+    .wm-m-box { background: var(--bg-card-subtle); border: 1px solid var(--border-hairline); border-radius: 9px; padding: 7px 10px; font-variant-numeric: tabular-nums; }
+    .wm-m-k { font-size: 11px; color: var(--text-muted); }
+    .wm-m-v { font-size: 14.5px; font-weight: 600; color: var(--text-primary); margin-top: 2px; }
+    .wm-m-s { font-size: 10.5px; color: var(--text-muted); margin-top: 1px; }
+    .wm-svg { width: 100%; height: 132px; display: block; }
+    .wm-hour-strip {
+      display: flex; overflow-x: auto; padding: 6px 2px 4px; margin-top: 6px;
+      border-top: 1px solid var(--border-hairline); font-variant-numeric: tabular-nums;
+    }
+    .wm-hour-strip > * + * { margin-left: 6px; }
+    .wm-h-pill {
+      flex: 0 0 60px; padding: 6px 5px; border-radius: 8px; background: var(--bg-card);
+      border: 1px solid transparent; display: flex; flex-direction: column; align-items: center; text-align: center;
+      cursor: default; transition: border-color 0.14s ease, background-color 0.14s ease;
+    }
+    .wm-h-pill:hover, .wm-h-pill.active { border-color: var(--spark-power); background: var(--bg-pill); }
+    .wm-h-t { font-size: 11px; color: var(--text-muted); }
+    .wm-h-c { font-size: 11.5px; color: var(--text-secondary); margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .wm-h-v { font-size: 13.5px; font-weight: 700; color: var(--text-primary); }
+    .wm-h-p { font-size: 10px; color: var(--bar-cn); font-weight: 600; margin-top: 1px; min-height: 13px; }
+    .wm-7d-list { display: flex; flex-direction: column; margin-top: 2px; }
+    .wm-7d-list > * + * { margin-top: 5px; }
+    .wm-7d-row {
+      display: grid; grid-template-columns: 78px 88px 34px 1fr 34px; gap: 8px; align-items: center;
+      padding: 6.5px 10px; border-radius: 8px; background: var(--bg-card-subtle); font-variant-numeric: tabular-nums; font-size: 12.5px;
+    }
+    .wm-7d-day { font-weight: 600; color: var(--text-primary); white-space: nowrap; }
+    .wm-7d-date { font-size: 11px; color: var(--text-muted); font-weight: 400; margin-left: 4px; }
+    .wm-7d-cond { display: flex; align-items: center; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wm-7d-pop { font-size: 10.5px; color: var(--bar-cn); font-weight: 600; margin-left: 5px; }
+    .wm-7d-lo { text-align: right; color: var(--text-muted); font-weight: 500; }
+    .wm-7d-hi { text-align: left; color: var(--text-primary); font-weight: 600; }
+    .wm-7d-track { position: relative; height: 5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
+    .wm-7d-fill {
+      position: absolute; top: 0; bottom: 0; border-radius: 999px;
+      background: linear-gradient(90deg, #5b8cb8 0%, #c8894b 100%);
+    }
     @media (max-width: 600px) {
       .sh-sum-grid { flex-direction: column; }
       .sh-sum-grid > * + * { margin-left: 0; margin-top: 7px; }
-      .ph-stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ph-stat-strip, .wm-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .wm-7d-row { grid-template-columns: 68px 72px 30px 1fr 30px; gap: 5px; font-size: 12px; }
     }
     .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
     .modal-title { font-size: 16px; font-weight: 600; }
@@ -1273,11 +1332,11 @@
             <span class="web-clock" id="webClock">--:--</span>
             <span class="web-date-txt" id="webDate">--月--日 · 农历--</span>
           </div>
-          <div class="web-weather-pill">
+          <div class="web-weather-pill" onclick="openWeatherModal()" title="点击查看 24 小时逐整点与未来 7 天天气详情">
             <span class="web-w-temp" id="webWTemp">--°</span>
             <span id="webWCond">武汉 --</span>
             <span class="web-w-sep">|</span>
-            <span id="webWExtra">体感 --° · PM2.5 --</span>
+            <span id="webWExtra">体感 --° · 降水 --% · UV --</span>
           </div>
         </div>
         <div class="web-top-right">
@@ -1322,7 +1381,7 @@
             <div class="card-title"><span class="dot-accent"></span>室外气象</div>
             <div class="header-badges"><span class="badge badge-muted" id="webSunBadge">--:-- / --:--</span></div>
           </div>
-          <div id="webForecastCard" style="display:flex;flex-direction:column;justify-content:space-between;flex:1;min-height:0;"></div>
+          <div id="webForecastCard" onclick="openWeatherModal()" title="点击查看 24 小时逐整点与未来 7 天天气详情" style="display:flex;flex-direction:column;justify-content:space-between;flex:1;min-height:0;"></div>
         </article>
 
         <article class="card w-span-5" data-wsec="infra">
@@ -2247,6 +2306,217 @@
       loadPowerHistory(range);
     }
 
+    var activeWeatherHourly = [];
+    var activeWeatherCoords = [];
+
+    function setWmHover(idx) {
+      var el = document.getElementById("wmHoverReadout");
+      var line = document.getElementById("wmCursorLine");
+      var dot = document.getElementById("wmCursorDot");
+      var pills = document.querySelectorAll("#wmHourStrip .wm-h-pill");
+      for (var i = 0; i < pills.length; i++) {
+        if (idx === i) pills[i].classList.add("active");
+        else pills[i].classList.remove("active");
+      }
+      if (!el) return;
+      if (idx == null || !activeWeatherHourly[idx]) {
+        el.textContent = "悬停曲线或下方整点查看详情";
+        if (line) line.style.display = "none";
+        if (dot) dot.style.display = "none";
+        return;
+      }
+      var pt = activeWeatherHourly[idx];
+      var parts = [
+        pt.full_time || pt.time,
+        pt.temp != null ? (pt.temp + "°") : "--°",
+        pt.condition || "",
+        pt.precip_prob != null ? ("降水 " + pt.precip_prob + "%") : "",
+        pt.wind || ""
+      ].filter(Boolean);
+      el.textContent = parts.join(" · ");
+      var c = activeWeatherCoords[idx];
+      if (c && line && dot) {
+        line.setAttribute("x1", c[0]);
+        line.setAttribute("x2", c[0]);
+        line.style.display = "block";
+        dot.setAttribute("cx", c[0]);
+        dot.setAttribute("cy", c[1]);
+        dot.style.display = "block";
+      }
+    }
+
+    function buildWeatherHourlySvg(hourly) {
+      activeWeatherCoords = [];
+      if (!hourly || !hourly.length) {
+        return '<div class="empty-hint" style="padding:26px 0;text-align:center;">逐小时预报加载中…</div>';
+      }
+      var W = 600, H = 132, pL = 36, pR = 14, pT = 16, pB = 14;
+      var plotW = W - pL - pR, plotH = H - pT - pB;
+      var temps = [];
+      for (var i = 0; i < hourly.length; i++) {
+        if (hourly[i].temp != null) temps.push(Number(hourly[i].temp));
+      }
+      var minT = temps.length ? Math.min.apply(null, temps) : 0;
+      var maxT = temps.length ? Math.max.apply(null, temps) : 20;
+      var yLow = Math.floor(minT - 2);
+      var yHigh = Math.ceil(maxT + 2);
+      if (yHigh - yLow < 4) { yLow -= 1; yHigh += 2; }
+      var ySpan = Math.max(1, yHigh - yLow);
+      var baseY = +(pT + plotH).toFixed(1);
+
+      function xOf(idx) {
+        if (hourly.length <= 1) return pL + plotW / 2;
+        return pL + (idx / (hourly.length - 1)) * plotW;
+      }
+      function yOf(v) {
+        return pT + plotH - ((Math.min(yHigh, Math.max(yLow, v)) - yLow) / ySpan) * plotH;
+      }
+
+      var gridHtml = "";
+      var ticks = [0, 0.5, 1];
+      for (var t = 0; t < ticks.length; t++) {
+        var tv = Math.round(yLow + ySpan * ticks[t]);
+        var ty = yOf(tv);
+        gridHtml += '<line x1="' + pL + '" y1="' + ty.toFixed(1) + '" x2="' + (W - pR) + '" y2="' + ty.toFixed(1) + '" stroke="var(--border-hairline)" stroke-dasharray="' + (t === 0 ? '' : '3,3') + '" stroke-width="1"/>';
+        gridHtml += '<text x="' + (pL - 6) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--text-muted)" font-size="10">' + tv + '°</text>';
+      }
+
+      var pts = [];
+      var rainBars = "";
+      var slotW = hourly.length > 1 ? Math.max(8, plotW / hourly.length) : plotW;
+      for (var j = 0; j < hourly.length; j++) {
+        var cx = +xOf(j).toFixed(1);
+        var tvj = hourly[j].temp != null ? Number(hourly[j].temp) : (minT + maxT) / 2;
+        var cy = +yOf(tvj).toFixed(1);
+        pts.push([cx, cy]);
+        activeWeatherCoords.push([cx, cy]);
+        var pop = Number(hourly[j].precip_prob) || 0;
+        if (pop > 0) {
+          var bh = Math.max(3, (Math.min(100, pop) / 100) * (plotH * 0.42));
+          var bw = Math.min(12, Math.max(4, slotW * 0.46));
+          rainBars += '<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + (baseY - bh).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2" fill="var(--bar-cn)" fill-opacity="0.26"/>';
+        }
+      }
+
+      var lineD = pts.map(function (p, k) { return (k === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
+      var areaD = "M" + pts[0][0] + "," + baseY + " " + lineD.replace(/^M/, "L") + " L" + pts[pts.length - 1][0] + "," + baseY + " Z";
+
+      var hitRects = "";
+      for (var k = 0; k < hourly.length; k++) {
+        var rx = Math.max(pL, pts[k][0] - slotW / 2);
+        hitRects += '<rect x="' + rx.toFixed(1) + '" y="' + pT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setWmHover(' + k + ')"/>';
+      }
+
+      var svg = '<svg class="wm-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" onmouseleave="setWmHover(null)">' +
+        gridHtml + rainBars +
+        '<path d="' + areaD + '" fill="var(--spark-power-fill)"/>' +
+        '<path d="' + lineD + '" fill="none" stroke="var(--spark-power)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+        '<line id="wmCursorLine" x1="0" y1="' + pT + '" x2="0" y2="' + baseY + '" stroke="var(--spark-power)" stroke-opacity="0.55" stroke-dasharray="3,3" stroke-width="1.2" style="display:none;pointer-events:none;"/>' +
+        '<circle id="wmCursorDot" cx="0" cy="0" r="4" fill="var(--bg-card)" stroke="var(--spark-power)" stroke-width="2" style="display:none;pointer-events:none;"/>' +
+        hitRects + '</svg>';
+
+      var xPicks = [0, 6, 12, 18, hourly.length - 1];
+      var xLbls = [], seenX = {};
+      for (var x = 0; x < xPicks.length; x++) {
+        var xi = Math.min(hourly.length - 1, xPicks[x]);
+        var xl = hourly[xi].time;
+        if (!seenX[xl]) { seenX[xl] = true; xLbls.push(xl); }
+      }
+      return svg + '<div class="sh-x-labels">' + xLbls.map(function (l) { return '<span>' + esc(l) + '</span>'; }).join("") + '</div>';
+    }
+
+    function openWeatherModal() {
+      if (PROFILE !== "web" || !lastData || !lastData.weather) return;
+      var w = lastData.weather;
+      var cardEl = document.querySelector("#modalMask .modal-card");
+      if (cardEl) cardEl.classList.add("wide");
+      document.getElementById("modalTitle").textContent = (w.city || "武汉") + " · 室外气象与一周预报";
+
+      var hourly = Array.isArray(w.hourly_24h) ? w.hourly_24h : [];
+      var daily7 = Array.isArray(w.daily_7d) && w.daily_7d.length ? w.daily_7d : (w.forecast || []);
+      activeWeatherHourly = hourly;
+
+      var uvStr = w.uv_index != null ? ("UV " + w.uv_index + (w.uv_label ? " · " + w.uv_label : "")) : "--";
+      var popToday = w.today_precip_prob != null ? (w.today_precip_prob + "%") : "--";
+      var pmTxt = w.pm25 != null && w.pm25 !== "--" ? (w.pm25 + " μg/m³") : "--";
+      var tMinN = parseFloat(w.today_min), tMaxN = parseFloat(w.today_max);
+      var diffTxt = (!isNaN(tMinN) && !isNaN(tMaxN)) ? ("昼夜温差 " + Math.round(tMaxN - tMinN) + "°") : "";
+
+      var heroHtml =
+        '<div class="wm-hero">' +
+          '<div>' +
+            '<div class="wm-hero-left"><span class="wm-hero-temp">' + esc(w.temp != null ? w.temp + "°" : "--°") + '</span><span class="wm-hero-cond">' + esc(w.condition || "--") + '</span></div>' +
+            '<div class="wm-hero-sub">' + esc(["今日 " + (w.today_min || "--") + " ~ " + (w.today_max || "--") + "°", diffTxt, "体感 " + (w.feels_like != null ? w.feels_like + "°" : "--")].filter(Boolean).join(" · ")) + '</div>' +
+          '</div>' +
+          '<div class="wm-hero-right">' +
+            '<div>☀ 日出 ' + esc(w.sunrise || "--:--") + ' · ☾ 日落 ' + esc(w.sunset || "--:--") + '</div>' +
+            '<div>' + esc([w.wind_text || "", w.wind_speed || "", w.pressure || ""].filter(Boolean).join(" · ") || "实时监测中") + '</div>' +
+          '</div>' +
+        '</div>';
+
+      var metricsHtml =
+        '<div class="wm-metrics">' +
+          '<div class="wm-m-box"><div class="wm-m-k">今日降水概率</div><div class="wm-m-v" style="color:var(--bar-cn);">' + esc(popToday) + '</div><div class="wm-m-s">' + esc((w.today_precip_prob != null && w.today_precip_prob >= 45) ? "出门建议带伞" : "降水风险较低") + '</div></div>' +
+          '<div class="wm-m-box"><div class="wm-m-k">紫外线强度</div><div class="wm-m-v">' + esc(uvStr) + '</div><div class="wm-m-s">' + esc((w.uv_index != null && w.uv_index >= 6) ? "户外注意防晒" : "紫外线温和") + '</div></div>' +
+          '<div class="wm-m-box"><div class="wm-m-k">相对湿度 / 风力</div><div class="wm-m-v">' + esc((w.humidity != null ? w.humidity + "%" : "--") + (w.wind_text ? " · " + w.wind_text : "")) + '</div><div class="wm-m-s">' + esc(w.wind_speed || "风速正常") + '</div></div>' +
+          '<div class="wm-m-box"><div class="wm-m-k">室外 PM2.5 / 气压</div><div class="wm-m-v">' + esc(pmTxt) + '</div><div class="wm-m-s">' + esc([w.pressure, w.visibility ? "能见度 " + w.visibility : ""].filter(Boolean).join(" · ") || "空气实时监测") + '</div></div>' +
+        '</div>';
+
+      var hourStripHtml = hourly.length
+        ? '<div class="wm-hour-strip" id="wmHourStrip">' + hourly.map(function (h, idx) {
+            return '<div class="wm-h-pill" onmouseenter="setWmHover(' + idx + ')" onmouseleave="setWmHover(null)">' +
+              '<div class="wm-h-t">' + esc(h.time) + '</div>' +
+              '<div class="wm-h-c">' + esc(h.condition || "--") + '</div>' +
+              '<div class="wm-h-v">' + esc(h.temp != null ? h.temp + "°" : "--") + '</div>' +
+              '<div class="wm-h-p">' + (h.precip_prob >= 15 ? (h.precip_prob + "%") : "") + '</div></div>';
+          }).join("") + '</div>'
+        : '';
+
+      var hourlyBoxHtml =
+        '<div class="sh-chart-box">' +
+          '<div class="sh-chart-hd"><span class="sh-legend">' +
+            '<span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>24 小时温度</span></span>' +
+            '<span class="sh-leg-item"><span class="sh-leg-line cn"></span><span>降水概率</span></span>' +
+          '</span><span class="sh-hover-readout" id="wmHoverReadout">悬停曲线或下方整点查看详情</span></div>' +
+          buildWeatherHourlySvg(hourly) +
+          hourStripHtml +
+        '</div>';
+
+      // 未来 7 天温差色条列表
+      var allLo = [], allHi = [];
+      for (var dIdx = 0; dIdx < daily7.length; dIdx++) {
+        var loN = parseFloat(daily7[dIdx].temp_min), hiN = parseFloat(daily7[dIdx].temp_max);
+        if (!isNaN(loN)) allLo.push(loN);
+        if (!isNaN(hiN)) allHi.push(hiN);
+      }
+      var gMin = allLo.length ? Math.min.apply(null, allLo) : 0;
+      var gMax = allHi.length ? Math.max.apply(null, allHi) : 20;
+      var gSpan = Math.max(1, gMax - gMin);
+
+      var daily7Html = daily7.length
+        ? '<div class="ph-detail-hd">未来 ' + daily7.length + ' 天预报</div><div class="wm-7d-list">' + daily7.map(function (d) {
+            var loV = parseFloat(d.temp_min), hiV = parseFloat(d.temp_max);
+            var leftP = !isNaN(loV) ? Math.max(0, Math.min(92, ((loV - gMin) / gSpan) * 100)) : 0;
+            var rightP = !isNaN(hiV) ? Math.max(leftP + 8, Math.min(100, ((hiV - gMin) / gSpan) * 100)) : 100;
+            var widthP = Math.max(8, rightP - leftP);
+            var popBadge = (d.precip_prob != null && Number(d.precip_prob) >= 15) ? '<span class="wm-7d-pop">' + d.precip_prob + '%</span>' : '';
+            return '<div class="wm-7d-row">' +
+              '<div class="wm-7d-day">' + esc(d.label || "--") + (d.date ? '<span class="wm-7d-date">' + esc(d.date) + '</span>' : '') + '</div>' +
+              '<div class="wm-7d-cond"><span>' + esc(d.condition || "--") + '</span>' + popBadge + '</div>' +
+              '<div class="wm-7d-lo">' + esc(d.temp_min != null ? d.temp_min + "°" : "--") + '</div>' +
+              '<div class="wm-7d-track"><div class="wm-7d-fill" style="left:' + leftP.toFixed(1) + '%;width:' + widthP.toFixed(1) + '%;"></div></div>' +
+              '<div class="wm-7d-hi">' + esc(d.temp_max != null ? d.temp_max + "°" : "--") + '</div></div>';
+          }).join("") + '</div>'
+        : '';
+
+      document.getElementById("modalRows").innerHTML = heroHtml + metricsHtml + hourlyBoxHtml + daily7Html;
+      var actEl = document.getElementById("modalActions");
+      actEl.style.display = "flex";
+      var srcLbl = w.source === "qweather" ? "数据源：和风天气 QWeather (24h + 7 天)" : "数据源：Open-Meteo (24h + 7 天)";
+      actEl.innerHTML = '<span class="sh-foot-note">' + esc(srcLbl) + '</span>';
+      document.getElementById("modalMask").classList.add("open");
+    }
+
     function openPowerModal() {
       if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
       var cardEl = document.querySelector("#modalMask .modal-card");
@@ -2507,7 +2777,7 @@
         var anyWarn = d.filters.some(function (f) { return f.warn; });
         var topR = d.mode_badge ? '<span class="p-tag-ok">' + esc(d.mode_badge) + '</span>' : (anyWarn ? '<span class="p-tag-warn">滤芯待换</span>' : '<span class="dev-status-dot ' + (d.active ? "ok" : "") + '"></span>');
         var fHtml = d.filters.map(function (f) {
-          var rightLbl = f.pct + '%' + (f.days_left != null ? (' · ' + f.days_left + '天') : '');
+          var rightLbl = f.pct + '%' + (f.days_left != null ? (' · ' + f.days_left + ' 天') : '');
           return '<div class="filter-col ' + (f.warn ? "warn" : "") + '"><div class="filter-head"><span>' + esc(f.label) + '</span><strong>' + esc(rightLbl) + '</strong></div>' +
             '<div class="filter-bar"><div class="filter-fill" style="width:' + f.pct + '%"></div></div></div>';
         }).join("");
@@ -2568,9 +2838,14 @@
       var w = data.weather || {}, tm = w.tomorrow || {}, city = w.city || "武汉";
       document.getElementById("webWTemp").textContent = (w.temp != null ? w.temp : "--") + "°";
       document.getElementById("webWCond").textContent = city + " · " + (w.condition || "--");
-      document.getElementById("webWExtra").textContent =
-        "体感 " + (w.feels_like != null ? w.feels_like : "--") + "° · 湿度 " + (w.humidity != null ? w.humidity : "--") +
-        "% · PM2.5 " + (w.pm25 != null ? w.pm25 : "--") + " · 明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + " ~ " + (tm.temp_max || "--") + "°";
+      var topParts = [
+        "体感 " + (w.feels_like != null ? w.feels_like : "--") + "°",
+        "湿度 " + (w.humidity != null ? w.humidity : "--") + "%",
+        w.today_precip_prob != null ? ("降水 " + w.today_precip_prob + "%") : "",
+        w.uv_index != null ? ("UV " + w.uv_index + (w.uv_label ? " " + w.uv_label : "")) : "",
+        "PM2.5 " + (w.pm25 != null ? w.pm25 : "--")
+      ].filter(Boolean);
+      document.getElementById("webWExtra").textContent = topParts.join(" · ");
 
       var sum = data.summary || {}, sumBadge = document.getElementById("webSummaryBadge");
       if (sum.level === "err") { sumBadge.className = "badge badge-err"; sumBadge.textContent = "▲ 系统告警"; }
@@ -2748,14 +3023,15 @@
           }).join("") + '</div>'
         : '<div class="empty-hint">' + esc(net.error || "等待 UniFi 数据…") + '</div>';
 
-      // Row 1 中左：精简室外气象（仅核心温差与未来3天简略预报，去除与顶栏重复字段）
+      // Row 1 中左：室外气象（今日区间 + 温差/风力 + 未来 3 天简报，点击整卡可查看 24h + 7 天详情）
       document.getElementById("webSunBadge").textContent = "☀ " + (w.sunrise || "--:--") + " · ☾ " + (w.sunset || "--:--");
       var tMinN = parseFloat(w.today_min), tMaxN = parseFloat(w.today_max);
       var diffStr = (!isNaN(tMinN) && !isNaN(tMaxN)) ? ("温差 " + Math.round(tMaxN - tMinN) + "°") : "";
+      var rightMeta = [diffStr, w.wind_text || (w.today_precip_prob != null ? ("降水 " + w.today_precip_prob + "%") : "")].filter(Boolean).join(" · ");
       document.getElementById("webForecastCard").innerHTML =
         '<div class="weather-compact-top">' +
         '<div><span style="font-size:11.5px;color:var(--text-muted);margin-right:5px;">今日区间</span><span class="weather-range-num">' + esc(w.today_min || "--") + '° ~ ' + esc(w.today_max || "--") + '°</span></div>' +
-        '<span style="font-size:11.5px;color:var(--text-secondary);">' + esc([diffStr, w.uv_index != null ? "UV " + w.uv_index + " " + (w.uv_label || "") : ""].filter(Boolean).join(" · ")) + '</span></div>' +
+        '<span style="font-size:11.5px;color:var(--text-secondary);">' + esc(rightMeta) + '</span></div>' +
         '<div class="web-fc-row">' + (w.forecast || []).slice(0, 3).map(function (f) {
           return '<div class="web-fc-box"><span style="color:var(--text-muted);">' + esc(f.label) + (f.precip_prob >= 30 ? ' · ' + f.precip_prob + '%' : '') + '</span><strong>' + esc(f.condition) + '</strong><span>' + esc(f.temp_min) + ' ~ ' + esc(f.temp_max) + '°</span></div>';
         }).join("") + '</div>';

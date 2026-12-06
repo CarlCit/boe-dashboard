@@ -545,6 +545,7 @@ class DashboardState:
         self.qweather_last_error: str = ""
         self.qweather_now_ts: float = 0.0
         self.qweather_daily_ts: float = 0.0
+        self.qweather_hourly_ts: float = 0.0
         self.qweather_loc_key: str = ""
         self.qweather_error_until: float = 0.0
         self.qweather_rate_ts: deque[float] = deque(maxlen=32)
@@ -563,11 +564,18 @@ class DashboardState:
                 "pm25": "--",
                 "uv_index": None,
                 "uv_label": "",
+                "today_precip_prob": None,
+                "wind_text": "",
+                "wind_speed": "",
+                "pressure": "",
+                "visibility": "",
                 "sunrise": "--:--",
                 "sunset": "--:--",
                 "today_min": "--",
                 "today_max": "--",
                 "forecast": [],
+                "hourly_24h": [],
+                "daily_7d": [],
                 "tomorrow": {
                     "condition": "--",
                     "temp_min": "--",
@@ -2643,6 +2651,48 @@ async def _qw_guarded_get(
     return await client.get(url, params=params, headers=headers, timeout=timeout)
 
 
+def _wind_dir_cn(deg: float | int | None) -> str:
+    if deg is None:
+        return ""
+    dirs = ["北风", "东北风", "东风", "东南风", "南风", "西南风", "西风", "西北风"]
+    try:
+        idx = int((float(deg) + 22.5) // 45) % 8
+        return dirs[idx]
+    except (TypeError, ValueError):
+        return ""
+
+
+def _wind_scale_cn(kmh: float | int | None) -> str:
+    if kmh is None:
+        return ""
+    try:
+        v = float(kmh)
+    except (TypeError, ValueError):
+        return ""
+    # 蒲福风级 km/h 阈值
+    thresholds = [1, 6, 12, 20, 29, 39, 50, 62, 75, 89, 103, 118]
+    lvl = 0
+    for i, th in enumerate(thresholds):
+        if v >= th:
+            lvl = i + 1
+        else:
+            break
+    return f"{lvl} 级"
+
+
+def _fmt_day_label_7d(idx: int, iso_date: str) -> tuple[str, str]:
+    short_date = iso_date[5:10].replace("-", "/") if len(iso_date) >= 10 else ""
+    if idx == 0:
+        return "今天", short_date
+    if idx == 1:
+        return "明天", short_date
+    try:
+        dt_obj = date.fromisoformat(iso_date[:10])
+        return _WEEKDAY_SHORT[dt_obj.weekday()], short_date
+    except Exception:
+        return f"第 {idx + 1} 天", short_date
+
+
 async def _fetch_qweather(
     client: httpx.AsyncClient, w_cfg: dict[str, Any], city: str, lat: float, lon: float
 ) -> bool:
@@ -2690,9 +2740,10 @@ async def _fetch_qweather(
     same_loc = (state.qweather_loc_key == loc_key) and (state.cache["weather"].get("source") == "qweather")
     need_now = (not same_loc) or (now_t - state.qweather_now_ts >= now_ttl)
     need_daily = (not same_loc) or (now_t - state.qweather_daily_ts >= daily_ttl)
+    need_hourly = (not same_loc) or (now_t - state.qweather_hourly_ts >= daily_ttl)
 
     # 命中本地缓存，零外部请求直接返回
-    if not need_now and not need_daily:
+    if not need_now and not need_daily and not need_hourly:
         return True
 
     # 若触发月度硬熔断或异常冷却：已有和风缓存则继续服务缓存，无缓存时回退 Open-Meteo
@@ -2742,6 +2793,12 @@ async def _fetch_qweather(
             feels_like = str(cur.get("feelsLike", temp))
             cond = str(cur.get("text", "多云"))
             hum = str(cur.get("humidity", "--"))
+            w_dir = str(cur.get("windDir") or "").strip()
+            w_sc = str(cur.get("windScale") or "").strip()
+            wind_text = f"{w_dir} {w_sc} 级".strip() if (w_dir or w_sc) else ""
+            wind_speed = f"{cur['windSpeed']} km/h" if cur.get("windSpeed") not in (None, "") else ""
+            pressure = f"{cur['pressure']} hPa" if cur.get("pressure") not in (None, "") else ""
+            visibility = f"{cur['vis']} km" if cur.get("vis") not in (None, "") else ""
             r_air_v1 = await _qw_guarded_get(
                 client, q_cfg, f"{base_url}/airquality/v1/current/{lat:.2f}/{lon:.2f}", {"lang": "zh"}, headers
             )
@@ -2750,14 +2807,21 @@ async def _fetch_qweather(
             feels_like = str(state.cache["weather"].get("feels_like", "--"))
             cond = str(state.cache["weather"].get("condition", "多云"))
             hum = str(state.cache["weather"].get("humidity", "--"))
+            wind_text = str(state.cache["weather"].get("wind_text", ""))
+            wind_speed = str(state.cache["weather"].get("wind_speed", ""))
+            pressure = str(state.cache["weather"].get("pressure", ""))
+            visibility = str(state.cache["weather"].get("visibility", ""))
 
         uv_index = state.cache["weather"].get("uv_index")
         uv_label = state.cache["weather"].get("uv_label", "")
+        today_precip_prob = state.cache["weather"].get("today_precip_prob")
         sunrise = state.cache["weather"].get("sunrise", "--:--")
         sunset = state.cache["weather"].get("sunset", "--:--")
         today_min = state.cache["weather"].get("today_min", "--")
         today_max = state.cache["weather"].get("today_max", "--")
         forecast_out = state.cache["weather"].get("forecast", [])
+        hourly_24h = state.cache["weather"].get("hourly_24h", [])
+        daily_7d = state.cache["weather"].get("daily_7d", [])
         tomorrow = state.cache["weather"].get("tomorrow", {})
 
         if need_daily:
@@ -2780,10 +2844,18 @@ async def _fetch_qweather(
                 sunset = str(d0.get("sunset") or sunset)[:5]
                 today_min = str(d0.get("tempMin", today_min))
                 today_max = str(d0.get("tempMax", today_max))
+                try:
+                    p0_mm = float(d0.get("precip") or 0)
+                except (TypeError, ValueError):
+                    p0_mm = 0.0
+                d0_txt = str(d0.get("textDay") or "")
+                today_precip_prob = 80 if p0_mm >= 2.0 else (50 if (p0_mm > 0 or "雨" in d0_txt or "雪" in d0_txt) else 0)
 
                 fc_list: list[dict[str, Any]] = []
-                for idx in range(1, min(4, len(days))):
+                d7_list: list[dict[str, Any]] = []
+                for idx in range(min(7, len(days))):
                     di = days[idx]
+                    fx_date = str(di.get("fxDate", ""))
                     c_txt = str(di.get("textDay") or "多云")
                     mn = str(di.get("tempMin", "--"))
                     mx = str(di.get("tempMax", "--"))
@@ -2793,26 +2865,46 @@ async def _fetch_qweather(
                     except (TypeError, ValueError):
                         pass
                     pr_pct = 80 if precip_mm >= 2.0 else (50 if (precip_mm > 0 or "雨" in c_txt or "雪" in c_txt) else 0)
-                    if idx == 1:
-                        day_label = "明"
-                    elif idx == 2:
-                        day_label = "后"
-                    else:
+                    d_lbl7, d_short = _fmt_day_label_7d(idx, fx_date)
+                    uv_di = None
+                    if di.get("uvIndex") not in (None, ""):
                         try:
-                            day_label = _WEEKDAY_SHORT[date.fromisoformat(str(di.get("fxDate", ""))).weekday()]
-                        except Exception:
-                            day_label = "大后"
-                    fc_list.append(
+                            uv_di = int(round(float(di["uvIndex"])))
+                        except (TypeError, ValueError):
+                            pass
+                    d7_list.append(
                         {
-                            "label": day_label,
+                            "label": d_lbl7,
+                            "date": d_short,
                             "condition": c_txt,
                             "temp_min": mn,
                             "temp_max": mx,
                             "precip_prob": pr_pct,
+                            "uv_index": uv_di,
+                            "sunrise": str(di.get("sunrise") or "")[:5],
+                            "sunset": str(di.get("sunset") or "")[:5],
                         }
                     )
+                    if 1 <= idx <= 3:
+                        if idx == 1:
+                            day_label = "明"
+                        elif idx == 2:
+                            day_label = "后"
+                        else:
+                            day_label = d_lbl7
+                        fc_list.append(
+                            {
+                                "label": day_label,
+                                "condition": c_txt,
+                                "temp_min": mn,
+                                "temp_max": mx,
+                                "precip_prob": pr_pct,
+                            }
+                        )
                 if fc_list:
                     forecast_out = fc_list
+                if d7_list:
+                    daily_7d = d7_list
                 if len(days) >= 2:
                     d1 = days[1]
                     tm_cond = str(d1.get("textDay") or "多云")
@@ -2833,6 +2925,51 @@ async def _fetch_qweather(
                         "tip": build_tomorrow_tip(tm_min_i, tm_max_i, tm_pr),
                     }
                 state.qweather_daily_ts = now_t
+
+        if need_hourly:
+            r_hourly = await _qw_guarded_get(
+                client, q_cfg, f"{base_url}/v7/weather/24h", {"location": location, "lang": "zh"}, headers
+            )
+            if isinstance(r_hourly, httpx.Response) and r_hourly.status_code == 200:
+                hj = r_hourly.json() or {}
+                hrs = hj.get("hourly") or []
+                h_out: list[dict[str, Any]] = []
+                today_iso = datetime.now(TZ_CN).strftime("%Y-%m-%d")
+                today_pops: list[int] = []
+                for idx_h, hi in enumerate(hrs[:24]):
+                    fx_t = str(hi.get("fxTime") or "")
+                    hhmm = fx_t[11:16] if len(fx_t) >= 16 else f"+{idx_h}h"
+                    day_prefix = "今天 " if fx_t.startswith(today_iso) else "明日 "
+                    t_v = None
+                    try:
+                        t_v = int(round(float(hi.get("temp"))))
+                    except (TypeError, ValueError):
+                        pass
+                    pop_v = 0
+                    try:
+                        pop_v = int(round(float(hi.get("pop") or 0)))
+                    except (TypeError, ValueError):
+                        pass
+                    if fx_t.startswith(today_iso):
+                        today_pops.append(pop_v)
+                    w_str = f"{hi.get('windDir', '')} {hi.get('windScale', '')} 级".strip() if hi.get("windScale") else ""
+                    h_out.append(
+                        {
+                            "time": "现在" if idx_h == 0 else hhmm,
+                            "full_time": day_prefix + hhmm,
+                            "temp": t_v,
+                            "condition": str(hi.get("text") or "多云"),
+                            "precip_prob": pop_v,
+                            "wind": w_str,
+                        }
+                    )
+                if h_out:
+                    hourly_24h = h_out
+                    if today_pops:
+                        today_precip_prob = max(today_pops)
+                        if daily_7d:
+                            daily_7d[0]["precip_prob"] = today_precip_prob
+                state.qweather_hourly_ts = now_t
 
         pm25 = str(state.cache["weather"].get("pm25", "--")) if not need_now else "--"
         if need_now:
@@ -2870,11 +3007,18 @@ async def _fetch_qweather(
             "pm25": pm25,
             "uv_index": uv_index,
             "uv_label": uv_label,
+            "today_precip_prob": today_precip_prob,
+            "wind_text": wind_text,
+            "wind_speed": wind_speed,
+            "pressure": pressure,
+            "visibility": visibility,
             "sunrise": sunrise,
             "sunset": sunset,
             "today_min": today_min,
             "today_max": today_max,
             "forecast": forecast_out,
+            "hourly_24h": hourly_24h,
+            "daily_7d": daily_7d,
             "tomorrow": tomorrow,
         }
         return True
@@ -2901,9 +3045,10 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                 params={
                     "latitude": lat,
                     "longitude": lon,
-                    "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code",
+                    "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure",
+                    "hourly": "temperature_2m,weather_code,precipitation_probability,wind_speed_10m",
                     "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset",
-                    "forecast_days": 4,
+                    "forecast_days": 7,
                     "timezone": "Asia/Shanghai",
                 },
                 timeout=6.0,
@@ -2927,11 +3072,18 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
         cond = "--"
         uv_index = state.cache["weather"].get("uv_index")
         uv_label = state.cache["weather"].get("uv_label", "")
+        today_precip_prob = state.cache["weather"].get("today_precip_prob")
+        wind_text = state.cache["weather"].get("wind_text", "")
+        wind_speed = state.cache["weather"].get("wind_speed", "")
+        pressure = state.cache["weather"].get("pressure", "")
+        visibility = ""
         sunrise = state.cache["weather"].get("sunrise", "--:--")
         sunset = state.cache["weather"].get("sunset", "--:--")
         today_min = state.cache["weather"].get("today_min", "--")
         today_max = state.cache["weather"].get("today_max", "--")
         forecast_out = state.cache["weather"].get("forecast", [])
+        hourly_24h = state.cache["weather"].get("hourly_24h", [])
+        daily_7d = state.cache["weather"].get("daily_7d", [])
         tomorrow = state.cache["weather"].get("tomorrow", {})
 
         if isinstance(r_meteo, httpx.Response) and r_meteo.status_code == 200:
@@ -2945,6 +3097,63 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                 hum = str(int(round(float(cur["relative_humidity_2m"]))))
             code = int(cur.get("weather_code", -1))
             cond = WMO_WEATHER_MAP.get(code, "多云")
+            w_spd_val = cur.get("wind_speed_10m")
+            w_dir_val = cur.get("wind_direction_10m")
+            if w_spd_val is not None:
+                try:
+                    w_spd_f = float(w_spd_val)
+                    wind_speed = f"{int(round(w_spd_f))} km/h"
+                    wd_cn = _wind_dir_cn(w_dir_val)
+                    ws_cn = _wind_scale_cn(w_spd_f)
+                    wind_text = f"{wd_cn} {ws_cn}".strip()
+                except (TypeError, ValueError):
+                    pass
+            if cur.get("surface_pressure") is not None:
+                try:
+                    pressure = f"{int(round(float(cur['surface_pressure'])))} hPa"
+                except (TypeError, ValueError):
+                    pass
+
+            # 解析未来 24 小时逐整点预报
+            hourly = mj.get("hourly") or {}
+            h_times = hourly.get("time") or []
+            h_temps = hourly.get("temperature_2m") or []
+            h_codes = hourly.get("weather_code") or []
+            h_precs = hourly.get("precipitation_probability") or []
+            h_winds = hourly.get("wind_speed_10m") or []
+            if h_times:
+                now_cn = datetime.now(TZ_CN)
+                now_hour_key = now_cn.strftime("%Y-%m-%dT%H:00")
+                today_iso = now_cn.strftime("%Y-%m-%d")
+                start_h = 0
+                for hi, ht in enumerate(h_times):
+                    if str(ht) >= now_hour_key:
+                        start_h = hi
+                        break
+                h_out: list[dict[str, Any]] = []
+                for offset_h in range(24):
+                    idx_h = start_h + offset_h
+                    if idx_h >= len(h_times):
+                        break
+                    t_str = str(h_times[idx_h])
+                    hhmm = t_str[11:16] if len(t_str) >= 16 else f"+{offset_h}h"
+                    day_prefix = "今天 " if t_str.startswith(today_iso) else "明日 "
+                    tv = int(round(float(h_temps[idx_h]))) if idx_h < len(h_temps) and h_temps[idx_h] is not None else None
+                    cv = WMO_WEATHER_MAP.get(int(h_codes[idx_h]), "多云") if idx_h < len(h_codes) and h_codes[idx_h] is not None else "多云"
+                    pv = int(round(float(h_precs[idx_h]))) if idx_h < len(h_precs) and h_precs[idx_h] is not None else 0
+                    wv = _wind_scale_cn(h_winds[idx_h]) if idx_h < len(h_winds) and h_winds[idx_h] is not None else ""
+                    h_out.append(
+                        {
+                            "time": "现在" if offset_h == 0 else hhmm,
+                            "full_time": day_prefix + hhmm,
+                            "temp": tv,
+                            "condition": cv,
+                            "precip_prob": pv,
+                            "wind": wv,
+                        }
+                    )
+                if h_out:
+                    hourly_24h = h_out
 
             daily = mj.get("daily") or {}
             times = daily.get("time") or []
@@ -2963,6 +3172,11 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                     uv_label = _uv_level(uv_v)
                 except ValueError:
                     pass
+            if precs and precs[0] is not None:
+                try:
+                    today_precip_prob = int(round(float(precs[0])))
+                except (TypeError, ValueError):
+                    pass
             if sunrises and len(str(sunrises[0])) >= 16:
                 sunrise = str(sunrises[0])[11:16]
             if sunsets and len(str(sunsets[0])) >= 16:
@@ -2973,32 +3187,45 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                 today_max = str(int(round(float(tmaxs[0]))))
 
             fc_list: list[dict[str, Any]] = []
-            for idx in range(1, min(4, len(codes))):
+            d7_list: list[dict[str, Any]] = []
+            for idx in range(min(7, len(codes))):
                 c_txt = WMO_WEATHER_MAP.get(int(codes[idx]), "多云")
                 mn = int(round(float(tmins[idx]))) if idx < len(tmins) and tmins[idx] is not None else None
                 mx = int(round(float(tmaxs[idx]))) if idx < len(tmaxs) and tmaxs[idx] is not None else None
-                pr = int(round(float(precs[idx]))) if idx < len(precs) and precs[idx] is not None else None
-                if idx == 1:
-                    day_label = "明"
-                elif idx == 2:
-                    day_label = "后"
-                else:
-                    try:
-                        dt_obj = date.fromisoformat(str(times[idx]))
-                        day_label = _WEEKDAY_SHORT[dt_obj.weekday()]
-                    except Exception:
-                        day_label = "大后"
-                fc_list.append(
+                pr = int(round(float(precs[idx]))) if idx < len(precs) and precs[idx] is not None else 0
+                uv_di = int(round(float(uvs[idx]))) if idx < len(uvs) and uvs[idx] is not None else None
+                iso_d = str(times[idx]) if idx < len(times) else ""
+                d_lbl7, d_short = _fmt_day_label_7d(idx, iso_d)
+                sr_i = str(sunrises[idx])[11:16] if idx < len(sunrises) and len(str(sunrises[idx])) >= 16 else ""
+                ss_i = str(sunsets[idx])[11:16] if idx < len(sunsets) and len(str(sunsets[idx])) >= 16 else ""
+                d7_list.append(
                     {
-                        "label": day_label,
+                        "label": d_lbl7,
+                        "date": d_short,
                         "condition": c_txt,
                         "temp_min": str(mn) if mn is not None else "--",
                         "temp_max": str(mx) if mx is not None else "--",
-                        "precip_prob": pr if pr is not None else 0,
+                        "precip_prob": pr,
+                        "uv_index": uv_di,
+                        "sunrise": sr_i,
+                        "sunset": ss_i,
                     }
                 )
+                if 1 <= idx <= 3:
+                    day_label = "明" if idx == 1 else ("后" if idx == 2 else d_lbl7)
+                    fc_list.append(
+                        {
+                            "label": day_label,
+                            "condition": c_txt,
+                            "temp_min": str(mn) if mn is not None else "--",
+                            "temp_max": str(mx) if mx is not None else "--",
+                            "precip_prob": pr,
+                        }
+                    )
             if fc_list:
                 forecast_out = fc_list
+            if d7_list:
+                daily_7d = d7_list
 
             if len(codes) >= 2:
                 tm_cond = WMO_WEATHER_MAP.get(int(codes[1]), "多云")
@@ -3031,11 +3258,18 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                 "pm25": pm25,
                 "uv_index": uv_index,
                 "uv_label": uv_label,
+                "today_precip_prob": today_precip_prob,
+                "wind_text": wind_text,
+                "wind_speed": wind_speed,
+                "pressure": pressure,
+                "visibility": visibility,
                 "sunrise": sunrise,
                 "sunset": sunset,
                 "today_min": today_min,
                 "today_max": today_max,
                 "forecast": forecast_out,
+                "hourly_24h": hourly_24h,
+                "daily_7d": daily_7d,
                 "tomorrow": tomorrow,
             }
         else:
