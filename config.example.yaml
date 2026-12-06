@@ -158,12 +158,19 @@ home_assistant:
           entity: "climate.second_bedroom"
         - name: "书房"
           entity: "climate.study"
-    - name: "Wi-Fi 插座"
-      type: "plug"
-      entity: "sensor.smart_plug_power"
-      energy_entity: "sensor.smart_plug_energy"
-      switch_entity: "switch.smart_plug"
-      active_above: 2
+    - name: "功率插座"
+      type: "plugs"
+      items:
+        - name: "Wi-Fi 插座"
+          entity: "sensor.wifi_plug_power"
+          energy_entity: "sensor.wifi_plug_energy"
+          switch_entity: "switch.wifi_plug"
+          active_above: 2
+        - name: "小米插座"
+          entity: "sensor.xiaomi_plug_power"
+          energy_entity: "sensor.xiaomi_plug_energy"
+          switch_entity: "switch.xiaomi_plug"
+          active_above: 2
 
 # 3. Beszel 监控中心（压缩并排占 1 行，为 UniFi 网速波动条腾出空间）
 beszel:

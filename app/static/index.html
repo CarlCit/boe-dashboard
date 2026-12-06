@@ -397,6 +397,53 @@
     .climate-dots > * + * { margin-left: 3px; }
     .c-dot { width: 4.5px; height: 4.5px; border-radius: 50%; background: var(--text-muted); opacity: 0.45; }
     .c-dot.on { background: var(--status-ok); opacity: 1; }
+    .ha-uni-card.plugs-card { padding: 6.5px 8px; }
+    .plugs-split {
+      display: grid; grid-template-columns: 1fr 1fr;
+      flex: 1; min-height: 0; align-items: stretch;
+    }
+    .plugs-half {
+      display: flex; flex-direction: column; justify-content: space-between;
+      min-width: 0;
+    }
+    .plugs-half:first-child { padding-right: 7px; }
+    .plugs-half + .plugs-half { border-left: 1px solid var(--border-hairline); padding-left: 7px; }
+    .plugs-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 11.5px; font-weight: 500; color: var(--text-secondary); min-width: 0;
+    }
+    .plugs-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 4px; }
+    .plugs-val {
+      font-size: 17px; font-weight: 600; line-height: 1.08; font-variant-numeric: tabular-nums;
+      margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .plugs-half.is-active .plugs-val { color: var(--status-ok); }
+    .plugs-half.is-idle .plugs-val { color: var(--text-secondary); font-weight: 500; }
+    .plugs-half.is-warn .plugs-val { color: var(--status-warn); }
+    .plugs-foot {
+      font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .plug-switcher {
+      display: flex; align-items: center; flex-wrap: wrap;
+      margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border-hairline);
+    }
+    .plug-sw-btn {
+      display: inline-flex; align-items: center;
+      padding: 5px 11px; border-radius: 9px;
+      border: 1px solid var(--border-hairline); background: var(--bg-card-subtle);
+      color: var(--text-secondary); font-size: 12.5px; font-weight: 500;
+      cursor: pointer; font-family: inherit; transition: border-color 0.15s, background 0.15s;
+    }
+    .plug-sw-btn + .plug-sw-btn { margin-left: 8px; }
+    .plug-sw-btn > * + * { margin-left: 6px; }
+    .plug-sw-btn:hover { border-color: var(--text-muted); color: var(--text-primary); }
+    .plug-sw-btn.active {
+      background: var(--bg-card); border-color: var(--spark-power);
+      color: var(--text-primary); font-weight: 600;
+    }
+    .plug-sw-val { font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .plug-sw-btn.active .plug-sw-val { color: var(--spark-power); }
 
     /* Web Row 3：主机(等宽) + WAN 1h + UniFi 2x2 横向对称拓扑带 */
     .web-infra-strip {
@@ -1097,6 +1144,9 @@
     html.profile-tv .room-line .rh { font-size: 12px; }
     html.profile-tv .filter-head { font-size: 12.5px; }
     html.profile-tv .p-tag-ok, html.profile-tv .p-tag-warn { font-size: 12px; }
+    html.profile-tv .plugs-head { font-size: 12.5px; }
+    html.profile-tv .plugs-val { font-size: 19px; }
+    html.profile-tv .plugs-foot { font-size: 12px; }
 
     /* TV Row 3：双主机圆环 + WAN 1h + UniFi 2×2 远距放大 */
     html.profile-tv .srv-name-wrap { font-size: 13.5px; }
@@ -1224,6 +1274,11 @@
     html.profile-tv.native-720p .ha-uni-foot-split,
     html.profile-tv.native-720p .room-line,
     html.profile-tv.native-720p .filter-head { font-size: 12px; }
+    html.profile-tv.native-720p .plugs-half:first-child { padding-right: 4px; }
+    html.profile-tv.native-720p .plugs-half + .plugs-half { padding-left: 4px; }
+    html.profile-tv.native-720p .plugs-head { font-size: 12px; }
+    html.profile-tv.native-720p .plugs-val { font-size: 14px; }
+    html.profile-tv.native-720p .plugs-foot { font-size: 11px; }
     html.profile-tv.native-720p .web-infra-strip { gap: 5px; }
     html.profile-tv.native-720p .srv-compact,
     html.profile-tv.native-720p .wan-wave-bar { padding: 4px 7px; }
@@ -2126,6 +2181,7 @@
     var activePowerCoords = [];
     var activePowerDecimal = false;
     var activePlugIdx = -1;
+    var activePlugSubIdx = 0;
 
     function fmtPowerW(w, allowDecimal) {
       if (w == null || isNaN(w)) return "--";
@@ -2365,7 +2421,28 @@
       }).join("");
     }
 
-    function renderPlugPowerModalBody(d, hist) {
+    function resolvePlugItems(dev) {
+      if (!dev) return [];
+      if (dev.type === "plugs" && Array.isArray(dev.items)) return dev.items;
+      if (dev.type === "plug") return [dev];
+      return [];
+    }
+
+    function buildPlugSwitcherHtml(items, subIdx) {
+      if (!items || items.length <= 1) return "";
+      var btns = items.map(function (it, i) {
+        var act = i === subIdx ? " active" : "";
+        var dotCls = it.warn ? "warn" : (it.active ? "ok" : "");
+        return '<button class="plug-sw-btn' + act + '" onclick="switchPlugItem(' + i + ')">' +
+          '<span class="dev-status-dot ' + dotCls + '"></span>' +
+          '<span>' + esc(it.name || ("插座 " + (i + 1))) + '</span>' +
+          '<span class="plug-sw-val">' + esc(it.main || "--") + '</span>' +
+        '</button>';
+      }).join("");
+      return '<div class="plug-switcher">' + btns + '</div>';
+    }
+
+    function renderPlugPowerModalBody(d, hist, items, subIdx) {
       activePowerSeries = hist.series || [];
       activePowerDecimal = true;
       var sum = hist.summary || {};
@@ -2393,10 +2470,11 @@
         '</div>';
 
       var bodyHtml =
+        buildPlugSwitcherHtml(items, subIdx) +
         '<div class="sh-bar"><div class="sh-meta">' + esc(["10 秒精度采样", accTxt].join(" · ")) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
         statHtml +
         '<div class="sh-chart-box">' +
-          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>插座功率 (W)</span></span></span>' +
+          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>' + esc((d.name || "插座") + "功率 (W)") + '</span></span></span>' +
           '<span class="sh-hover-readout" id="phHoverReadout">悬停曲线查看时间与功率</span></div>' +
           buildPowerTrendSvg(activePowerSeries, { fineScale: true }) +
         '</div>' +
@@ -2412,16 +2490,22 @@
       actEl.innerHTML = '<span class="sh-foot-note">' + persistNote + '</span>';
     }
 
-    function loadPlugPowerHistory(idx, range) {
+    function loadPlugPowerHistory(idx, range, subIdx) {
       var reqRange = range || "1h";
-      var d = (lastData && lastData.home_assistant && lastData.home_assistant.devices || [])[idx];
-      if (!d) return;
+      var dev = (lastData && lastData.home_assistant && lastData.home_assistant.devices || [])[idx];
+      var items = resolvePlugItems(dev);
+      if (!items.length) return;
+      var reqSub = (subIdx != null && subIdx >= 0 && subIdx < items.length) ? subIdx : 0;
+      var d = items[reqSub];
       activePowerModalMode = "plug";
       activePowerDecimal = true;
       activePlugIdx = idx;
+      activePlugSubIdx = reqSub;
       activePowerModalRange = reqRange;
       var rowsEl = document.getElementById("modalRows");
-      rowsEl.innerHTML = '<div class="empty-hint" style="padding:20px 0;text-align:center;">正在加载插座历史功率曲线…</div>' + buildPlugDetailRowsHtml(d);
+      rowsEl.innerHTML = buildPlugSwitcherHtml(items, reqSub) +
+        '<div class="empty-hint" style="padding:20px 0;text-align:center;">正在加载 ' + esc(d.name || "插座") + ' 历史功率曲线…</div>' +
+        buildPlugDetailRowsHtml(d);
       var url = "/api/plug_power_history?name=" + encodeURIComponent(d.name || "") + "&range=" + encodeURIComponent(reqRange);
       fetch(url, { cache: "no-store" })
         .then(function (r) {
@@ -2429,32 +2513,44 @@
           return r.json();
         })
         .then(function (hist) {
-          if (activePowerModalMode !== "plug" || activePlugIdx !== idx || activePowerModalRange !== reqRange) return;
-          var latestDev = (lastData && lastData.home_assistant && lastData.home_assistant.devices || [])[idx] || d;
-          renderPlugPowerModalBody(latestDev, hist);
+          if (activePowerModalMode !== "plug" || activePlugIdx !== idx || activePlugSubIdx !== reqSub || activePowerModalRange !== reqRange) return;
+          var latestRoot = (lastData && lastData.home_assistant && lastData.home_assistant.devices || [])[idx] || dev;
+          var latestItems = resolvePlugItems(latestRoot);
+          var latestDev = latestItems[reqSub] || d;
+          renderPlugPowerModalBody(latestDev, hist, latestItems.length ? latestItems : items, reqSub);
         })
         .catch(function (err) {
-          if (activePowerModalMode !== "plug" || activePlugIdx !== idx || activePowerModalRange !== reqRange) return;
-          rowsEl.innerHTML = '<div class="empty-hint" style="padding:14px 0;text-align:center;">插座历史功率加载失败：' + esc(err && err.message ? err.message : "网络异常") + '</div>' + buildPlugDetailRowsHtml(d);
+          if (activePowerModalMode !== "plug" || activePlugIdx !== idx || activePlugSubIdx !== reqSub || activePowerModalRange !== reqRange) return;
+          rowsEl.innerHTML = buildPlugSwitcherHtml(items, reqSub) +
+            '<div class="empty-hint" style="padding:14px 0;text-align:center;">插座历史功率加载失败：' + esc(err && err.message ? err.message : "网络异常") + '</div>' +
+            buildPlugDetailRowsHtml(d);
         });
     }
 
-    function openPlugModal(idx) {
+    function openPlugModal(idx, subIdx) {
       if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
-      var d = (lastData.home_assistant.devices || [])[idx];
-      if (!d) return;
+      var dev = (lastData.home_assistant.devices || [])[idx];
+      var items = resolvePlugItems(dev);
+      if (!items.length) return;
+      var startSub = (subIdx != null && subIdx >= 0 && subIdx < items.length) ? subIdx : 0;
       var cardEl = document.querySelector("#modalMask .modal-card");
       if (cardEl) cardEl.classList.add("wide");
-      document.getElementById("modalTitle").textContent = (d.name || "Wi-Fi 插座") + " · 历史功率与明细";
+      var titlePrefix = items.length > 1 ? (dev.name || "功率插座") : (items[0].name || "Wi-Fi 插座");
+      document.getElementById("modalTitle").textContent = titlePrefix + " · 历史功率与明细";
       document.getElementById("modalActions").style.display = "none";
       document.getElementById("modalActions").innerHTML = "";
       document.getElementById("modalMask").classList.add("open");
-      loadPlugPowerHistory(idx, "1h");
+      loadPlugPowerHistory(idx, "1h", startSub);
+    }
+
+    function switchPlugItem(subIdx) {
+      if (activePowerModalMode !== "plug") return;
+      loadPlugPowerHistory(activePlugIdx, activePowerModalRange || "1h", subIdx);
     }
 
     function switchPowerRange(range) {
       if (activePowerModalMode === "plug") {
-        loadPlugPowerHistory(activePlugIdx, range);
+        loadPlugPowerHistory(activePlugIdx, range, activePlugSubIdx);
       } else {
         loadPowerHistory(range);
       }
@@ -2686,8 +2782,8 @@
       if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
       var d = (lastData.home_assistant.devices || [])[idx];
       if (!d) return;
-      if (d.type === "plug") {
-        openPlugModal(idx);
+      if (d.type === "plug" || d.type === "plugs") {
+        openPlugModal(idx, 0);
         return;
       }
       var rows = [["设备名称", d.name], ["类型", d.type || "standard"]];
@@ -2972,6 +3068,21 @@
           '<div class="ha-uni-head"><span>' + esc(d.name) + '</span><span class="dev-status-dot ' + dotC + '"></span></div>' +
           '<div class="ha-uni-main ' + (d.alert_kind === "idle" ? "is-idle" : "") + '">' + esc(d.main) + '</div>' +
           '<div class="ha-uni-foot">' + esc(d.sub) + '</div></div>';
+      }
+      if (d.type === "plugs") {
+        var pItems = Array.isArray(d.items) ? d.items.slice(0, 2) : [];
+        var halves = pItems.map(function (it) {
+          var hCls = it.warn ? "is-warn" : (it.active ? "is-active" : "is-idle");
+          var dCls = it.warn ? "warn" : (it.active ? "ok" : "");
+          var footTxt = it.energy_short || (it.switch_state === "off" ? "已断开" : (it.active ? "通电中" : "待机中"));
+          return '<div class="plugs-half ' + hCls + '">' +
+            '<div class="plugs-head"><span class="plugs-name">' + esc(it.name || "插座") + '</span><span class="dev-status-dot ' + dCls + '"></span></div>' +
+            '<div class="plugs-val">' + esc(it.main || "--") + '</div>' +
+            '<div class="plugs-foot">' + esc(footTxt) + '</div>' +
+          '</div>';
+        }).join("");
+        return '<div class="ha-uni-card plugs-card ' + (d.warn ? "warn" : "") + '" onclick="openDeviceModal(' + idx + ')">' +
+          '<div class="plugs-split">' + halves + '</div></div>';
       }
       if (d.type === "plug") {
         var pParts = String(d.sub || "").split(" · ");

@@ -2382,57 +2382,73 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 )
                 continue
 
-            # 3B) 智能功率插座卡片（开关状态 + 实时功率 W + 累计电量 kWh）
-            if kind == "plug":
-                plug_ent_id = str(dc.get("entity", "")).strip()
-                p_raw, sw_raw, en_raw = await asyncio.gather(
-                    get_state(plug_ent_id),
-                    get_state(str(dc.get("switch_entity", "")).strip()),
-                    get_state(str(dc.get("energy_entity", "")).strip()),
-                )
-                sw_state = str(sw_raw.get("state", "")).lower() if _valid(sw_raw) else ""
-                p_num: float | None = None
-                if _valid(p_raw):
-                    try:
-                        p_num = float(p_raw["state"])
-                    except (TypeError, ValueError):
-                        pass
-                if p_num is not None and plug_ent_id:
-                    _record_plug_power_point(plug_ent_id, p_num)
-                en_str = ""
-                en_kwh_val: float | None = None
-                if _valid(en_raw):
-                    try:
-                        en_v = float(en_raw["state"])
-                        en_kwh_val = round(en_v, 2)
-                        en_str = f"累计 {en_v:.1f} kWh" if en_v < 10 else f"累计 {int(round(en_v))} kWh"
-                    except (TypeError, ValueError):
-                        pass
-                active_above = float(dc.get("active_above", 2.0))
-                warn_above_plug = dc.get("warn_above")
-                is_working = p_num is not None and p_num >= active_above
-                is_plug_warn = bool(warn_above_plug is not None and p_num is not None and p_num >= float(warn_above_plug))
-                if p_num is None and sw_state in ("", "unavailable", "unknown"):
-                    main_text = "离线"
-                elif sw_state == "off" and (p_num is None or p_num < active_above):
-                    main_text = "已关闭"
-                elif is_working:
-                    main_text = f"{int(round(p_num))} W" if p_num >= 10 else f"{p_num:.1f} W"
-                else:
-                    main_text = "待机 0W"
-                sub_parts_plug: list[str] = []
-                if sw_state == "on":
-                    sub_parts_plug.append("通电中" if is_working else "待机中")
-                elif sw_state == "off":
-                    sub_parts_plug.append("插座断开")
-                if en_str:
-                    sub_parts_plug.append(en_str)
-                devices_out.append(
-                    {
+            # 3B) 智能/Wi-Fi 功率插座卡片（支持单插座 type=plug 及左右双插座合并方块 type=plugs）
+            if kind in ("plug", "plugs"):
+                async def _build_one_plug(p_cfg: dict[str, Any], fallback_name: str = "Wi-Fi 插座") -> dict[str, Any]:
+                    p_name = str(p_cfg.get("name", "")).strip() or fallback_name
+                    plug_ent_id = str(p_cfg.get("entity", "")).strip()
+                    p_raw, sw_raw, en_raw = await asyncio.gather(
+                        get_state(plug_ent_id),
+                        get_state(str(p_cfg.get("switch_entity", "")).strip()),
+                        get_state(str(p_cfg.get("energy_entity", "")).strip()),
+                    )
+                    sw_state = str(sw_raw.get("state", "")).lower() if _valid(sw_raw) else ""
+                    p_num: float | None = None
+                    if _valid(p_raw):
+                        try:
+                            p_num = float(p_raw["state"])
+                        except (TypeError, ValueError):
+                            pass
+                    if p_num is not None and plug_ent_id:
+                        _record_plug_power_point(plug_ent_id, p_num)
+                    en_str = ""
+                    en_short = ""
+                    en_kwh_val: float | None = None
+                    if _valid(en_raw):
+                        try:
+                            en_v = float(en_raw["state"])
+                            en_kwh_val = round(en_v, 2)
+                            if en_v < 10:
+                                en_short = f"{en_v:.1f} kWh"
+                            else:
+                                en_short = f"{int(round(en_v))} kWh"
+                            en_str = f"累计 {en_short}"
+                        except (TypeError, ValueError):
+                            pass
+                    active_above = float(p_cfg.get("active_above", 2.0))
+                    warn_above_plug = p_cfg.get("warn_above")
+                    is_working = p_num is not None and p_num >= active_above
+                    is_plug_warn = bool(
+                        warn_above_plug is not None
+                        and p_num is not None
+                        and p_num >= float(warn_above_plug)
+                    )
+                    if p_num is None and sw_state in ("", "unavailable", "unknown"):
+                        main_text = "离线"
+                    elif sw_state == "off" and (p_num is None or p_num < active_above):
+                        main_text = "已关闭"
+                    elif p_num is not None:
+                        if p_num >= 10:
+                            main_text = f"{int(round(p_num))} W"
+                        elif p_num >= 0.05:
+                            main_text = f"{p_num:.1f} W"
+                        else:
+                            main_text = "0 W"
+                    else:
+                        main_text = "待机"
+                    sub_parts_plug: list[str] = []
+                    if sw_state == "on":
+                        sub_parts_plug.append("通电中" if is_working else "待机中")
+                    elif sw_state == "off":
+                        sub_parts_plug.append("插座断开")
+                    if en_str:
+                        sub_parts_plug.append(en_str)
+                    return {
                         "type": "plug",
-                        "name": name,
+                        "name": p_name,
                         "main": main_text,
                         "sub": " · ".join(sub_parts_plug) or "功率监测",
+                        "energy_short": en_short,
                         "power_w": round(p_num, 1) if p_num is not None else None,
                         "switch_state": sw_state,
                         "energy_kwh": en_kwh_val,
@@ -2441,7 +2457,26 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "warn": is_plug_warn,
                         "alert_level": "warn" if is_plug_warn else "",
                     }
-                )
+
+                if kind == "plugs":
+                    raw_items = [x for x in (dc.get("items") or []) if isinstance(x, dict)]
+                    built_items = await asyncio.gather(
+                        *[_build_one_plug(item, f"插座 {i + 1}") for i, item in enumerate(raw_items)]
+                    )
+                    any_active = any(it.get("active") for it in built_items)
+                    any_warn = any(it.get("warn") for it in built_items)
+                    devices_out.append(
+                        {
+                            "type": "plugs",
+                            "name": name or "功率插座",
+                            "items": list(built_items),
+                            "active": any_active,
+                            "warn": any_warn,
+                            "alert_level": "warn" if any_warn else "",
+                        }
+                    )
+                else:
+                    devices_out.append(await _build_one_plug(dc, name))
                 continue
 
             # 4) 标准设备卡片（支持主实体 + 模式实体 + 副实体 + 第三指标 + 可选滤芯剩余天数）
@@ -5972,7 +6007,7 @@ async def get_power_history(range: str = "1h") -> dict[str, Any]:
 
 
 def _find_plug_config(name: str = "") -> tuple[str, str]:
-    """在已配置的 Home Assistant 设备中查找 type=plug 的插座，返回 (name, power_entity_id)"""
+    """在已配置的 Home Assistant 设备中查找 type=plug 或 type=plugs 子项，返回 (name, power_entity_id)"""
     ha_cfg = state.config.get("home_assistant", {}) or {}
     devs = ha_cfg.get("devices") or []
     plugs: list[tuple[str, str]] = []
@@ -5980,15 +6015,24 @@ def _find_plug_config(name: str = "") -> tuple[str, str]:
     for dc in devs:
         if not isinstance(dc, dict):
             continue
-        if str(dc.get("type", "")).strip().lower() != "plug":
-            continue
-        d_name = str(dc.get("name", "")).strip() or "Wi-Fi 插座"
-        ent = str(dc.get("entity", "")).strip()
-        if not ent:
-            continue
-        plugs.append((d_name, ent))
-        if target and d_name == target:
-            return d_name, ent
+        k = str(dc.get("type", "")).strip().lower()
+        if k == "plug":
+            d_name = str(dc.get("name", "")).strip() or "Wi-Fi 插座"
+            ent = str(dc.get("entity", "")).strip()
+            if ent:
+                plugs.append((d_name, ent))
+                if target and d_name == target:
+                    return d_name, ent
+        elif k == "plugs":
+            for i, sub in enumerate(dc.get("items") or []):
+                if not isinstance(sub, dict):
+                    continue
+                d_name = str(sub.get("name", "")).strip() or f"插座 {i + 1}"
+                ent = str(sub.get("entity", "")).strip()
+                if ent:
+                    plugs.append((d_name, ent))
+                    if target and d_name == target:
+                        return d_name, ent
     if not target and plugs:
         return plugs[0]
     return "", ""
@@ -6245,13 +6289,22 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
         if mem_q and not earliest_ts:
             earliest_ts = int(mem_q[0][0])
 
-    # 获取当前实时功率（来自最新 HA 缓存）
+    # 获取当前实时功率（来自最新 HA 缓存，兼容 type=plug 及 type=plugs 子项）
     cur_w: float | None = None
     ha_cache = state.cache.get("home_assistant") or {}
     for dev in ha_cache.get("devices") or []:
-        if isinstance(dev, dict) and dev.get("type") == "plug" and dev.get("name") == plug_name:
+        if not isinstance(dev, dict):
+            continue
+        if dev.get("type") == "plug" and dev.get("name") == plug_name:
             cur_w = _parse_float(dev.get("power_w"))
             break
+        if dev.get("type") == "plugs":
+            for it in dev.get("items") or []:
+                if isinstance(it, dict) and it.get("name") == plug_name:
+                    cur_w = _parse_float(it.get("power_w"))
+                    break
+            if cur_w is not None:
+                break
 
     return _build_plug_power_history_payload(
         plug_name=plug_name,
