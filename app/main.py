@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 import yaml
@@ -540,6 +541,7 @@ class DashboardState:
         self.history_last_prune: float = 0.0
         self.nas_ha_metrics: dict[str, Any] = {}
         self.icloudpd_cache: tuple[float, dict[str, Any]] = (0.0, {})
+        self.umami_stats_cache: tuple[float, dict[str, Any]] = (0.0, {})
         self.docker_probe_cache: dict[str, dict[str, Any]] = {}
         self.docker_inspect_cache: dict[str, tuple[str, dict[str, Any]]] = {}
         self.qweather_last_error: str = ""
@@ -635,6 +637,7 @@ class DashboardState:
                 "memory_mb": None,
                 "groups": [],
                 "url": "",
+                "node_panel_url": "",
             },
         }
 
@@ -965,6 +968,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
         state.history_last_prune = time.time()
 
     if items:
+        _apply_umami_to_services(items)
         down_count = sum(1 for x in items if (not x["up"] and not x.get("paused")))
         state.cache["services"] = {
             "status": "ok" if not errors else "partial",
@@ -974,6 +978,181 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
     elif errors:
         logger.warning("服务监控拉取失败: %s", "; ".join(errors))
         state.cache["services"]["status"] = "error"
+
+
+def _parse_umami_share_url(share_url: str) -> tuple[str, str]:
+    """从 Umami 公开分享链接解析 (origin, share_id)"""
+    clean = _sanitize_http_url(share_url)
+    if not clean:
+        return "", ""
+    try:
+        parsed = urlparse(clean)
+        origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+        parts = [p for p in parsed.path.split("/") if p]
+        for idx, seg in enumerate(parts):
+            if seg.lower() == "share" and idx + 1 < len(parts):
+                return origin, parts[idx + 1].strip()
+    except Exception:
+        return "", ""
+    return "", ""
+
+
+def _extract_umami_metric(raw: Any) -> int | None:
+    """兼容 Umami v3 (int) 与 v2 ({value: int}) 两种统计返回格式"""
+    if isinstance(raw, dict):
+        raw = raw.get("value")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        return max(0, int(round(float(raw))))
+    except (TypeError, ValueError):
+        return None
+
+
+def _match_service_key(item: dict[str, Any], target_key: str) -> bool:
+    key = str(target_key or "").strip().lower()
+    if not key:
+        return False
+    name_low = str(item.get("name") or "").strip().lower()
+    full_low = str(item.get("full_name") or "").strip().lower()
+    if key in (name_low, full_low):
+        return True
+    return (key in name_low) or (key in full_low)
+
+
+def _apply_umami_to_services(items: list[dict[str, Any]]) -> None:
+    """将已缓存的 Umami 24h 访客数与分享页地址挂载到匹配的服务项"""
+    cfg = (state.config.get("monitoring", {}) or {}).get("umami") or {}
+    if not cfg.get("enabled", False):
+        return
+    share_url = _sanitize_http_url(cfg.get("share_url"))
+    target_name = str(cfg.get("service_name") or "Blog").strip()
+    if not share_url or not target_name:
+        return
+
+    cached_data = state.umami_stats_cache[1] if state.umami_stats_cache else {}
+    visitors_24h = cached_data.get("visitors_24h")
+    pageviews_24h = cached_data.get("pageviews_24h")
+
+    for it in items:
+        if _match_service_key(it, target_name):
+            it["stats_url"] = share_url
+            if visitors_24h is not None:
+                it["visitors_24h"] = visitors_24h
+            if pageviews_24h is not None:
+                it["pageviews_24h"] = pageviews_24h
+            break
+
+
+def _resolve_service_extra_links(target_svc: dict[str, Any]) -> list[dict[str, str]]:
+    """汇总服务详情弹窗底部的附加跳转按钮（Umami 统计 + monitoring.service_links）"""
+    links: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+
+    def _add(label: str, raw_url: Any) -> None:
+        u = _sanitize_http_url(raw_url)
+        lbl = str(label or "").strip()
+        if u and lbl and u not in seen_urls:
+            seen_urls.add(u)
+            links.append({"label": lbl, "url": u})
+
+    if target_svc.get("stats_url"):
+        _add("查看 Umami 统计", target_svc.get("stats_url"))
+
+    svc_links_cfg = (state.config.get("monitoring", {}) or {}).get("service_links") or {}
+    if isinstance(svc_links_cfg, dict):
+        for match_key, raw_entries in svc_links_cfg.items():
+            if not _match_service_key(target_svc, str(match_key)):
+                continue
+            entries = raw_entries if isinstance(raw_entries, list) else [raw_entries]
+            for entry in entries:
+                if isinstance(entry, dict):
+                    _add(str(entry.get("label") or entry.get("name") or "管理后台"), entry.get("url"))
+                elif isinstance(entry, str):
+                    _add("管理后台", entry)
+    return links
+
+
+async def fetch_umami_stats(client: httpx.AsyncClient) -> None:
+    """通过 Umami 公开分享 API 获取博客近 24 小时独立访客（优先直连本机容器，失败回退公网域）"""
+    cfg = (state.config.get("monitoring", {}) or {}).get("umami") or {}
+    if not cfg.get("enabled", False):
+        return
+    share_url = _sanitize_http_url(cfg.get("share_url"))
+    origin, share_id = _parse_umami_share_url(share_url)
+    if not origin or not share_id:
+        return
+
+    cache_sec = max(60, int(cfg.get("cache_seconds", 300) or 300))
+    now_t = time.time()
+    cached_ts, cached_val = state.umami_stats_cache
+    if cached_val and (now_t - cached_ts) < cache_sec:
+        _apply_umami_to_services(state.cache.get("services", {}).get("items") or [])
+        return
+
+    bases: list[tuple[str, float]] = []
+    local_base = _sanitize_http_url(cfg.get("local_url")).rstrip("/")
+    if local_base:
+        bases.append((local_base, 4.0))
+    if origin and origin != local_base:
+        bases.append((origin, 8.0))
+
+    end_ms = int(now_t * 1000)
+    start_ms = end_ms - 86400 * 1000
+    last_err = ""
+
+    for base_url, timeout_s in bases:
+        try:
+            r_share = await client.get(
+                f"{base_url}/api/share/{share_id}",
+                headers={"Accept": "application/json"},
+                timeout=timeout_s,
+            )
+            if r_share.status_code != 200:
+                last_err = f"{base_url} share HTTP {r_share.status_code}"
+                continue
+            share_info = r_share.json() or {}
+            website_id = str(share_info.get("websiteId") or "").strip()
+            share_token = str(share_info.get("token") or "").strip()
+            if not website_id or not share_token:
+                last_err = f"{base_url} 缺少 websiteId/token"
+                continue
+
+            r_stats = await client.get(
+                f"{base_url}/api/websites/{website_id}/stats",
+                params={"startAt": start_ms, "endAt": end_ms},
+                headers={
+                    "Accept": "application/json",
+                    "x-umami-share-token": share_token,
+                    "x-umami-share-context": "1",
+                },
+                timeout=timeout_s,
+            )
+            if r_stats.status_code != 200:
+                last_err = f"{base_url} stats HTTP {r_stats.status_code}"
+                continue
+            stats_json = r_stats.json() or {}
+            visitors = _extract_umami_metric(stats_json.get("visitors"))
+            pageviews = _extract_umami_metric(stats_json.get("pageviews"))
+            if visitors is None:
+                last_err = f"{base_url} 返回缺少 visitors 字段"
+                continue
+
+            state.umami_stats_cache = (
+                now_t,
+                {
+                    "visitors_24h": visitors,
+                    "pageviews_24h": pageviews,
+                    "stats_url": share_url,
+                },
+            )
+            _apply_umami_to_services(state.cache.get("services", {}).get("items") or [])
+            return
+        except Exception as exc:
+            last_err = f"{base_url} {type(exc).__name__}"
+
+    if last_err:
+        logger.warning("Umami 24h 访客统计拉取失败: %s", last_err)
 
 
 # =============================================================================
@@ -4357,9 +4536,16 @@ async def fetch_mihomo(client: httpx.AsyncClient) -> None:
         secret = ""
     preferred_group = str(m_cfg.get("group", "")).strip()
     ui_url = _sanitize_http_url(m_cfg.get("ui_url") or "https://metacubex.github.io/metacubexd/")
+    node_panel_url = _sanitize_http_url(m_cfg.get("node_panel_url"))
 
     if not base_url:
-        state.cache["mihomo"]["status"] = "unconfigured"
+        state.cache["mihomo"].update(
+            {
+                "status": "unconfigured",
+                "url": ui_url,
+                "node_panel_url": node_panel_url,
+            }
+        )
         return
 
     headers = {"Accept": "application/json"}
@@ -4394,6 +4580,7 @@ async def fetch_mihomo(client: httpx.AsyncClient) -> None:
                     "status": "auth_error",
                     "error": "需要配置 Mihomo Secret（401 未授权）",
                     "url": ui_url,
+                    "node_panel_url": node_panel_url,
                 }
             )
             return
@@ -4404,6 +4591,7 @@ async def fetch_mihomo(client: httpx.AsyncClient) -> None:
                     "status": "error",
                     "error": f"Mihomo /proxies HTTP {r_proxies.status_code}",
                     "url": ui_url,
+                    "node_panel_url": node_panel_url,
                 }
             )
             return
@@ -4455,6 +4643,7 @@ async def fetch_mihomo(client: httpx.AsyncClient) -> None:
             "memory_mb": mem_mb,
             "groups": groups_summary,
             "url": ui_url,
+            "node_panel_url": node_panel_url,
         }
     except Exception as exc:
         logger.warning("Mihomo 状态拉取失败: %s", exc)
@@ -4463,6 +4652,7 @@ async def fetch_mihomo(client: httpx.AsyncClient) -> None:
                 "status": "error",
                 "error": f"连接异常: {type(exc).__name__}",
                 "url": ui_url,
+                "node_panel_url": node_panel_url,
             }
         )
 
@@ -4494,6 +4684,7 @@ async def background_poller(client: httpx.AsyncClient) -> None:
         if now - last_slow >= slow_sec:
             tasks.append(fetch_immich_photos(client))
             tasks.append(fetch_weather_fallback(client))
+            tasks.append(fetch_umami_stats(client))
             last_slow = now
 
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -5576,6 +5767,7 @@ async def get_service_history(name: str, range: str = "24h") -> dict[str, Any]:
         "name": str(target_svc.get("name") or pkey),
         "full_name": pkey,
         "url": str(target_svc.get("url") or ""),
+        "extra_links": _resolve_service_extra_links(target_svc),
         "up": bool(target_svc.get("up")),
         "cn_up": target_svc.get("cn_up"),
         "ping_ms": target_svc.get("ping_ms"),

@@ -484,9 +484,14 @@
     .svc-card.paused { background: var(--bg-card); border-color: var(--border-hairline); color: var(--text-muted); }
     .svc-card.paused .svc-name, .svc-card.paused .svc-ping { color: var(--text-muted); }
     .svc-top-row { display: flex; justify-content: space-between; align-items: center; }
-    .svc-left { display: flex; align-items: center; min-width: 0; }
+    .svc-left { display: flex; align-items: center; min-width: 0; overflow: hidden; }
     .svc-left > * + * { margin-left: 6px; }
-    .svc-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+    .svc-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+    .svc-visitors {
+      font-size: 11px; font-weight: 500; color: var(--text-muted); opacity: 0.85;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
     .svc-right { display: flex; align-items: center; flex-shrink: 0; }
     .svc-right > * + * { margin-left: 6px; }
     .svc-ping { font-size: 12px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
@@ -1113,6 +1118,7 @@
     /* TV Row 4：线上服务与拉伸铺满的 NAS 容器矩阵 */
     html.profile-tv .svc-card { padding: 6px 11px; }
     html.profile-tv .svc-name { font-size: 14.5px; }
+    html.profile-tv .svc-visitors { font-size: 12.5px; }
     html.profile-tv .svc-ping { font-size: 13.5px; }
     html.profile-tv .svc-ping-lbl { font-size: 12px; }
     html.profile-tv .rt-bars-wrap { height: 17px; }
@@ -1234,6 +1240,7 @@
     html.profile-tv.native-720p .net-pill { padding: 3px 6px; }
     html.profile-tv.native-720p .net-hero-val { font-size: 13px; }
     html.profile-tv.native-720p .svc-card { padding: 3px 7px; }
+    html.profile-tv.native-720p .svc-visitors { display: none; }
     html.profile-tv.native-720p .svc-name,
     html.profile-tv.native-720p .svc-ping,
     html.profile-tv.native-720p .rt-meta-row { font-size: 12px; }
@@ -2065,10 +2072,14 @@
       var actEl = document.getElementById("modalActions");
       actEl.style.display = "flex";
       var linkHtml = d.url ? '<a class="icon-btn" href="' + esc(d.url) + '" target="_blank" rel="noopener noreferrer"><span>打开网站</span>' + extIconSVG() + '</a>' : '';
+      var extraLinksHtml = (Array.isArray(d.extra_links) ? d.extra_links : []).map(function (lk) {
+        if (!lk || !lk.url) return "";
+        return '<a class="icon-btn" href="' + esc(lk.url) + '" target="_blank" rel="noopener noreferrer"><span>' + esc(lk.label || "管理后台") + '</span>' + extIconSVG() + '</a>';
+      }).join("");
       var persistNote = d.persisted
         ? '已持久化至 ' + esc(d.data_dir || "/data") + '（保留 35 天）'
         : '当前临时存储（挂载 /data 卷可跨重启保留 30 天）';
-      actEl.innerHTML = linkHtml + '<span class="sh-foot-note">' + persistNote + '</span>';
+      actEl.innerHTML = linkHtml + extraLinksHtml + '<span class="sh-foot-note">' + persistNote + '</span>';
     }
 
     function loadServiceHistory(name, range) {
@@ -2633,7 +2644,9 @@
           rows.push(["组 · " + g.name + " (" + g.type + ")", g.now + (g.delay_ms != null ? " · " + g.delay_ms + "ms" : "")]);
         });
       }
-      var acts = m.url ? [{ label: "打开 Mihomo 面板", href: m.url }] : [];
+      var acts = [];
+      if (m.url) acts.push({ label: "打开 Mihomo 面板", href: m.url });
+      if (m.node_panel_url) acts.push({ label: "VPS 节点管理面板", href: m.node_panel_url });
       showModal("Mihomo 代理详情", rows, acts);
     }
 
@@ -2932,7 +2945,10 @@
           var linkBtn = s.url ? '<a class="svc-open-a" href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="打开 ' + esc(s.url) + '">' + extIconSVG() + '</a>' : '';
           var u1 = fmtPctSafe(s.uptime_1d), u30 = fmtPctSafe(s.uptime_30d);
           var upRatio = [u1 ? ("24h " + u1) : "", u30 ? ("30d " + u30) : ""].filter(Boolean).join(" · ");
-          return '<div class="svc-card clickable ' + cardCls + '" onclick="openServiceModal(' + idx + ')" title="点击查看 24h / 7天 / 30天 详情"><div class="svc-top-row"><div class="svc-left"><span class="svc-led ' + ledCls + '"></span><span class="svc-name">' + esc(s.name) + '</span></div>' +
+          var visitorsHtml = (s.visitors_24h != null && !isNaN(Number(s.visitors_24h)))
+            ? '<span class="svc-visitors" title="Umami 近 24 小时独立访客">24h ' + Number(s.visitors_24h).toLocaleString("en-US") + ' 访客</span>'
+            : '';
+          return '<div class="svc-card clickable ' + cardCls + '" onclick="openServiceModal(' + idx + ')" title="点击查看 24h / 7天 / 30天 详情"><div class="svc-top-row"><div class="svc-left"><span class="svc-led ' + ledCls + '"></span><span class="svc-name">' + esc(s.name) + '</span>' + visitorsHtml + '</div>' +
             '<div class="svc-right">' + buildDualPingHtml(s, is720p) + linkBtn + '</div></div>' +
             '<div class="rt-bars-wrap">' + rtInfo.bars + '</div>' +
             '<div class="rt-meta-row"><span>' + esc(rtInfo.spanLabel) + '</span><span>' + esc(upRatio) + '</span></div></div>';

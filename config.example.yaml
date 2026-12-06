@@ -47,6 +47,18 @@ monitoring:
   cn_probe_enabled: true                   # 按 UptimeRobot 同频率从 NAS 国内宽带直连探测并绘制双色对比柱
   show_paused: true                        # 暂停中的监控项灰显占位
   local_monitors: []                       # 可选：补充内网 HTTP 探测（与 UptimeRobot 合计最多 10 项）
+  # 可选：通过 Umami 公开分享链接获取近 24 小时独立访客，挂载到对应服务卡片标题后并在详情页提供入口
+  umami:
+    enabled: false
+    service_name: "Blog"                   # 匹配的监控服务名（不区分大小写）
+    share_url: "https://umami.example.com/share/YOUR_SHARE_ID?date=24hour&page=1"
+    local_url: "http://127.0.0.1:13000"    # 可选：同机 Umami 容器内网地址（优先直连，失败自动回退 share_url 域名）
+    cache_seconds: 300
+  # 可选：在指定服务详情弹窗底部挂载快捷管理外链（按服务名匹配）
+  service_links:
+    Tunnel:
+      - label: "Cloudflare 设置"
+        url: "https://dash.cloudflare.com/YOUR_ACCOUNT_ID/tunnels"
 
 # 1B. NAS Docker 容器全量状态监控（需在 docker-compose.yml 只读挂载 /var/run/docker.sock:ro）
 docker:
@@ -168,6 +180,7 @@ mihomo:
   secret: "YOUR_MIHOMO_SECRET"
   group: ""                                # 可选：主策略组名（留空自动探测）
   ui_url: "https://metacubex.github.io/metacubexd/" # 可选：Web 端面板跳转链接
+  node_panel_url: ""                       # 可选：VPS 节点管理面板入口（在 Mihomo 代理详情弹窗底部展示）
 
 # 3B. UniFi Controller API（WAN 双曲线波动 + 出口延迟 + 4台核心设备卡）
 unifi:
