@@ -184,7 +184,7 @@
     .card {
       background: var(--bg-card); border: 1px solid var(--border-hairline); border-radius: 13px;
       padding: 9px 13px; display: flex; flex-direction: column; box-shadow: var(--card-shadow);
-      min-width: 0; min-height: 0;
+      min-width: 0; min-height: 0; overflow: hidden;
     }
     .card.alert-mode { border-color: var(--status-err); box-shadow: 0 0 0 1px var(--status-err); }
     .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-shrink: 0; }
@@ -271,8 +271,11 @@
     .web-events-banner.visible { display: grid; }
     .web-ev-pill {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 7px 12px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--border-hairline);
+      padding: 6px 12px; border-radius: 10px; background: var(--bg-card); border: 1px solid var(--border-hairline);
+      min-width: 0; overflow: hidden;
     }
+    .web-ev-pill > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .web-ev-pill .badge { flex-shrink: 0; margin-left: 8px; }
     .web-ev-pill.ev-err { background: var(--status-err-bg); border-color: rgba(194, 59, 43, 0.45); }
     .web-ev-pill.ev-warn { background: var(--status-warn-bg); border-color: rgba(184, 111, 29, 0.45); }
     .web-ev-pill.ev-ok { background: var(--status-ok-bg); border-color: rgba(47, 122, 83, 0.4); }
@@ -283,9 +286,21 @@
     .web-grid {
       display: grid;
       grid-template-columns: repeat(24, minmax(0, 1fr));
-      grid-template-rows: minmax(146px, 0.96fr) minmax(112px, 0.80fr) minmax(146px, 0.96fr) minmax(250px, 1.82fr);
+      grid-template-rows: minmax(126px, 0.96fr) minmax(100px, 0.80fr) minmax(132px, 0.96fr) minmax(190px, 1.82fr);
       gap: 8px;
-      flex: 1; min-height: 0; align-items: stretch;
+      flex: 1; min-height: 0; align-items: stretch; overflow: hidden;
+    }
+    @media (min-width: 1200px) {
+      .web-shell.has-events > * + * { margin-top: 6px; }
+      .web-shell.has-events .web-grid {
+        gap: 6px;
+        grid-template-rows: minmax(0, 0.96fr) minmax(0, 0.80fr) minmax(0, 0.98fr) minmax(0, 1.84fr);
+      }
+      .web-shell.has-events .card { padding: 7px 11px; }
+      .web-shell.has-events .card-header { margin-bottom: 4px; }
+      .web-shell.has-events .power-spark-wrap { height: 28px; margin: 2px 0; }
+      .web-shell.has-events .docker-area { margin-top: 5px; }
+      .web-shell.has-events .docker-grid.fill-stretch { gap: 4.5px; grid-auto-rows: minmax(25px, 1fr); }
     }
     .w-span-5 { grid-column: span 5; }
     .w-span-6 { grid-column: span 6; }
@@ -304,8 +319,15 @@
     .power-bills > * + * { margin-top: 2px; }
     .power-bills strong { color: var(--text-primary); }
     .bill-sep { margin: 0 4px; opacity: 0.45; }
-    .power-spark-wrap { position: relative; width: 100%; height: 34px; margin: 4px 0; }
+    .power-spark-wrap { position: relative; width: 100%; height: 38px; margin: 3px 0; overflow: hidden; }
     .power-spark-wrap svg { width: 100%; height: 100%; display: block; overflow: visible; }
+    .power-peak-tag {
+      position: absolute; top: 0; pointer-events: none; z-index: 2;
+      font-size: 10px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums;
+      color: var(--spark-power); background: rgba(239, 234, 224, 0.88);
+      padding: 0 3.5px; border-radius: 3px; white-space: nowrap;
+    }
+    [data-theme="night-oled"] .power-peak-tag { background: rgba(23, 23, 23, 0.88); }
 
     .elec-micro-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
     .elec-micro {
@@ -438,7 +460,7 @@
     .net-body { display: flex; justify-content: space-between; align-items: baseline; margin-top: 2px; font-variant-numeric: tabular-nums; }
     .net-hero { display: inline-flex; align-items: baseline; white-space: nowrap; flex-shrink: 0; }
     .net-hero-val { font-size: 14px; font-weight: 600; }
-    .net-hero-lbl { font-size: 11px; color: var(--text-muted); margin-left: 2px; }
+    .net-hero-lbl { font-size: 11px; color: var(--text-muted); margin-left: 4px; }
     .net-right { font-size: 11.5px; color: var(--text-secondary); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     /* 平分占满宽度的线上服务 + 24格自适应真实延迟柱 */
@@ -465,7 +487,7 @@
     .svc-open-a:hover { color: var(--status-ok); background: var(--bg-pill); }
 
     .rt-bars-wrap { display: flex; align-items: flex-end; width: 100%; height: 18px; }
-    .rt-bars-wrap > * + * { margin-left: 2px; }
+    .rt-bars-wrap > * + * { margin-left: 4px; }
     .rt-pair { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: 4px; }
     .rt-pair > .rt-bar + .rt-bar { margin-left: 1px; }
     .rt-bar { flex: 1; min-width: 2px; border-radius: 1.5px; background: var(--status-ok-soft); opacity: 0.88; }
@@ -566,7 +588,10 @@
     .solar-card > * + * { margin-top: 6px; }
     .solar-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
     .solar-term-pill { padding: 1.5px 6.5px; border-radius: 5px; background: var(--bg-pill); font-weight: 600; }
-    .solar-quote { font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 15px; line-height: 1.4; }
+    .solar-quote-box { display: flex; flex-direction: column; min-height: 0; }
+    html.profile-web .solar-quote-box { cursor: pointer; }
+    .solar-quote { font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 14px; line-height: 1.38; color: var(--text-primary); }
+    .solar-quote-author { font-size: 11px; color: var(--text-muted); text-align: right; margin-top: 2px; letter-spacing: 0.3px; }
     .year-progress-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); margin-bottom: 3px; }
 
     /* Web 只读详情弹窗 */
@@ -621,9 +646,17 @@
     .sh-ev-right { color: var(--text-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; margin-left: 8px; font-size: 11px; }
     .sh-empty-ok { font-size: 12px; color: var(--status-ok); background: var(--status-ok-bg); padding: 8px 10px; border-radius: 8px; text-align: center; }
     .sh-foot-note { font-size: 11px; color: var(--text-muted); margin-left: auto; align-self: center; }
+    .ph-stat-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 10px; }
+    .ph-stat-box { background: var(--bg-card-subtle); border: 1px solid var(--border-hairline); border-radius: 9px; padding: 7px 10px; font-variant-numeric: tabular-nums; }
+    .ph-stat-k { font-size: 11px; color: var(--text-muted); }
+    .ph-stat-v { font-size: 16px; font-weight: 700; color: var(--text-primary); margin-top: 2px; }
+    .ph-stat-s { font-size: 10.5px; color: var(--text-muted); margin-top: 1px; }
+    .ph-svg { width: 100%; height: 168px; display: block; }
+    .ph-detail-hd { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin: 4px 0 6px; }
     @media (max-width: 600px) {
       .sh-sum-grid { flex-direction: column; }
       .sh-sum-grid > * + * { margin-left: 0; margin-top: 7px; }
+      .ph-stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
     .modal-title { font-size: 16px; font-weight: 600; }
@@ -698,12 +731,23 @@
     .photo-stage { position: relative; width: 100%; height: 100%; overflow: hidden; background: #0d0c0b; margin: 0; padding: 0; }
     .photo-slide { position: absolute; top: 0; right: 0; bottom: 0; left: 0; opacity: 0; transition: opacity 1.5s ease-in-out; overflow: hidden; background: #0d0c0b; margin: 0; padding: 0; }
     .photo-slide.active { opacity: 1; z-index: 1; }
-    .photo-bg-blur { display: none !important; }
-    .photo-fg-wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; margin: 0; padding: 0; overflow: hidden; }
+    .photo-bg-blur {
+      display: none; position: absolute; top: -20px; right: -20px; bottom: -20px; left: -20px;
+      background-size: cover; background-position: center; background-repeat: no-repeat;
+      filter: blur(28px) brightness(0.54) saturate(1.16); transform: scale(1.06); z-index: 0;
+    }
+    .photo-slide.portrait .photo-bg-blur { display: block; }
+    .photo-fg-wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; margin: 0; padding: 0; overflow: hidden; z-index: 1; }
     .photo-fg-img { display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; object-fit: cover; object-position: center 42%; transform: scale(1.045); transition: transform 16s ease-out; }
     .photo-slide.active .photo-fg-img { transform: scale(1.02); }
     .photo-slide.landscape .photo-fg-wrap { padding: 0; }
     .photo-slide.landscape .photo-fg-img { width: 100%; height: 100%; object-fit: cover; object-position: center center; }
+    .photo-slide.portrait .photo-fg-wrap { display: flex; align-items: center; justify-content: center; padding: 0; }
+    .photo-slide.portrait .photo-fg-img {
+      width: auto; height: 100%; max-width: 100%; object-fit: contain; object-position: center center;
+      transform: none; box-shadow: 0 18px 54px rgba(0, 0, 0, 0.48);
+    }
+    .photo-slide.portrait.active .photo-fg-img { transform: none; }
     .photo-night-dim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; opacity: var(--photo-dim); pointer-events: none; z-index: 2; }
     .photo-vignette {
       position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 3;
@@ -956,6 +1000,9 @@
     /* TV Row 1：电力、气象、Mihomo、节气远距放大 */
     html.profile-tv .p-big-num { font-size: 36px; }
     html.profile-tv .p-unit { font-size: 14px; }
+    html.profile-tv .power-spark-wrap { height: 40px; }
+    html.profile-tv .power-peak-tag { font-size: 11px; }
+    html.profile-tv .web-shell.has-events .power-spark-wrap { height: 32px; }
     html.profile-tv .power-bills { font-size: 13px; }
     html.profile-tv .elec-micro { padding: 3.5px 8px; font-size: 12.5px; }
     html.profile-tv .weather-range-num { font-size: 18px; }
@@ -966,7 +1013,8 @@
     html.profile-tv .mihomo-rates { font-size: 15px; }
     html.profile-tv .mihomo-foot { font-size: 12.5px; }
     html.profile-tv .solar-top { font-size: 13.5px; }
-    html.profile-tv .solar-quote { font-size: 16px !important; line-height: 1.38; }
+    html.profile-tv .solar-quote { font-size: 15.5px !important; line-height: 1.36; }
+    html.profile-tv .solar-quote-author { font-size: 12px; }
     html.profile-tv .year-progress-meta { font-size: 12.5px; }
 
     /* TV Row 2：7 台全屋设备远距放大 */
@@ -1126,6 +1174,8 @@
     html.profile-tv.native-720p .svc-ping,
     html.profile-tv.native-720p .rt-meta-row { font-size: 12px; }
     html.profile-tv.native-720p .rt-bars-wrap { height: 11px; }
+    html.profile-tv.native-720p .rt-bars-wrap > * + * { margin-left: 2.5px; }
+    html.profile-tv.native-720p .power-peak-tag { font-size: 9.5px; }
     html.profile-tv.native-720p .docker-area { margin-top: 4px; }
     html.profile-tv.native-720p .docker-grid { gap: 4px; }
     html.profile-tv.native-720p .docker-grid.fill-stretch .dk-item { padding: 2px 6px; }
@@ -1449,8 +1499,9 @@
       return m ? m[1].toLowerCase() : "";
     })();
 
-    var lastData = null;
-    var photos = [], photoIdx = -1, showingA = true, photoTimer = null, photoIntervalMs = 45000, photoPlayCount = 0;
+    var lastData = null, lastRenderSig = "";
+    var photos = [], photoIdx = -1, showingA = true, photoTimer = null, photoIntervalMs = 60000, photoPlayCount = 0;
+    var quotePool = [], quoteIdx = -1, quoteTimer = null;
     var briefActive = false, briefTimer = null;
     var dkFilter = "all";
     var uiConfig = {
@@ -1571,17 +1622,33 @@
        SVG 波形与 UptimeRobot 24 根真实延迟竖条生成器
        ========================================================================== */
     function buildPowerSparkSVG(values, h) {
-      var w = 280, height = h || 40, padX = 3, padY = 4;
+      var w = 280, height = h || 38, padX = 4, padTop = 12, padBot = 3;
       var pts = Array.isArray(values) && values.length >= 2 ? values : (values && values.length === 1 ? [values[0], values[0]] : []);
       if (!pts.length) return '<div class="empty-hint" style="padding:4px 0;">暂无波形</div>';
       var minV = Math.min.apply(null, pts), maxV = Math.max.apply(null, pts), span = Math.max(1, maxV - minV);
       var stepX = (w - padX * 2) / Math.max(1, pts.length - 1);
-      var coords = pts.map(function (v, i) { return [+(padX + i * stepX).toFixed(1), +(height - padY - ((v - minV) / span) * (height - padY * 2)).toFixed(1)]; });
+      var usableH = Math.max(6, height - padTop - padBot);
+      var peakIdx = 0;
+      for (var pi = 1; pi < pts.length; pi++) {
+        if (pts[pi] >= pts[peakIdx]) peakIdx = pi;
+      }
+      var coords = pts.map(function (v, i) {
+        return [+(padX + i * stepX).toFixed(1), +(height - padBot - ((v - minV) / span) * usableH).toFixed(1)];
+      });
       var poly = coords.map(function (c) { return c[0] + "," + c[1]; }).join(" ");
       var last = coords[coords.length - 1];
+      var peakPt = coords[peakIdx];
       var areaD = "M" + coords[0][0] + "," + (height - 1) + " L" + poly.replace(/ /g, " L") + " L" + last[0] + "," + (height - 1) + " Z";
-      return '<svg viewBox="0 0 ' + w + ' ' + height + '" preserveAspectRatio="none" style="width:100%;height:100%;display:block;overflow:visible;"><path d="' + areaD + '" fill="var(--spark-power-fill)"/>' +
-        '<polyline points="' + poly + '" fill="none" stroke="var(--spark-power)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.4" fill="var(--spark-power)"/></svg>';
+      var peakPct = Math.max(2, Math.min(98, +((peakPt[0] / w) * 100).toFixed(1)));
+      var peakStyle = peakPct < 18
+        ? ("left:" + peakPct + "%;transform:translateX(0);")
+        : (peakPct > 82 ? ("left:" + peakPct + "%;transform:translateX(-100%);") : ("left:" + peakPct + "%;transform:translateX(-50%);"));
+      var peakTag = '<span class="power-peak-tag" style="' + peakStyle + '">峰 ' + Math.round(maxV) + ' W</span>';
+      return peakTag +
+        '<svg viewBox="0 0 ' + w + ' ' + height + '" preserveAspectRatio="none" style="width:100%;height:100%;display:block;overflow:visible;"><path d="' + areaD + '" fill="var(--spark-power-fill)"/>' +
+        '<polyline points="' + poly + '" fill="none" stroke="var(--spark-power)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<circle cx="' + peakPt[0] + '" cy="' + peakPt[1] + '" r="2.6" fill="var(--spark-power)"/>' +
+        '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.2" fill="var(--spark-power)"/></svg>';
     }
 
     function buildRingGaugeHTML(label, pct, colorVar, isWarn, size) {
@@ -1661,19 +1728,19 @@
           if (!cnRts) return osBar;
           var cnIdx = idx - offset;
           if (cnIdx < 0) {
-            return '<span class="rt-pair">' + osBar + '<span class="rt-bar cn-empty"></span></span>';
+            return '<span class="rt-pair"><span class="rt-bar cn-empty"></span>' + osBar + '</span>';
           }
           var cnPt = cnRts[cnIdx];
           if (!cnPt || cnPt.up === false) {
-            return '<span class="rt-pair">' + osBar + '<span class="rt-bar fail" title="国内直连异常"></span></span>';
+            return '<span class="rt-pair"><span class="rt-bar fail" title="国内直连异常"></span>' + osBar + '</span>';
           }
           var cnMs = cnPt.ms || 0;
           var cnPct = Math.max(20, Math.min(100, Math.round((cnMs / maxMs) * 100)));
           var cnCls = cnMs >= 1200 ? "slow" : "cn";
-          return '<span class="rt-pair">' + osBar + '<span class="rt-bar ' + cnCls + '" style="height:' + cnPct + '%;" title="国内 ' + cnMs + 'ms"></span></span>';
+          return '<span class="rt-pair"><span class="rt-bar ' + cnCls + '" style="height:' + cnPct + '%;" title="国内 ' + cnMs + 'ms"></span>' + osBar + '</span>';
         }).join("");
         var spanHrs = Math.round((rts.length * (s.interval_sec || 600)) / 3600);
-        return { bars: barsHtml, spanLabel: "近 " + Math.max(1, spanHrs) + "h (" + rts.length + "次)" };
+        return { bars: barsHtml, spanLabel: "近 " + Math.max(1, spanHrs) + " 小时 (" + rts.length + " 次)" };
       }
       var hist = (s.history && s.history.length ? s.history : [1, 1, 1, 1, 1, 1, 1, 1]);
       return {
@@ -1978,20 +2045,123 @@
       loadServiceHistory(s.full_name || s.name, "24h");
     }
 
-    function openPowerModal() {
-      if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
-      var ha = lastData.home_assistant;
-      var hist = ha.power_history || [];
-      var maxP = hist.length ? Math.max.apply(null, hist) : "--";
-      var minP = hist.length ? Math.min.apply(null, hist) : "--";
-      var avgP = hist.length ? Math.round(hist.reduce(function (a, b) { return a + b; }, 0) / hist.length) : "--";
+    var activePowerModalRange = "1h";
+    var activePowerSeries = [];
+    var activePowerCoords = [];
+
+    function fmtPowerW(w) {
+      if (w == null || isNaN(w)) return "--";
+      return Math.round(Number(w)).toLocaleString("en-US") + " W";
+    }
+
+    function setPhHover(idx) {
+      var el = document.getElementById("phHoverReadout");
+      var line = document.getElementById("phCursorLine");
+      var dot = document.getElementById("phCursorDot");
+      if (!el) return;
+      if (idx == null || !activePowerSeries[idx]) {
+        el.textContent = "悬停曲线查看时间与功率";
+        if (line) line.style.display = "none";
+        if (dot) dot.style.display = "none";
+        return;
+      }
+      var pt = activePowerSeries[idx];
+      var extra = (pt.max_w != null && pt.max_w !== pt.w) ? (" · 桶峰 " + fmtPowerW(pt.max_w)) : "";
+      el.textContent = pt.full_time + " · " + fmtPowerW(pt.w) + extra;
+      var c = activePowerCoords[idx];
+      if (c && line && dot) {
+        line.setAttribute("x1", c[0]);
+        line.setAttribute("x2", c[0]);
+        line.style.display = "block";
+        dot.setAttribute("cx", c[0]);
+        dot.setAttribute("cy", c[1]);
+        dot.style.display = "block";
+      }
+    }
+
+    function buildPowerTrendSvg(series) {
+      activePowerCoords = [];
+      if (!series || !series.length) {
+        return '<div class="empty-hint" style="padding:36px 0;text-align:center;">该时间段暂无功率采样点，等待后台累计中…</div>';
+      }
+      var W = 600, H = 168, pL = 48, pR = 12, pT = 14, pB = 12;
+      var plotW = W - pL - pR, plotH = H - pT - pB;
+      var vals = series.map(function (pt) { return Number(pt.w) || 0; });
+      var minV = Math.min.apply(null, vals);
+      var maxV = Math.max.apply(null, vals);
+      var yLow = Math.max(0, Math.floor((minV * 0.85) / 50) * 50);
+      var yHigh = Math.max(yLow + 200, Math.ceil((maxV * 1.12) / 50) * 50);
+      var ySpan = Math.max(1, yHigh - yLow);
+
+      function xOf(idx) {
+        if (series.length <= 1) return pL + plotW / 2;
+        return pL + (idx / (series.length - 1)) * plotW;
+      }
+      function yOf(v) {
+        return pT + plotH - ((Math.min(yHigh, Math.max(yLow, v)) - yLow) / ySpan) * plotH;
+      }
+
+      var gridHtml = "";
+      var ticks = [0, 0.5, 1];
+      for (var t = 0; t < ticks.length; t++) {
+        var tv = Math.round(yLow + ySpan * ticks[t]);
+        var ty = yOf(tv);
+        gridHtml += '<line x1="' + pL + '" y1="' + ty.toFixed(1) + '" x2="' + (W - pR) + '" y2="' + ty.toFixed(1) + '" stroke="var(--border-hairline)" stroke-dasharray="' + (t === 0 ? '' : '3,3') + '" stroke-width="1"/>';
+        gridHtml += '<text x="' + (pL - 6) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--text-muted)" font-size="10">' + tv + 'W</text>';
+      }
+
+      var pts = [];
+      var peakIdx = 0;
+      for (var i = 0; i < series.length; i++) {
+        if ((Number(series[i].w) || 0) >= (Number(series[peakIdx].w) || 0)) peakIdx = i;
+        var cx = +xOf(i).toFixed(1), cy = +yOf(Number(series[i].w) || 0).toFixed(1);
+        pts.push([cx, cy]);
+        activePowerCoords.push([cx, cy]);
+      }
+
+      var lineD = pts.map(function (p, k) { return (k === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
+      var baseY = +(pT + plotH).toFixed(1);
+      var areaD = "M" + pts[0][0] + "," + baseY + " " + lineD.replace(/^M/, "L") + " L" + pts[pts.length - 1][0] + "," + baseY + " Z";
+      var peakC = pts[peakIdx];
+      var lastC = pts[pts.length - 1];
+
+      var hitRects = "";
+      var slotW = series.length > 1 ? Math.max(3, plotW / series.length) : plotW;
+      for (var k = 0; k < series.length; k++) {
+        var rx = Math.max(pL, pts[k][0] - slotW / 2);
+        hitRects += '<rect x="' + rx.toFixed(1) + '" y="' + pT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setPhHover(' + k + ')"/>';
+      }
+
+      var svg = '<svg class="ph-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" onmouseleave="setPhHover(null)">' +
+        gridHtml +
+        '<path d="' + areaD + '" fill="var(--spark-power-fill)"/>' +
+        '<path d="' + lineD + '" fill="none" stroke="var(--spark-power)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+        '<circle cx="' + peakC[0] + '" cy="' + peakC[1] + '" r="3.4" fill="var(--spark-power)"/>' +
+        '<circle cx="' + lastC[0] + '" cy="' + lastC[1] + '" r="2.8" fill="var(--spark-power)"/>' +
+        '<line id="phCursorLine" x1="0" y1="' + pT + '" x2="0" y2="' + baseY + '" stroke="var(--spark-power)" stroke-opacity="0.55" stroke-dasharray="3,3" stroke-width="1.2" style="display:none;pointer-events:none;"/>' +
+        '<circle id="phCursorDot" cx="0" cy="0" r="4.2" fill="var(--bg-card)" stroke="var(--spark-power)" stroke-width="2" style="display:none;pointer-events:none;"/>' +
+        hitRects + '</svg>';
+
+      var xLbls = [];
+      if (series.length === 1) {
+        xLbls = [series[0].label];
+      } else {
+        var picks = [0, Math.floor((series.length - 1) / 3), Math.floor(((series.length - 1) * 2) / 3), series.length - 1];
+        var seenL = {};
+        for (var p = 0; p < picks.length; p++) {
+          var lb = series[picks[p]].label;
+          if (!seenL[lb]) { seenL[lb] = true; xLbls.push(lb); }
+        }
+      }
+      return svg + '<div class="sh-x-labels">' + xLbls.map(function (l) { return '<span>' + esc(l) + '</span>'; }).join("") + '</div>';
+    }
+
+    function buildPowerDetailRowsHtml(ha) {
       var rows = [
-        ["实时有功功率", (ha.power_w || "--") + " W"],
         ["电压 / 电流", [ha.voltage_v, ha.current_a].filter(Boolean).join(" · ") || "--"],
-        ["今日实时用电 (0点起)", [ha.today_live_kwh, ha.today_live_cost ? ("约 " + ha.today_live_cost) : ""].filter(Boolean).join(" · ") || "--"],
+        ["今日实时用电 (0 点起)", [ha.today_live_kwh, ha.today_live_cost ? ("约 " + ha.today_live_cost) : ""].filter(Boolean).join(" · ") || "--"],
         ["参考折算电价", ha.unit_price || "--"],
         ["国网账户余额", ha.account_balance ? ha.account_balance.replace("余额 ", "") : "未配置"],
-        ["近期功率 (峰 / 均 / 谷)", maxP + " W / " + avgP + " W / " + minP + " W"],
         [(ha.energy_label || "昨日") + "官方用电", (ha.energy_today_kwh || "--") + " kWh"]
       ];
       if (ha.month_usage_kwh) rows.push(["本月累计用电", ha.month_usage_kwh]);
@@ -2001,8 +2171,91 @@
       if (ha.freq_hz) rows.push(["电网频率", ha.freq_hz]);
       if (ha.apparent_va || ha.reactive_var) rows.push(["视在 / 无功功率", [ha.apparent_va, ha.reactive_var].filter(Boolean).join(" · ")]);
       if (ha.total_ep_kwh) rows.push(["智能电表总读数", ha.total_ep_kwh]);
-      if (ha.today_cost) rows.push(["ESP32 电费累计 (自" + (ha.ep_cost_reset || "重连") + ")", ha.today_cost]);
-      showModal("全屋电力与国网账单明细", rows);
+      if (ha.today_cost) rows.push(["ESP32 电费累计 (自 " + (ha.ep_cost_reset || "重连") + ")", ha.today_cost]);
+      return rows.map(function (r) {
+        return '<div class="modal-row"><span class="modal-rk">' + esc(r[0]) + '</span><span class="modal-rv">' + esc(r[1]) + '</span></div>';
+      }).join("");
+    }
+
+    function renderPowerModalBody(d) {
+      var ha = (lastData && lastData.home_assistant) || {};
+      activePowerSeries = d.series || [];
+      var sum = d.summary || {};
+      var rng = d.range || "1h";
+      var accTxt = d.accumulated_hours >= 24
+        ? ("已累计 " + (d.accumulated_hours / 24).toFixed(1) + " 天")
+        : ("已累计 " + (d.accumulated_hours || 0) + " 小时");
+
+      var tabsHtml = [
+        ["1h", "近 1 小时"],
+        ["24h", "近 24 小时"],
+        ["7d", "近 7 天"]
+      ].map(function (pair) {
+        var act = pair[0] === rng ? " active" : "";
+        return '<button class="sh-tab' + act + '" onclick="switchPowerRange(\'' + pair[0] + '\')">' + pair[1] + '</button>';
+      }).join("");
+
+      var statHtml =
+        '<div class="ph-stat-strip">' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">实时功率</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.current_w != null ? sum.current_w : ha.power_w)) + '</div><div class="ph-stat-s">' + esc((sum.samples || 0) + " 次采样") + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">区间峰值</div><div class="ph-stat-v" style="color:var(--spark-power);">' + esc(fmtPowerW(sum.peak_w)) + '</div><div class="ph-stat-s">' + esc(sum.peak_time || "--") + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">区间均值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.avg_w)) + '</div><div class="ph-stat-s">平滑平均负载</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">区间谷值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.min_w)) + '</div><div class="ph-stat-s">待机底噪功率</div></div>' +
+        '</div>';
+
+      var bodyHtml =
+        '<div class="sh-bar"><div class="sh-meta">' + esc(["10 秒精度采样", accTxt].join(" · ")) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
+        statHtml +
+        '<div class="sh-chart-box">' +
+          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>有功功率 (W)</span></span></span>' +
+          '<span class="sh-hover-readout" id="phHoverReadout">悬停曲线查看时间与功率</span></div>' +
+          buildPowerTrendSvg(activePowerSeries) +
+        '</div>' +
+        '<div class="ph-detail-hd">国网账单与电气参数明细</div>' +
+        buildPowerDetailRowsHtml(ha);
+
+      document.getElementById("modalRows").innerHTML = bodyHtml;
+      var actEl = document.getElementById("modalActions");
+      actEl.style.display = "flex";
+      var persistNote = d.persisted
+        ? ('已持久化至 ' + esc(d.data_dir || "/data") + '（10 秒精度，保留 7 天）')
+        : '当前临时存储（挂载 /data 卷可跨重启保留 7 天）';
+      actEl.innerHTML = '<span class="sh-foot-note">' + persistNote + '</span>';
+    }
+
+    function loadPowerHistory(range) {
+      var reqRange = range || "1h";
+      activePowerModalRange = reqRange;
+      var ha = (lastData && lastData.home_assistant) || {};
+      var rowsEl = document.getElementById("modalRows");
+      rowsEl.innerHTML = '<div class="empty-hint" style="padding:20px 0;text-align:center;">正在加载功率波形历史…</div>' + buildPowerDetailRowsHtml(ha);
+      fetch("/api/power_history?range=" + encodeURIComponent(reqRange), { cache: "no-store" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        })
+        .then(function (d) {
+          if (activePowerModalRange !== reqRange) return;
+          renderPowerModalBody(d);
+        })
+        .catch(function (err) {
+          rowsEl.innerHTML = '<div class="empty-hint" style="padding:14px 0;text-align:center;">功率历史加载失败：' + esc(err && err.message ? err.message : "网络异常") + '</div>' + buildPowerDetailRowsHtml(ha);
+        });
+    }
+
+    function switchPowerRange(range) {
+      loadPowerHistory(range);
+    }
+
+    function openPowerModal() {
+      if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
+      var cardEl = document.querySelector("#modalMask .modal-card");
+      if (cardEl) cardEl.classList.add("wide");
+      document.getElementById("modalTitle").textContent = "全屋电力波形与国网账单明细";
+      document.getElementById("modalActions").style.display = "none";
+      document.getElementById("modalActions").innerHTML = "";
+      document.getElementById("modalMask").classList.add("open");
+      loadPowerHistory("1h");
     }
 
     function openDeviceModal(idx) {
@@ -2317,7 +2570,7 @@
       document.getElementById("webWCond").textContent = city + " · " + (w.condition || "--");
       document.getElementById("webWExtra").textContent =
         "体感 " + (w.feels_like != null ? w.feels_like : "--") + "° · 湿度 " + (w.humidity != null ? w.humidity : "--") +
-        "% · PM2.5 " + (w.pm25 != null ? w.pm25 : "--") + " · 明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + "~" + (tm.temp_max || "--") + "°";
+        "% · PM2.5 " + (w.pm25 != null ? w.pm25 : "--") + " · 明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + " ~ " + (tm.temp_max || "--") + "°";
 
       var sum = data.summary || {}, sumBadge = document.getElementById("webSummaryBadge");
       if (sum.level === "err") { sumBadge.className = "badge badge-err"; sumBadge.textContent = "▲ 系统告警"; }
@@ -2352,20 +2605,20 @@
       if (ha.account_balance) b1.push('<strong class="' + (ha.balance_num != null && ha.balance_num <= 5 ? "bal-warn" : "") + '">' + esc(ha.account_balance) + '</strong>');
       document.getElementById("webBill1").innerHTML = b1.join('<span class="bill-sep">·</span>') || "--";
       document.getElementById("webBill2").textContent = [
-        (ha.energy_label || "昨日") + " " + (ha.energy_today_kwh || "--") + "度",
-        ha.month_usage_kwh ? "本月 " + ha.month_usage_kwh.replace(" kWh", "度") : "",
+        (ha.energy_label || "昨日") + " " + (ha.energy_today_kwh || "--") + " 度",
+        ha.month_usage_kwh ? "本月 " + ha.month_usage_kwh.replace(" kWh", " 度") : "",
         ha.month_short, ha.year_charge_short
       ].filter(Boolean).join(" · ");
       var isTv = PROFILE === "tv";
       var is720p = document.documentElement.classList.contains("native-720p");
-      var sparkH = is720p ? 22 : (isTv ? 36 : 34);
+      var sparkH = is720p ? 22 : (isTv ? 40 : 38);
       var ringSz = is720p ? 42 : (isTv ? 58 : 52);
       var wanH = is720p ? 50 : (isTv ? 76 : 68);
       document.getElementById("webPowerSparkWrap").innerHTML = buildPowerSparkSVG(ha.power_history || [], sparkH);
 
       var elecItems = [
         ["电压", ha.voltage_v || "--"], ["电流", ha.current_a || "--"], ["PF", ha.pf || "--"],
-        ["频率", ha.freq_hz || "--"], ["视在", ha.apparent_va || "--"], ["总表", ha.total_ep_kwh ? ha.total_ep_kwh.replace(" kWh", "度") : "--"]
+        ["频率", ha.freq_hz || "--"], ["视在", ha.apparent_va || "--"], ["总表", ha.total_ep_kwh ? ha.total_ep_kwh.replace(" kWh", " 度") : "--"]
       ];
       document.getElementById("webElecMicroGrid").innerHTML = elecItems.map(function (x) {
         return '<div class="elec-micro"><span>' + esc(x[0]) + '</span><strong>' + esc(x[1]) + '</strong></div>';
@@ -2504,7 +2757,7 @@
         '<div><span style="font-size:11.5px;color:var(--text-muted);margin-right:5px;">今日区间</span><span class="weather-range-num">' + esc(w.today_min || "--") + '° ~ ' + esc(w.today_max || "--") + '°</span></div>' +
         '<span style="font-size:11.5px;color:var(--text-secondary);">' + esc([diffStr, w.uv_index != null ? "UV " + w.uv_index + " " + (w.uv_label || "") : ""].filter(Boolean).join(" · ")) + '</span></div>' +
         '<div class="web-fc-row">' + (w.forecast || []).slice(0, 3).map(function (f) {
-          return '<div class="web-fc-box"><span style="color:var(--text-muted);">' + esc(f.label) + (f.precip_prob >= 30 ? ' · ' + f.precip_prob + '%' : '') + '</span><strong>' + esc(f.condition) + '</strong><span>' + esc(f.temp_min) + '~' + esc(f.temp_max) + '°</span></div>';
+          return '<div class="web-fc-box"><span style="color:var(--text-muted);">' + esc(f.label) + (f.precip_prob >= 30 ? ' · ' + f.precip_prob + '%' : '') + '</span><strong>' + esc(f.condition) + '</strong><span>' + esc(f.temp_min) + ' ~ ' + esc(f.temp_max) + '°</span></div>';
         }).join("") + '</div>';
 
       // Row 1 中右：Mihomo 代理状态
@@ -2538,42 +2791,109 @@
       }
 
       var dn = data.daily_note || {};
+      syncQuotePool(dn);
+      var curQ = getCurrentQuote(dn);
       document.getElementById("webTodoBadge").textContent = (dn.term || "今日") + " · 顺时安好";
+      var qAuthorHtml = curQ.author ? '<div class="solar-quote-author">—— ' + esc(curQ.author) + '</div>' : '';
+      var qClickAttr = PROFILE === "web" ? ' onclick="nextQuoteManual()" title="点击切换下一句西方哲学语录（每 10 分钟自动轮换）"' : '';
       document.getElementById("webTodoArea").innerHTML =
-        '<div class="solar-card" style="flex:1;justify-content:space-between;"><div class="solar-top"><span class="solar-term-pill">' + esc(dn.term || "节气") + ' · 第' + (dn.term_day || "--") + '天</span>' +
-        '<span style="color:var(--text-secondary);">距' + esc(dn.next_term || "下节气") + ' ' + (dn.days_to_next != null ? dn.days_to_next : "--") + ' 天</span></div>' +
-        '<div class="solar-quote" style="font-size:14px;">“' + esc(dn.quote || "天地有常，于流转中安顿本心") + '”</div>' +
+        '<div class="solar-card" style="flex:1;justify-content:space-between;"><div class="solar-top"><span class="solar-term-pill">' + esc(dn.term || "节气") + ' · 第 ' + (dn.term_day || "--") + ' 天</span>' +
+        '<span style="color:var(--text-secondary);">距 ' + esc(dn.next_term || "下节气") + ' ' + (dn.days_to_next != null ? dn.days_to_next : "--") + ' 天</span></div>' +
+        '<div class="solar-quote-box"' + qClickAttr + '><div class="solar-quote" id="solarQuoteText">“' + esc(curQ.text) + '”</div>' + qAuthorHtml + '</div>' +
         '<div><div class="year-progress-meta"><span>' + (dn.year || "") + ' 第 ' + (dn.week_of_year || "--") + ' 周' + (dn.lunar ? " · 农历" + dn.lunar : "") + '</span><span>年度 ' + (dn.year_progress || "--") + '%</span></div>' +
         '<div class="progress-track"><div class="progress-fill fill-year" style="width:' + Math.min(100, dn.year_progress || 0) + '%"></div></div></div></div>';
     }
 
     /* ==========================================================================
-       IMMICH 照片轮播 & FRAME 端（纯横图满屏零白边 + 有重要信息时切最大化大字单卡）
+       西方经典哲学语录轮换引擎（刷新即随机起播 + 每 10 分钟自动轮换）
+       ========================================================================== */
+    function syncQuotePool(dn) {
+      var list = (dn && Array.isArray(dn.quotes) && dn.quotes.length) ? dn.quotes : null;
+      if (!list) return;
+      var sameLen = quotePool.length === list.length;
+      if (!sameLen) {
+        quotePool = list.slice();
+        // Fisher-Yates 洗牌，确保每次刷新网页随机起播，且连续 10 分钟轮换不重复
+        for (var i = quotePool.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1));
+          var tmp = quotePool[i]; quotePool[i] = quotePool[j]; quotePool[j] = tmp;
+        }
+        quoteIdx = 0;
+      }
+      if (!quoteTimer && quotePool.length > 1) {
+        quoteTimer = setInterval(function () {
+          if (document.hidden && PROFILE === "web") return;
+          rotateQuote();
+        }, 600000);
+      }
+    }
+
+    function getCurrentQuote(dn) {
+      if (quotePool.length && quoteIdx >= 0 && quoteIdx < quotePool.length) {
+        return quotePool[quoteIdx];
+      }
+      return {
+        text: (dn && dn.quote) || "未经审视的人生不值得过。",
+        author: (dn && dn.quote_author) || "苏格拉底"
+      };
+    }
+
+    function applyQuoteToDom() {
+      var qEl = document.getElementById("solarQuoteText");
+      if (!qEl || !quotePool.length) return;
+      var q = quotePool[quoteIdx];
+      qEl.textContent = "“" + q.text + "”";
+      var box = qEl.parentNode;
+      if (box) {
+        var authEl = box.querySelector(".solar-quote-author");
+        if (q.author) {
+          if (!authEl) {
+            authEl = document.createElement("div");
+            authEl.className = "solar-quote-author";
+            box.appendChild(authEl);
+          }
+          authEl.textContent = "—— " + q.author;
+        } else if (authEl) {
+          authEl.parentNode.removeChild(authEl);
+        }
+      }
+    }
+
+    function rotateQuote() {
+      if (quotePool.length <= 1) return;
+      quoteIdx = (quoteIdx + 1) % quotePool.length;
+      applyQuoteToDom();
+    }
+
+    function nextQuoteManual() {
+      if (PROFILE !== "web") return;
+      rotateQuote();
+    }
+
+    /* ==========================================================================
+       IMMICH 照片轮播 & FRAME 端（不筛选横竖图：横图全幅满屏 + 竖图柔光模糊衬底居中完整呈现）
        ========================================================================== */
     function applySlidePair(slideAId, slideBId, item, isLandscape) {
       var sA = document.getElementById(slideAId), sB = document.getElementById(slideBId);
       if (!sA || !sB) return;
       var nextS = showingA ? sB : sA, currS = showingA ? sA : sB;
       nextS.classList.toggle("landscape", isLandscape);
+      nextS.classList.toggle("portrait", !isLandscape);
       nextS.querySelector(".photo-fg-img").src = item.url;
       var blurEl = nextS.querySelector(".photo-bg-blur");
-      if (blurEl) blurEl.style.backgroundImage = "none";
+      if (blurEl) {
+        blurEl.style.backgroundImage = isLandscape ? "none" : ('url("' + String(item.url || "").replace(/"/g, '\\"') + '")');
+      }
       nextS.classList.add("active"); currS.classList.remove("active");
     }
 
-    function nextPhoto(isInit, skipCount) {
+    function nextPhoto() {
       if (PROFILE !== "frame" || !photos.length) return;
-      var tried = Number(skipCount) || 0;
       photoPlayCount++;
       photoIdx = (photoIdx + 1) % photos.length;
       var item = photos[photoIdx], img = new Image();
       img.onload = function () {
         var isLand = img.naturalWidth >= img.naturalHeight * 1.02;
-        // 前端双保险：若遇到未带 EXIF 尺寸的漏网竖图，且相册中还有其他候选，自动跳过寻找横版照片
-        if (!isLand && photos.length > 1 && tried < photos.length - 1) {
-          nextPhoto(isInit, tried + 1);
-          return;
-        }
         applySlidePair("fgSlideA", "fgSlideB", item, isLand);
         showingA = !showingA;
         document.getElementById("fgPhotoMeta").textContent = item.meta || "精选照片";
@@ -2591,7 +2911,7 @@
       var tdsDev = devs.find(function (d) { return String(d.name || "").indexOf("净水") >= 0; });
       var laundryDev = devs.find(function (d) { return d.type === "laundry"; }), climateDev = devs.find(function (d) { return d.type === "climates"; });
 
-      var weatherLine = (w.city || "武汉") + " · " + (w.condition || "--") + " " + (w.temp != null ? w.temp : "--") + "°  (体感 " + (w.feels_like || "--") + "° · 明日 " + (tm.condition || "--") + " " + (tm.temp_min || "--") + "~" + (tm.temp_max || "--") + "°)";
+      var weatherLine = (w.city || "武汉") + " • " + (w.condition || "--") + " " + (w.temp != null ? w.temp : "--") + "° • 体感 " + (w.feels_like != null ? w.feels_like : "--") + "°「明日" + (tm.condition || "--") + " " + (tm.temp_min || "--") + " ~ " + (tm.temp_max || "--") + "°」";
       document.getElementById("fgWeather").textContent = weatherLine;
 
       var co2Si = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("co2") >= 0; });
@@ -2613,7 +2933,7 @@
         (ha.account_balance ? '<span class="fg-v-item"><span class="fg-v-k">电费</span><span class="fg-v-v">' + esc(ha.account_balance.replace("余额 ", "")) + '</span></span>' : '') +
         (climateDev ? '<span class="fg-v-item"><span class="fg-v-k">空调</span><span class="fg-v-v">' + esc(climateDev.main) + '</span></span>' : '') +
         (laundryDev ? '<span class="fg-v-item"><span class="fg-v-k">洗烘</span><span class="fg-v-v">' + esc(laundryDev.main) + '</span></span>' : '') +
-        '<span class="fg-v-item" style="color:' + sysColor + ';font-weight:600;">' + sysTxt + ' (' + (sum.containers_running || 0) + '容器)</span></div>';
+        '<span class="fg-v-item" style="color:' + sysColor + ';font-weight:600;">' + sysTxt + ' (' + (sum.containers_running || 0) + ' 容器)</span></div>';
       document.getElementById("fgVitalsPanel").innerHTML = row1 + row2;
 
       var shell = document.getElementById("frameShell");
@@ -2704,22 +3024,30 @@
           var nextSig = ph.items.map(function (p) { return p.id; }).sort().join(",");
           var changed = !photos.length || prevSig !== nextSig;
           photos = ph.items;
-          var newMs = Math.max(15, ph.interval_sec || 45) * 1000;
+          var newMs = Math.max(15, ph.interval_sec || 60) * 1000;
           if (changed || newMs !== photoIntervalMs) {
             photoIntervalMs = newMs;
-            if (changed) { photoIdx = -1; nextPhoto(true); }
+            if (changed) { photoIdx = -1; nextPhoto(); }
             if (photoTimer) clearInterval(photoTimer);
-            photoTimer = photos.length > 1 ? setInterval(function () { nextPhoto(false); }, photoIntervalMs) : null;
+            photoTimer = photos.length > 1 ? setInterval(function () { nextPhoto(); }, photoIntervalMs) : null;
           }
         }
       }
     }
 
-    async function fetchData() {
+    async function fetchData(force) {
+      if (!force && document.hidden) return;
       try {
         var url = SIMULATE ? ("/api/dashboard?simulate=" + encodeURIComponent(SIMULATE)) : "/api/dashboard";
         var r = await fetch(url, { cache: "no-store" });
-        if (r.ok) renderAll(await r.json());
+        if (r.ok) {
+          var payload = await r.json();
+          var evSig = (payload.events || []).map(function (e) { return e.id + ":" + e.headline; }).join(",");
+          var sig = String(payload.updated_at || "") + "|" + evSig + "|" + SIMULATE;
+          if (!force && sig && sig === lastRenderSig && lastData) return;
+          lastRenderSig = sig;
+          renderAll(payload);
+        }
       } catch (e) { console.warn("拉取看板数据失败:", e); }
     }
 
@@ -2795,9 +3123,15 @@
     }
 
     updateClock();
-    fetchData();
+    fetchData(true);
     setInterval(updateClock, 1000);
-    setInterval(fetchData, 15000);
+    setInterval(function () { fetchData(false); }, 10000);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) {
+        updateClock();
+        fetchData(true);
+      }
+    });
   </script>
 </body>
 </html>

@@ -90,8 +90,60 @@ def _init_history_db() -> None:
                     ON probe_samples (monitor_key, source, ts)
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS power_samples (
+                    ts INTEGER PRIMARY KEY,
+                    watts INTEGER NOT NULL
+                )
+                """
+            )
     except Exception as exc:
         logger.warning("初始化监控历史库失败: %s: %s", type(exc).__name__, exc)
+
+
+def _record_power_samples_db(rows: list[tuple[int, int]]) -> None:
+    if not rows:
+        return
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO power_samples (ts, watts) VALUES (?, ?)",
+                rows,
+            )
+    except Exception as exc:
+        logger.warning("写入功率历史库失败: %s: %s", type(exc).__name__, exc)
+
+
+def _prune_old_power_samples(keep_days: int = 7) -> None:
+    cutoff = int(time.time()) - keep_days * 86400
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            conn.execute("DELETE FROM power_samples WHERE ts < ?", (cutoff,))
+    except Exception:
+        pass
+
+
+def _hydrate_power_history() -> tuple[deque[tuple[int, int]], float]:
+    """启动时从 SQLite 恢复最近 1 小时精确功率采样点（10s 精度最多 ~360 点）"""
+    q: deque[tuple[int, int]] = deque(maxlen=420)
+    last_ts = 0.0
+    try:
+        if not HISTORY_DB_PATH.is_file():
+            return q, last_ts
+        cutoff = int(time.time()) - 3600
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            rows = conn.execute(
+                "SELECT ts, watts FROM power_samples WHERE ts >= ? ORDER BY ts ASC",
+                (cutoff,),
+            ).fetchall()
+        for ts_v, w_v in rows[-420:]:
+            q.append((int(ts_v), int(w_v)))
+        if q:
+            last_ts = float(q[-1][0])
+    except Exception as exc:
+        logger.warning("恢复功率历史失败: %s: %s", type(exc).__name__, exc)
+    return q, last_ts
 
 
 def _record_probe_samples(rows: list[tuple[str, str, int, int, int, str]]) -> None:
@@ -291,8 +343,73 @@ SOLAR_TERMS: list[tuple[int, int, str, str]] = [
 ]
 
 
+# 西方经典哲学语录库（60 句精炼译文 + 署名；前端刷新随机起播、每 10 分钟自动轮换）
+WESTERN_PHILOSOPHY_QUOTES: list[tuple[str, str]] = [
+    ("未经审视的人生不值得过。", "苏格拉底"),
+    ("我唯一知道的，就是我一无所知。", "苏格拉底"),
+    ("人不能两次踏进同一条河流。", "赫拉克利特"),
+    ("性格决定命运。", "赫拉克利特"),
+    ("幸福是一种合乎德性的现实活动。", "亚里士多德"),
+    ("我们反复做的事造就了我们，卓越不是行为而是习惯。", "亚里士多德"),
+    ("认识你自己。", "德尔斐神谕"),
+    ("不要用失去来衡量拥有，而要珍惜此刻仍在手边的。", "伊壁鸠鲁"),
+    ("困扰我们的并非事物本身，而是我们对事物的看法。", "爱比克泰德"),
+    ("把精力留给你能掌控的事，对无法掌控的保持平静。", "爱比克泰德"),
+    ("你拥有支配内心而非外界的力量，明白这一点你便获得力量。", "马可·奥勒留"),
+    ("宇宙是变化，生活是观念。", "马可·奥勒留"),
+    ("灵魂的色泽，取决于你日常思想的底色。", "马可·奥勒留"),
+    ("最好的复仇，就是不要变成你厌恶的那种人。", "马可·奥勒留"),
+    ("我们并非时间太少，而是浪费了太多时间。", "塞涅卡"),
+    ("我们在想象中受的苦，远比现实中多得多。", "塞涅卡"),
+    ("当一个人不知道驶向哪个港口时，任何风都不是顺风。", "塞涅卡"),
+    ("幸运是准备与机遇相遇的那一刻。", "塞涅卡"),
+    ("我思，故我在。", "笛卡尔"),
+    ("读一本好书，就是和许多高尚的人谈话。", "笛卡尔"),
+    ("不要哭泣，不要愤怒，而要去理解。", "斯宾诺莎"),
+    ("所有高贵的事物，都既艰难又稀少。", "斯宾诺莎"),
+    ("人是一根会思考的芦苇。", "帕斯卡"),
+    ("人类一切的不幸，都源于无法独自安静地待在房间里。", "帕斯卡"),
+    ("世界上有两样东西最令我敬畏：头顶的星空和心中的道德律。", "康德"),
+    ("人是目的，而不只是手段。", "康德"),
+    ("敢于运用你自己的理性。", "康德"),
+    ("生命是一团欲望，满足便无聊，不满足便痛苦。", "叔本华"),
+    ("只有独处时，人才真正成为他自己。", "叔本华"),
+    ("财富就像海水，喝得越多，越觉得口渴。", "叔本华"),
+    ("一个人知道自己为何而活，就能忍受任何一种生活。", "尼采"),
+    ("凡杀不死我的，必使我更强大。", "尼采"),
+    ("当你凝视深渊时，深渊也在凝视你。", "尼采"),
+    ("成为你自己。", "尼采"),
+    ("人生只能向后理解，却必须向前生活。", "克尔凯郭尔"),
+    ("焦虑是自由的眩晕。", "克尔凯郭尔"),
+    ("凡是能够说的，都能够说清楚；不能说的，就应当保持沉默。", "维特根斯坦"),
+    ("我语言的边界，就是我世界的边界。", "维特根斯坦"),
+    ("人诗意地栖居在大地上。", "海德格尔"),
+    ("存在先于本质。", "萨特"),
+    ("人是被判处自由的。", "萨特"),
+    ("在隆冬，我终于知道，我身上有一个不可战胜的夏天。", "加缪"),
+    ("应当想象西西弗斯是幸福的。", "加缪"),
+    ("真正的慷慨，是把一切献给现在。", "加缪"),
+    ("我知道什么呢？", "蒙田"),
+    ("世界上最伟大的事，是懂得如何属于自己。", "蒙田"),
+    ("人生而自由，却无往不在枷锁之中。", "卢梭"),
+    ("完美是优秀的敌人。", "伏尔泰"),
+    ("我们应当耕耘自己的花园。", "伏尔泰"),
+    ("你享受浪费的时间，就不是浪费时间。", "罗素"),
+    ("参差多态，乃是幸福的本源。", "罗素"),
+    ("无知者充满自信，有智者满怀疑惑。", "罗素"),
+    ("平庸之恶，源于停止独立思考。", "汉娜·阿伦特"),
+    ("宽恕是打破不可逆转过往的唯一钥匙。", "汉娜·阿伦特"),
+    ("我步入丛林，因为我希望生活得有意义。", "梭罗"),
+    ("一个人能放下的东西越多，他就越富有。", "梭罗"),
+    ("真理是时间的女儿，而不是权威的女儿。", "弗朗西斯·培根"),
+    ("知识就是力量。", "弗朗西斯·培根"),
+    ("理性是激情的奴隶。", "大卫·休谟"),
+    ("习惯是人生的伟大指南。", "大卫·休谟"),
+]
+
+
 def build_daily_note(now: datetime) -> dict[str, Any]:
-    """生成二十四节气物候卡 + 农历 + 年度进度"""
+    """生成二十四节气物候卡 + 农历 + 年度进度 + 西方经典哲学语录池"""
     today = now.date()
     year = today.year
     year_start = date(year, 1, 1)
@@ -321,13 +438,35 @@ def build_daily_note(now: datetime) -> dict[str, Any]:
     term_day = (today - current_term[0]).days + 1
     days_to_next = (next_term[0] - today).days
 
+    quotes_pool: list[dict[str, str]] = [
+        {"text": t, "author": a} for t, a in WESTERN_PHILOSOPHY_QUOTES
+    ]
+    custom_quotes = (state.config.get("ui") or {}).get("quotes") or []
+    if isinstance(custom_quotes, list):
+        for cq in custom_quotes:
+            if isinstance(cq, dict) and str(cq.get("text", "")).strip():
+                quotes_pool.append(
+                    {
+                        "text": str(cq.get("text", "")).strip(),
+                        "author": str(cq.get("author", "")).strip(),
+                    }
+                )
+            elif isinstance(cq, str) and cq.strip():
+                quotes_pool.append({"text": cq.strip(), "author": ""})
+
+    # 按 10 分钟时间片取默认兜底句，供无随机状态客户端使用
+    slot_idx = (int(time.time()) // 600) % len(quotes_pool)
+    default_q = quotes_pool[slot_idx]
+
     return {
         "lunar": lunar_str,
         "term": current_term[1],
         "term_day": term_day,
         "next_term": next_term[1],
         "days_to_next": days_to_next,
-        "quote": current_term[2],
+        "quote": default_q["text"],
+        "quote_author": default_q["author"],
+        "quotes": quotes_pool,
         "year": year,
         "week_of_year": today.isocalendar().week,
         "year_progress": year_progress,
@@ -364,8 +503,11 @@ class DashboardState:
         self.http_client: httpx.AsyncClient | None = None
         self.updated_at: str = ""
         self.service_history: dict[str, deque[int]] = {}
-        self.power_history: deque[int] = deque(maxlen=72)
-        self.power_hist_ts: float = 0.0
+        _init_history_db()
+        hydrated_power, hydrated_power_ts = _hydrate_power_history()
+        self.power_history: deque[tuple[int, int]] = hydrated_power
+        self.power_hist_ts: float = hydrated_power_ts
+        self.power_backfilled: bool = False
         self.wan_rx_history: deque[float] = deque(maxlen=120)
         self.wan_tx_history: deque[float] = deque(maxlen=120)
         self.wan_ts_history: deque[str] = deque(maxlen=120)
@@ -391,7 +533,6 @@ class DashboardState:
         self.unifi_last_error: str = ""
         self.immich_last_error: str = ""
         self.mihomo_prev_totals: tuple[float, float, float] | None = None
-        _init_history_db()
         hydrated_hist, hydrated_last = _hydrate_cn_probe_history()
         self.cn_probe_history: dict[str, deque[dict[str, Any]]] = hydrated_hist
         self.cn_probe_last_ts: dict[str, float] = hydrated_last
@@ -470,7 +611,7 @@ class DashboardState:
                 "poe_total_w": 0.0,
                 "devices": [],
             },
-            "photos": {"status": "pending", "interval_sec": 45, "items": []},
+            "photos": {"status": "pending", "interval_sec": 60, "items": []},
             "mihomo": {
                 "status": "unconfigured",
                 "error": "",
@@ -501,15 +642,45 @@ def _record_heartbeat(key: str, is_up: bool) -> list[int]:
     return list(state.service_history[key])
 
 
+def _build_power_spark_points(
+    samples: deque[tuple[int, int]], max_pts: int = 90
+) -> list[int]:
+    """裁剪最近 1 小时精确功率点，并在超过 max_pts 时保峰抽稀，确保主卡峰值与真实最高值一致"""
+    now_i = int(time.time())
+    cutoff = now_i - 3600
+    pts = [int(w) for ts_v, w in samples if ts_v >= cutoff]
+    if not pts:
+        return [int(w) for _, w in list(samples)[-max_pts:]]
+    if len(pts) <= max_pts:
+        return pts
+    # 均匀分桶，保留每桶最大值以确保波峰功率不因抽稀失真
+    n = len(pts)
+    out: list[int] = []
+    for i in range(max_pts):
+        lo = int(i * n / max_pts)
+        hi = max(lo + 1, int((i + 1) * n / max_pts))
+        seg = pts[lo:hi]
+        out.append(max(seg) if seg else pts[lo])
+    out[-1] = pts[-1]
+    return out
+
+
 def _record_power_point(val: int) -> list[int]:
     now = time.time()
-    # 启动初期快速积攒 16 个点以便立即成图，之后每 60 秒记录 1 点（覆盖 ~1.2 小时）
-    if len(state.power_history) < 16 or (now - state.power_hist_ts) >= 60:
-        state.power_history.append(val)
+    now_i = int(now)
+    # 10 秒精度写入 SQLite（保留 7 天）并维持内存近 1 小时精确窗口
+    if not state.power_history or (now - state.power_hist_ts) >= 9.0:
+        state.power_history.append((now_i, val))
         state.power_hist_ts = now
-    elif state.power_history:
-        state.power_history[-1] = val
-    return list(state.power_history)
+        _record_power_samples_db([(now_i, val)])
+    else:
+        last_ts = state.power_history[-1][0]
+        state.power_history[-1] = (last_ts, val)
+    # 淘汰内存中超过 75 分钟的陈旧点（SQLite 完整保留 7 天）
+    mem_cutoff = now_i - 4500
+    while len(state.power_history) > 2 and state.power_history[0][0] < mem_cutoff:
+        state.power_history.popleft()
+    return _build_power_spark_points(state.power_history, max_pts=90)
 
 
 def _record_wan_rate(rx_mbps: float, tx_mbps: float) -> tuple[list[float], list[float], list[str]]:
@@ -782,6 +953,7 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
         _record_probe_samples(db_rows_to_save)
     if time.time() - state.history_last_prune > 3600:
         _prune_old_probe_samples(35)
+        _prune_old_power_samples(7)
         state.history_last_prune = time.time()
 
     if items:
@@ -950,7 +1122,7 @@ def _parse_icloudpd_log(text: str, prev_info: dict[str, Any]) -> dict[str, Any]:
                     "icloud_expiry": exp_str,
                     "icloud_days_left": days_left,
                     "icloud_status": "expired" if days_left <= 0 else ("expiring" if days_left <= 7 else "ok"),
-                    "icloud_tag": "已失效" if days_left <= 0 else f"剩{days_left}天",
+                    "icloud_tag": "已失效" if days_left <= 0 else f"剩 {days_left} 天",
                 }
                 found_new = True
                 break
@@ -964,7 +1136,7 @@ def _parse_icloudpd_log(text: str, prev_info: dict[str, Any]) -> dict[str, Any]:
                 "icloud_expiry": exp_dt.isoformat(),
                 "icloud_days_left": days_left,
                 "icloud_status": "expired" if days_left <= 0 else ("expiring" if days_left <= 7 else "ok"),
-                "icloud_tag": "已失效" if days_left <= 0 else f"剩{days_left}天",
+                "icloud_tag": "已失效" if days_left <= 0 else f"剩 {days_left} 天",
             }
             found_new = True
             break
@@ -976,7 +1148,7 @@ def _parse_icloudpd_log(text: str, prev_info: dict[str, Any]) -> dict[str, Any]:
             days_left = (exp_dt - today).days
             info["icloud_days_left"] = days_left
             info["icloud_status"] = "expired" if days_left <= 0 else ("expiring" if days_left <= 7 else "ok")
-            info["icloud_tag"] = "已失效" if days_left <= 0 else f"剩{days_left}天"
+            info["icloud_tag"] = "已失效" if days_left <= 0 else f"剩 {days_left} 天"
         except ValueError:
             pass
     return info
@@ -985,7 +1157,7 @@ def _parse_icloudpd_log(text: str, prev_info: dict[str, Any]) -> dict[str, Any]:
 async def _fetch_icloudpd_expiry(dclient: httpx.AsyncClient, cid: str) -> dict[str, Any]:
     now_t = time.time()
     cached_ts, cached_info = state.icloudpd_cache
-    if cached_ts and (now_t - cached_ts) < 300.0:
+    if cached_ts and (now_t - cached_ts) < 3600.0:
         return cached_info
     try:
         lr = await dclient.get(
@@ -1550,8 +1722,58 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             get_state(total_ep_ent),
         )
 
+        # 启动首次按需回填 HA 最近 1 小时真实功率历史并写入 SQLite，确保重启后即刻拥有准确 1 小时曲线
+        if power_ent and not state.power_backfilled:
+            state.power_backfilled = True
+            now_bf = int(time.time())
+            has_full_hour = (
+                len(state.power_history) >= 30
+                and state.power_history[0][0] <= now_bf - 3000
+            )
+            if not has_full_hour:
+                start_dt = datetime.now(TZ_CN) - timedelta(hours=1)
+                start_iso = start_dt.isoformat(timespec="seconds")
+                try:
+                    hr_p = await client.get(
+                        f"{base_url}/api/history/period/{start_iso}",
+                        params={"filter_entity_id": power_ent, "minimal_responses": "1"},
+                        headers=headers,
+                        timeout=6.0,
+                    )
+                    if hr_p.status_code == 200:
+                        arr_p = hr_p.json() or []
+                        bf_rows: list[tuple[int, int]] = []
+                        if arr_p and isinstance(arr_p[0], list):
+                            for pt in arr_p[0]:
+                                st_s = pt.get("state")
+                                lu_s = pt.get("last_updated") or pt.get("last_changed")
+                                if st_s in (None, "", "unavailable", "unknown") or not lu_s:
+                                    continue
+                                try:
+                                    w_i = int(round(float(st_s)))
+                                    ts_i = int(
+                                        datetime.fromisoformat(
+                                            str(lu_s).replace("Z", "+00:00")
+                                        ).timestamp()
+                                    )
+                                    if now_bf - 4200 <= ts_i <= now_bf + 60:
+                                        bf_rows.append((ts_i, w_i))
+                                except (TypeError, ValueError):
+                                    continue
+                        if bf_rows:
+                            merged: dict[int, int] = {t: w for t, w in state.power_history}
+                            for t, w in bf_rows:
+                                merged.setdefault(t, w)
+                            _record_power_samples_db(bf_rows)
+                            ordered = sorted(merged.items(), key=lambda x: x[0])[-420:]
+                            state.power_history = deque(ordered, maxlen=420)
+                            if ordered:
+                                state.power_hist_ts = max(state.power_hist_ts, float(ordered[-1][0]))
+                except Exception as exc:
+                    logger.debug("回填 HA 近 1 小时功率历史失败: %s", exc)
+
         power_val = "--"
-        power_hist = list(state.power_history)
+        power_hist = _build_power_spark_points(state.power_history, max_pts=90)
         if _valid(power_raw):
             try:
                 p_int = int(round(float(power_raw["state"])))
@@ -1845,8 +2067,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 w_rem_txt = ""
                 w_rem_min: int | None = None
                 if _valid(w_rem_raw):
-                    rem_u = (w_rem_raw.get("attributes") or {}).get("unit_of_measurement", "分")
-                    w_rem_txt = f"剩余 {w_rem_raw['state']}{rem_u}"
+                    rem_u = str((w_rem_raw.get("attributes") or {}).get("unit_of_measurement", "分")).strip()
+                    w_rem_txt = f"剩余 {w_rem_raw['state']} {rem_u}" if rem_u else f"剩余 {w_rem_raw['state']}"
                     try:
                         w_rem_min = int(round(float(w_rem_raw["state"])))
                     except (TypeError, ValueError):
@@ -3132,8 +3354,8 @@ def _format_uptime(seconds: int | float | None) -> str:
     days = sec // 86400
     hours = (sec % 86400) // 3600
     if days >= 1:
-        return f"运行 {days}天"
-    return f"运行 {max(1, hours)}时"
+        return f"运行 {days} 天"
+    return f"运行 {max(1, hours)} 时"
 
 
 def _extract_cookies_safe(resp: httpx.Response) -> dict[str, str]:
@@ -3626,8 +3848,8 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
     album_name = str(im_cfg.get("album_name", "画屏精选")).strip()
     orientation_mode = str(im_cfg.get("orientation", "")).strip().lower()
     if not orientation_mode:
-        orientation_mode = "landscape_only" if im_cfg.get("landscape_only") else "prefer_landscape"
-    interval_sec = int(im_cfg.get("interval_sec", 45))
+        orientation_mode = "landscape_only" if im_cfg.get("landscape_only") else "all"
+    interval_sec = int(im_cfg.get("interval_sec", 60))
 
     try:
         if not album_id and album_name:
@@ -4016,7 +4238,7 @@ async def fetch_mihomo(client: httpx.AsyncClient) -> None:
 # =============================================================================
 async def background_poller(client: httpx.AsyncClient) -> None:
     refresh_cfg = state.config.get("refresh", {}) or {}
-    fast_sec = max(10, int(refresh_cfg.get("fast_seconds", 15)))
+    fast_sec = max(10, int(refresh_cfg.get("fast_seconds", 10)))
     svc_sec = max(30, int(refresh_cfg.get("services_seconds", 60)))
     slow_sec = max(120, int(refresh_cfg.get("slow_seconds", 300)))
 
@@ -4258,7 +4480,7 @@ def build_events_and_summary(
             state.high_power_streak += 1
         elif p_now is not None and p_now < power_warn_w * 0.85:
             state.high_power_streak = 0
-        power_alert = state.high_power_streak >= 2
+        power_alert = state.high_power_streak >= 3
     else:
         power_alert = p_now is not None and p_now >= power_warn_w
     if power_alert and p_now is not None:
@@ -5135,6 +5357,127 @@ async def get_service_history(name: str, range: str = "24h") -> dict[str, Any]:
         },
         "series": series,
         "events": events[:25],
+    }
+
+
+@app.get("/api/power_history")
+async def get_power_history(range: str = "1h") -> dict[str, Any]:
+    """查询持久化家庭功率历史（1h / 24h / 7d），供全屋电力弹窗交互式波形图悬停读取"""
+    rng = str(range or "1h").strip().lower()
+    if rng not in ("1h", "24h", "7d"):
+        rng = "1h"
+
+    range_sec_map = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
+    bucket_sec_map = {"1h": 15, "24h": 300, "7d": 1800}
+    now_i = int(time.time())
+    since_ts = now_i - range_sec_map[rng]
+    bucket_sec = bucket_sec_map[rng]
+
+    raw_rows: list[tuple[int, int]] = []
+    earliest_ts = 0
+    try:
+        if HISTORY_DB_PATH.is_file():
+            with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+                raw_rows = [
+                    (int(r[0]), int(r[1]))
+                    for r in conn.execute(
+                        "SELECT ts, watts FROM power_samples WHERE ts >= ? ORDER BY ts ASC",
+                        (since_ts,),
+                    ).fetchall()
+                ]
+                er = conn.execute("SELECT MIN(ts) FROM power_samples").fetchone()
+                if er and er[0]:
+                    earliest_ts = int(er[0])
+    except Exception as exc:
+        logger.warning("读取功率历史库失败: %s", exc)
+
+    if not raw_rows and state.power_history:
+        raw_rows = [(t, w) for t, w in state.power_history if t >= since_ts]
+        if state.power_history and not earliest_ts:
+            earliest_ts = int(state.power_history[0][0])
+
+    # 计算真实原始摘要（不被分桶平均抹平峰值）
+    ha = state.cache.get("home_assistant") or {}
+    cur_w = _parse_float(ha.get("power_w"))
+    if raw_rows:
+        peak_row = max(raw_rows, key=lambda x: x[1])
+        min_row = min(raw_rows, key=lambda x: x[1])
+        avg_w = int(round(sum(w for _, w in raw_rows) / len(raw_rows)))
+        peak_dt = datetime.fromtimestamp(peak_row[0], tz=TZ_CN)
+        peak_time_str = peak_dt.strftime("%H:%M:%S" if rng == "1h" else "%m-%d %H:%M")
+        summary = {
+            "current_w": int(round(cur_w)) if cur_w is not None else raw_rows[-1][1],
+            "peak_w": peak_row[1],
+            "peak_time": peak_time_str,
+            "avg_w": avg_w,
+            "min_w": min_row[1],
+            "samples": len(raw_rows),
+        }
+    else:
+        summary = {
+            "current_w": int(round(cur_w)) if cur_w is not None else None,
+            "peak_w": None,
+            "peak_time": "",
+            "avg_w": None,
+            "min_w": None,
+            "samples": 0,
+        }
+
+    # 按时间范围构造平滑曲线序列（1h 保持 ~10-15s 高精度；24h 5分钟桶；7d 30分钟桶，均保峰值信息）
+    series: list[dict[str, Any]] = []
+    if raw_rows:
+        if rng == "1h" and len(raw_rows) <= 240:
+            for ts_v, w_v in raw_rows:
+                dt = datetime.fromtimestamp(ts_v, tz=TZ_CN)
+                series.append(
+                    {
+                        "ts": ts_v,
+                        "label": dt.strftime("%H:%M"),
+                        "full_time": dt.strftime("%H:%M:%S"),
+                        "w": w_v,
+                        "max_w": w_v,
+                    }
+                )
+        else:
+            buckets: dict[int, list[tuple[int, int]]] = {}
+            for ts_v, w_v in raw_rows:
+                b = (ts_v // bucket_sec) * bucket_sec
+                buckets.setdefault(b, []).append((ts_v, w_v))
+            for b_ts in sorted(buckets.keys()):
+                pts = buckets[b_ts]
+                avg_v = int(round(sum(x[1] for x in pts) / len(pts)))
+                peak_pt = max(pts, key=lambda x: x[1])
+                dt = datetime.fromtimestamp(peak_pt[0] if rng == "1h" else b_ts, tz=TZ_CN)
+                if rng == "1h":
+                    lbl = dt.strftime("%H:%M")
+                    ft = dt.strftime("%H:%M:%S")
+                    val_w = peak_pt[1]
+                elif rng == "24h":
+                    lbl = dt.strftime("%H:%M")
+                    ft = dt.strftime("%m-%d %H:%M")
+                    val_w = avg_v
+                else:
+                    lbl = dt.strftime("%m/%d")
+                    ft = dt.strftime("%m-%d %H:%M")
+                    val_w = avg_v
+                series.append(
+                    {
+                        "ts": peak_pt[0] if rng == "1h" else b_ts,
+                        "label": lbl,
+                        "full_time": ft,
+                        "w": val_w,
+                        "max_w": peak_pt[1],
+                    }
+                )
+
+    span_hours = round(max(0.0, (now_i - earliest_ts) / 3600.0), 1) if earliest_ts else 0.0
+    return {
+        "range": rng,
+        "persisted": DATA_DIR_PERSISTED,
+        "data_dir": str(DATA_DIR),
+        "accumulated_hours": span_hours,
+        "summary": summary,
+        "series": series,
     }
 
 

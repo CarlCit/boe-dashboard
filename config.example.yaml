@@ -18,7 +18,7 @@ alerts:
   balance_warn_cny: 5.0                    # 电费余额低于该值时提醒 (元)
 
 refresh:
-  fast_seconds: 15                         # Home Assistant & Beszel & UniFi & Docker 轮询间隔（秒）
+  fast_seconds: 10                         # Home Assistant & Beszel & UniFi & Docker 轮询间隔（秒）
   services_seconds: 60                     # UptimeRobot 轮询间隔（秒，免费版限 10次/分）
   slow_seconds: 300                        # Immich 相册清单 & 天气轮询间隔（秒）
 
@@ -188,7 +188,7 @@ immich:
   album_name: "画屏精选"
   album_id: ""
   orientation: "all"       # 可选: all / portrait_only / landscape_only
-  interval_sec: 45
+  interval_sec: 60
 
 # 5. Web 端容器直达外链（点击容器旁跳转图标直接打开对应网页）
 container_links:
