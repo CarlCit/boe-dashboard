@@ -401,23 +401,34 @@
     .plugs-grid {
       display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
       grid-column-gap: 4px; column-gap: 4px;
-      margin-top: 2px; align-items: end;
+      flex: 1; min-height: 0; margin-top: 2px; align-items: stretch;
     }
     .plug-col {
-      display: flex; flex-direction: column; justify-content: flex-end;
-      min-width: 0;
+      display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+      min-width: 0; text-align: center;
+    }
+    .plug-col-metric {
+      flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;
+      min-width: 0; width: 100%;
     }
     .plug-col-val {
-      font-size: 14.5px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums;
+      font-size: 19px; font-weight: 600; line-height: 1.04; letter-spacing: -0.5px;
+      font-variant-numeric: tabular-nums; max-width: 100%;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
+    .plug-col-val.is-text { font-size: 13.5px; font-weight: 500; letter-spacing: 0; }
     .plug-col.is-active .plug-col-val { color: var(--status-ok); }
     .plug-col.is-idle .plug-col-val { color: var(--text-secondary); font-weight: 500; }
     .plug-col.is-warn .plug-col-val { color: var(--status-warn); }
     .plug-col.is-unconf .plug-col-val { color: var(--text-muted); font-weight: 500; opacity: 0.6; }
+    .plug-col-unit {
+      font-size: 10.5px; font-weight: 500; line-height: 1.1; min-height: 12px;
+      margin-top: 2px; color: var(--text-muted); letter-spacing: 0.2px;
+      white-space: nowrap;
+    }
     .plug-col-name {
-      font-size: 11px; color: var(--text-secondary); line-height: 1.15; margin-top: 4px;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-size: 11.5px; color: var(--text-secondary); line-height: 1.2; margin-top: 2px;
+      max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .plug-col.is-unconf .plug-col-name { color: var(--text-muted); opacity: 0.65; }
     .plug-switcher {
@@ -1140,8 +1151,10 @@
     html.profile-tv .room-line .rh { font-size: 12px; }
     html.profile-tv .filter-head { font-size: 12.5px; }
     html.profile-tv .p-tag-ok, html.profile-tv .p-tag-warn { font-size: 12px; }
-    html.profile-tv .plug-col-val { font-size: 16px; }
-    html.profile-tv .plug-col-name { font-size: 12px; margin-top: 5px; }
+    html.profile-tv .plug-col-val { font-size: 22px; }
+    html.profile-tv .plug-col-val.is-text { font-size: 15px; }
+    html.profile-tv .plug-col-unit { font-size: 11.5px; min-height: 13px; }
+    html.profile-tv .plug-col-name { font-size: 12.5px; margin-top: 3px; }
 
     /* TV Row 3：双主机圆环 + WAN 1h + UniFi 2×2 远距放大 */
     html.profile-tv .srv-name-wrap { font-size: 13.5px; }
@@ -1269,9 +1282,11 @@
     html.profile-tv.native-720p .ha-uni-foot-split,
     html.profile-tv.native-720p .room-line,
     html.profile-tv.native-720p .filter-head { font-size: 12px; }
-    html.profile-tv.native-720p .plugs-grid { grid-column-gap: 3px; column-gap: 3px; }
-    html.profile-tv.native-720p .plug-col-val { font-size: 12.5px; }
-    html.profile-tv.native-720p .plug-col-name { font-size: 10.5px; margin-top: 2px; }
+    html.profile-tv.native-720p .plugs-grid { grid-column-gap: 3px; column-gap: 3px; margin-top: 1px; }
+    html.profile-tv.native-720p .plug-col-val { font-size: 16px; }
+    html.profile-tv.native-720p .plug-col-val.is-text { font-size: 12px; }
+    html.profile-tv.native-720p .plug-col-unit { font-size: 10px; min-height: 11px; margin-top: 1px; }
+    html.profile-tv.native-720p .plug-col-name { font-size: 11px; margin-top: 1px; }
     html.profile-tv.native-720p .web-infra-strip { gap: 5px; }
     html.profile-tv.native-720p .srv-compact,
     html.profile-tv.native-720p .wan-wave-bar { padding: 4px 7px; }
@@ -3077,10 +3092,34 @@
         var cols = pItems.map(function (it) {
           var unconf = it.configured === false;
           var cCls = unconf ? "is-unconf" : (it.warn ? "is-warn" : (it.active ? "is-active" : "is-idle"));
-          var valTxt = unconf ? "--" : (it.power_short || it.main || "--");
+          var cell = { num: "--", unit: "", isText: false };
+          if (!unconf) {
+            var ps = String(it.power_short || "").trim();
+            if (ps === "离线" || ps === "已关" || ps === "待机") {
+              cell = { num: ps, unit: "", isText: true };
+            } else if (typeof it.power_w === "number" && isFinite(it.power_w)) {
+              var pw = it.power_w;
+              if (pw >= 999.5) {
+                cell = { num: (pw / 1000).toFixed(1), unit: "kW", isText: false };
+              } else if (pw >= 10) {
+                cell = { num: String(Math.round(pw)), unit: "W", isText: false };
+              } else if (pw >= 0.05) {
+                cell = { num: pw.toFixed(1), unit: "W", isText: false };
+              } else {
+                cell = { num: "0", unit: "W", isText: false };
+              }
+            } else {
+              var fb = ps || String(it.main || "--").trim() || "--";
+              cell = { num: fb, unit: "", isText: /[^\d.\-]/.test(fb) };
+            }
+          }
           var lblTxt = it.short_name || it.name || "插座";
+          var unitHtml = cell.unit ? esc(cell.unit) : "&nbsp;";
           return '<div class="plug-col ' + cCls + '">' +
-            '<div class="plug-col-val">' + esc(valTxt) + '</div>' +
+            '<div class="plug-col-metric">' +
+              '<div class="plug-col-val' + (cell.isText ? " is-text" : "") + '">' + esc(cell.num) + '</div>' +
+              '<div class="plug-col-unit">' + unitHtml + '</div>' +
+            '</div>' +
             '<div class="plug-col-name">' + esc(lblTxt) + '</div>' +
           '</div>';
         }).join("");
