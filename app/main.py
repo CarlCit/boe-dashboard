@@ -2060,23 +2060,32 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 pass
 
         energy_val = "--"
+        sg_daily_kwh = ""
+        sg_daily_date = ""
         if _valid(energy_raw):
             try:
-                energy_val = f"{float(energy_raw['state']):.1f}"
+                sg_d_num = float(energy_raw["state"])
+                energy_val = f"{sg_d_num:.1f}"
+                sg_daily_kwh = f"{sg_d_num:.2f} kWh"
             except ValueError:
                 energy_val = str(energy_raw["state"])
+            ld = str((energy_raw.get("attributes") or {}).get("latest_date", "")).strip()
+            if len(ld) >= 10:
+                sg_daily_date = ld[5:10]
+            elif ld:
+                sg_daily_date = ld
 
         month_short = ""
         if _valid(month_raw):
             try:
-                month_short = f"月 ¥{float(month_raw['state']):.1f}"
+                month_short = f"上月 ¥{float(month_raw['state']):.1f}"
             except ValueError:
                 month_short = str(month_raw["state"])
 
         year_charge_short = ""
         if _valid(year_c_raw):
             try:
-                year_charge_short = f"年 ¥{int(round(float(year_c_raw['state'])))}"
+                year_charge_short = f"今年 ¥{int(round(float(year_c_raw['state'])))}"
             except ValueError:
                 pass
 
@@ -2097,9 +2106,11 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         reactive_var = _fmt_num_unit(reactive_raw, ".0f", " var")
         total_ep_kwh = _fmt_num_unit(total_ep_raw, ".1f", " kWh")
 
-        # 计算「真·今日实时用电与电费」：基于 total_ep_entity 每日 00:00 HA 历史基准
+        # 计算「真·今日实时用电」与「真·昨日用电」：基于 total_ep_entity 每日 00:00 HA 历史基准
         today_live_kwh = ""
         today_live_cost = ""
+        yesterday_live_kwh = ""
+        yesterday_live_cost = ""
         unit_price = 0.60
         try:
             if _valid(month_raw) and _valid(prev_month_u_raw):
@@ -2118,14 +2129,22 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         if total_ep_ent and _valid(total_ep_raw):
             try:
                 cur_ep = float(total_ep_raw["state"])
-                today_key = datetime.now(TZ_CN).strftime("%Y-%m-%d")
-                if today_key not in state.ep_midnight_baseline:
-                    base_val = cur_ep
-                    midnight_iso = f"{today_key}T00:00:00+08:00"
+                now_cn = datetime.now(TZ_CN)
+                today_key = now_cn.strftime("%Y-%m-%d")
+                yesterday_key = (now_cn - timedelta(days=1)).strftime("%Y-%m-%d")
+
+                async def _fetch_ep_midnight(day_key: str) -> float | None:
+                    start_iso = f"{day_key}T00:00:00+08:00"
+                    end_iso = f"{day_key}T00:02:00+08:00"
                     try:
                         hr = await client.get(
-                            f"{base_url}/api/history/period/{midnight_iso}",
-                            params={"filter_entity_id": total_ep_ent, "minimal_responses": "1"},
+                            f"{base_url}/api/history/period/{start_iso}",
+                            params={
+                                "filter_entity_id": total_ep_ent,
+                                "end_time": end_iso,
+                                "minimal_response": "1",
+                                "no_attributes": "1",
+                            },
                             headers=headers,
                             timeout=5.0,
                         )
@@ -2135,15 +2154,37 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                                 for pt in arr[0]:
                                     st_s = pt.get("state")
                                     if st_s not in (None, "", "unavailable", "unknown"):
-                                        base_val = float(st_s)
-                                        break
+                                        return float(st_s)
                     except Exception:
                         pass
-                    state.ep_midnight_baseline = {today_key: base_val}
-                base_ep = state.ep_midnight_baseline[today_key]
+                    return None
+
+                if today_key not in state.ep_midnight_baseline:
+                    fetched_today = await _fetch_ep_midnight(today_key)
+                    if fetched_today is not None:
+                        state.ep_midnight_baseline[today_key] = fetched_today
+                if yesterday_key not in state.ep_midnight_baseline:
+                    fetched_yest = await _fetch_ep_midnight(yesterday_key)
+                    if fetched_yest is not None:
+                        state.ep_midnight_baseline[yesterday_key] = fetched_yest
+
+                # 仅保留近 2 天零点基线，防止长期运行字典膨胀
+                for k in list(state.ep_midnight_baseline.keys()):
+                    if k not in (today_key, yesterday_key):
+                        state.ep_midnight_baseline.pop(k, None)
+
+                base_ep = state.ep_midnight_baseline.get(today_key, cur_ep)
                 diff_kwh = max(0.0, cur_ep - base_ep)
                 today_live_kwh = f"{diff_kwh:.2f} 度"
                 today_live_cost = f"¥{diff_kwh * unit_price:.2f}"
+
+                yest_base = state.ep_midnight_baseline.get(yesterday_key)
+                today_base_exact = state.ep_midnight_baseline.get(today_key)
+                if yest_base is not None and today_base_exact is not None and today_base_exact >= yest_base:
+                    yest_diff = today_base_exact - yest_base
+                    energy_val = f"{yest_diff:.1f}"
+                    yesterday_live_kwh = f"{yest_diff:.2f} 度"
+                    yesterday_live_cost = f"¥{yest_diff * unit_price:.2f}"
             except (TypeError, ValueError):
                 pass
 
@@ -2720,6 +2761,10 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "today_cost": today_cost,
             "today_live_kwh": today_live_kwh,
             "today_live_cost": today_live_cost,
+            "yesterday_live_kwh": yesterday_live_kwh,
+            "yesterday_live_cost": yesterday_live_cost,
+            "sg_daily_kwh": sg_daily_kwh,
+            "sg_daily_date": sg_daily_date,
             "unit_price": f"¥{unit_price:.3f}/度",
             "ep_cost_reset": ep_cost_reset,
             "account_balance": balance_str,

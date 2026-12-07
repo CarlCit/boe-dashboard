@@ -2320,17 +2320,21 @@
         ["电压 / 电流", [ha.voltage_v, ha.current_a].filter(Boolean).join(" · ") || "--"],
         ["今日实时用电 (0 点起)", [ha.today_live_kwh, ha.today_live_cost ? ("约 " + ha.today_live_cost) : ""].filter(Boolean).join(" · ") || "--"],
         ["参考折算电价", ha.unit_price || "--"],
-        ["国网账户余额", ha.account_balance ? ha.account_balance.replace("余额 ", "") : "未配置"],
-        [(ha.energy_label || "昨日") + "官方用电", (ha.energy_today_kwh || "--") + " kWh"]
+        ["国网账户余额", ha.account_balance ? ha.account_balance.replace("余额 ", "") : "未配置"]
       ];
+      if (ha.yesterday_live_kwh) {
+        rows.push(["昨日用电 (智能电表)", [ha.yesterday_live_kwh, ha.yesterday_live_cost ? ("约 " + ha.yesterday_live_cost) : ""].filter(Boolean).join(" · ")]);
+        if (ha.sg_daily_kwh) rows.push(["国网最新日账单" + (ha.sg_daily_date ? " (" + ha.sg_daily_date + ")" : ""), ha.sg_daily_kwh]);
+      } else {
+        rows.push([(ha.energy_label || "昨日") + "官方用电", (ha.energy_today_kwh || "--") + " kWh"]);
+      }
       if (ha.month_usage_kwh) rows.push(["本月累计用电", ha.month_usage_kwh]);
-      if (ha.prev_month_usage_kwh || ha.month_short) rows.push(["上结算月电量 / 电费", [ha.prev_month_usage_kwh, (ha.month_short || "").replace("月 ", "")].filter(Boolean).join(" · ")]);
-      if (ha.year_usage_kwh || ha.year_charge_short) rows.push(["本年累计电量 / 电费", [ha.year_usage_kwh, (ha.year_charge_short || "").replace("年 ", "")].filter(Boolean).join(" · ")]);
+      if (ha.prev_month_usage_kwh || ha.month_short) rows.push(["上结算月电量 / 电费", [ha.prev_month_usage_kwh, (ha.month_short || "").replace(/^上?月\s*/, "")].filter(Boolean).join(" · ")]);
+      if (ha.year_usage_kwh || ha.year_charge_short) rows.push(["本年累计电量 / 电费", [ha.year_usage_kwh, (ha.year_charge_short || "").replace(/^今?年\s*/, "")].filter(Boolean).join(" · ")]);
       if (ha.pf) rows.push(["功率因数 (PF)", ha.pf]);
       if (ha.freq_hz) rows.push(["电网频率", ha.freq_hz]);
       if (ha.apparent_va || ha.reactive_var) rows.push(["视在 / 无功功率", [ha.apparent_va, ha.reactive_var].filter(Boolean).join(" · ")]);
       if (ha.total_ep_kwh) rows.push(["智能电表总读数", ha.total_ep_kwh]);
-      if (ha.today_cost) rows.push(["ESP32 电费累计 (自 " + (ha.ep_cost_reset || "重连") + ")", ha.today_cost]);
       return rows.map(function (r) {
         return '<div class="modal-row"><span class="modal-rk">' + esc(r[0]) + '</span><span class="modal-rv">' + esc(r[1]) + '</span></div>';
       }).join("");
