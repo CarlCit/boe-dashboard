@@ -1910,6 +1910,34 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
     def _valid(st: dict[str, Any] | None) -> bool:
         return bool(st and st.get("state") not in (None, "", "unavailable", "unknown"))
 
+    def _ha_state_age_seconds(st: dict[str, Any] | None, now_ts: float | None = None) -> float | None:
+        """计算 HA 实体最近一次上报（last_reported / last_updated / last_changed）距今的秒数"""
+        if not isinstance(st, dict):
+            return None
+        now_v = now_ts if now_ts is not None else time.time()
+        for key in ("last_reported", "last_updated", "last_changed"):
+            raw_ts = st.get(key)
+            if not raw_ts:
+                continue
+            try:
+                dt = datetime.fromisoformat(str(raw_ts).strip().replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                return max(0.0, now_v - dt.timestamp())
+            except (TypeError, ValueError):
+                continue
+        return None
+
+    def _format_stale_age(seconds: float) -> str:
+        mins = max(1, int(seconds // 60))
+        if mins < 60:
+            return f"{mins} 分钟"
+        hours = mins // 60
+        rem_mins = mins % 60
+        if hours < 24:
+            return f"{hours} 小时" if rem_mins < 5 else f"{hours} 小时 {rem_mins} 分"
+        return f"{hours // 24} 天"
+
     try:
         power_ent = str(ha_cfg.get("power_entity", "")).strip()
         voltage_ent = str(ha_cfg.get("voltage_entity", "")).strip()
@@ -2459,8 +2487,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             p_num = float(p_raw["state"])
                         except (TypeError, ValueError):
                             pass
-                    if p_num is not None and plug_ent_id:
-                        _record_plug_power_point(plug_ent_id, p_num)
                     en_str = ""
                     en_short = ""
                     en_kwh_val: float | None = None
@@ -2477,6 +2503,58 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             pass
                     active_above = float(p_cfg.get("active_above", 2.0))
                     warn_above_plug = p_cfg.get("warn_above")
+                    raw_stale_min = p_cfg.get("stale_minutes")
+                    if raw_stale_min in (None, ""):
+                        stale_minutes = 45.0
+                    elif raw_stale_min is False:
+                        stale_minutes = 0.0
+                    else:
+                        try:
+                            stale_minutes = float(raw_stale_min)
+                        except (TypeError, ValueError):
+                            stale_minutes = 45.0
+                    ages = [
+                        age
+                        for age in (
+                            _ha_state_age_seconds(p_raw),
+                            _ha_state_age_seconds(sw_raw),
+                            _ha_state_age_seconds(en_raw),
+                        )
+                        if age is not None
+                    ]
+                    freshest_age = min(ages) if ages else None
+                    # 防僵尸读数：当功率仍显示处于活跃负载 (>= active_above)，但关联实体长时间未刷新任何上报时，视为已拔电/离线
+                    is_stale = bool(
+                        stale_minutes > 0
+                        and p_num is not None
+                        and p_num >= active_above
+                        and freshest_age is not None
+                        and freshest_age >= stale_minutes * 60.0
+                    )
+                    if is_stale:
+                        sub_parts_stale = [f"超 {_format_stale_age(freshest_age or 0.0)}未上报"]
+                        if en_str:
+                            sub_parts_stale.append(en_str)
+                        return {
+                            "type": "plug",
+                            "name": p_name,
+                            "short_name": p_short,
+                            "configured": True,
+                            "main": "离线",
+                            "power_short": "离线",
+                            "sub": " · ".join(sub_parts_stale),
+                            "energy_short": en_short,
+                            "power_w": None,
+                            "switch_state": "",
+                            "energy_kwh": en_kwh_val,
+                            "active_above": round(active_above, 1),
+                            "active": False,
+                            "warn": False,
+                            "stale": True,
+                            "alert_level": "",
+                        }
+                    if p_num is not None and plug_ent_id:
+                        _record_plug_power_point(plug_ent_id, p_num)
                     is_working = p_num is not None and p_num >= active_above
                     is_plug_warn = bool(
                         warn_above_plug is not None

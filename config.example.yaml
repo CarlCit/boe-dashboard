@@ -167,6 +167,7 @@ home_assistant:
           energy_entity: "sensor.xiaomi_plug_1_energy"
           switch_entity: "switch.xiaomi_plug_1"
           active_above: 0.2
+          stale_minutes: 45   # 可选：活跃功率超 N 分钟无任何上报自动判离线（防 Zigbee 拔电僵尸读数，0 表示关闭）
         - name: "米家 2"
           short_name: "米家2"
           entity: ""   # 未接入时留空，卡片自动灰显 -- 占位，弹窗自动跳过
