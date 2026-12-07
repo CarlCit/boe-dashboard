@@ -2423,11 +2423,30 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 )
                 continue
 
-            # 3B) 智能/Wi-Fi 功率插座卡片（支持单插座 type=plug 及左右双插座合并方块 type=plugs）
+            # 3B) 智能/Wi-Fi 功率插座卡片（支持单插座 type=plug 及多路插座矩阵卡 type=plugs）
             if kind in ("plug", "plugs"):
-                async def _build_one_plug(p_cfg: dict[str, Any], fallback_name: str = "Wi-Fi 插座") -> dict[str, Any]:
+                async def _build_one_plug(p_cfg: dict[str, Any], fallback_name: str = "智能插座") -> dict[str, Any]:
                     p_name = str(p_cfg.get("name", "")).strip() or fallback_name
+                    p_short = str(p_cfg.get("short_name", "")).strip() or p_name
                     plug_ent_id = str(p_cfg.get("entity", "")).strip()
+                    if not plug_ent_id:
+                        return {
+                            "type": "plug",
+                            "name": p_name,
+                            "short_name": p_short,
+                            "configured": False,
+                            "main": "--",
+                            "power_short": "--",
+                            "sub": "待接入",
+                            "energy_short": "",
+                            "power_w": None,
+                            "switch_state": "",
+                            "energy_kwh": None,
+                            "active_above": round(float(p_cfg.get("active_above", 2.0)), 1),
+                            "active": False,
+                            "warn": False,
+                            "alert_level": "",
+                        }
                     p_raw, sw_raw, en_raw = await asyncio.gather(
                         get_state(plug_ent_id),
                         get_state(str(p_cfg.get("switch_entity", "")).strip()),
@@ -2466,17 +2485,23 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     )
                     if p_num is None and sw_state in ("", "unavailable", "unknown"):
                         main_text = "离线"
+                        power_short = "离线"
                     elif sw_state == "off" and (p_num is None or p_num < active_above):
                         main_text = "已关闭"
+                        power_short = "已关"
                     elif p_num is not None:
                         if p_num >= 10:
                             main_text = f"{int(round(p_num))} W"
+                            power_short = f"{int(round(p_num))}W"
                         elif p_num >= 0.05:
                             main_text = f"{p_num:.1f} W"
+                            power_short = f"{p_num:.1f}W"
                         else:
                             main_text = "0 W"
+                            power_short = "0W"
                     else:
                         main_text = "待机"
+                        power_short = "待机"
                     sub_parts_plug: list[str] = []
                     if sw_state == "on":
                         sub_parts_plug.append("通电中" if is_working else "待机中")
@@ -2487,7 +2512,10 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     return {
                         "type": "plug",
                         "name": p_name,
+                        "short_name": p_short,
+                        "configured": True,
                         "main": main_text,
+                        "power_short": power_short,
                         "sub": " · ".join(sub_parts_plug) or "功率监测",
                         "energy_short": en_short,
                         "power_w": round(p_num, 1) if p_num is not None else None,
@@ -2500,7 +2528,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     }
 
                 if kind == "plugs":
-                    raw_items = [x for x in (dc.get("items") or []) if isinstance(x, dict)]
+                    raw_items = [x for x in (dc.get("items") or []) if isinstance(x, dict)][:6]
                     built_items = await asyncio.gather(
                         *[_build_one_plug(item, f"插座 {i + 1}") for i, item in enumerate(raw_items)]
                     )
@@ -2509,7 +2537,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     devices_out.append(
                         {
                             "type": "plugs",
-                            "name": name or "功率插座",
+                            "name": name or "智能插座",
                             "items": list(built_items),
                             "active": any_active,
                             "warn": any_warn,

@@ -158,19 +158,33 @@ home_assistant:
           entity: "climate.second_bedroom"
         - name: "书房"
           entity: "climate.study"
-    - name: "功率插座"
+    - name: "智能插座"
       type: "plugs"
       items:
-        - name: "Wi-Fi 插座"
+        - name: "米家 1"
+          short_name: "米家1"
+          entity: "sensor.xiaomi_plug_1_power"
+          energy_entity: "sensor.xiaomi_plug_1_energy"
+          switch_entity: "switch.xiaomi_plug_1"
+          active_above: 0.2
+        - name: "米家 2"
+          short_name: "米家2"
+          entity: ""   # 未接入时留空，卡片自动灰显 -- 占位，弹窗自动跳过
+          energy_entity: ""
+          switch_entity: ""
+          active_above: 0.2
+        - name: "米家 3"
+          short_name: "米家3"
+          entity: ""
+          energy_entity: ""
+          switch_entity: ""
+          active_above: 0.2
+        - name: "WiFi 款"
+          short_name: "WiFi"
           entity: "sensor.wifi_plug_power"
-          energy_entity: "sensor.wifi_plug_energy"
+          energy_entity: ""
           switch_entity: "switch.wifi_plug"
-          active_above: 2
-        - name: "小米插座"
-          entity: "sensor.xiaomi_plug_power"
-          energy_entity: "sensor.xiaomi_plug_energy"
-          switch_entity: "switch.xiaomi_plug"
-          active_above: 2
+          active_above: 0.5
 
 # 3. Beszel 监控中心（压缩并排占 1 行，为 UniFi 网速波动条腾出空间）
 beszel:
