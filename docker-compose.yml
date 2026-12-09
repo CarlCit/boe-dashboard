@@ -17,3 +17,19 @@ services:
       - /share/Container/boe-dashboard/data:/data
       # 只读挂载 Docker Socket，毫秒级采集全部 NAS 容器状态（无写权限）
       - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  # 可选：只自动更新带 enable=true 标签的容器（每 5 分钟检查一次）
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: watchtower-boe
+    restart: unless-stopped
+    environment:
+      - HTTP_PROXY=http://192.168.2.20:7890
+      - HTTPS_PROXY=http://192.168.2.20:7890
+      - http_proxy=http://192.168.2.20:7890
+      - https_proxy=http://192.168.2.20:7890
+      - NO_PROXY=localhost,127.0.0.1,192.168.2.0/24,172.29.0.0/16
+      - no_proxy=localhost,127.0.0.1,192.168.2.0/24,172.29.0.0/16
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --label-enable --cleanup --interval 300
