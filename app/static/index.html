@@ -17,6 +17,21 @@
       root.setAttribute("data-profile", p);
       root.className = "profile-" + p;
 
+      // 首屏并行预取看板数据（与后续 HTML/CSS 解析同步进行，消除串行等待）
+      var simM = /[?&]simulate=([a-z0-9_]+)(?:&|$)/i.exec(q);
+      var simV = simM ? simM[1].toLowerCase() : "";
+      window.__PROFILE = p;
+      window.__SIMULATE = simV;
+      var initUrl = "/api/dashboard?profile=" + encodeURIComponent(p) +
+        (simV ? ("&simulate=" + encodeURIComponent(simV)) : "") +
+        (p === "frame" ? "&lite=1" : "");
+      if (window.fetch) {
+        window.__bootDashUrl = initUrl;
+        window.__bootDashPromise = fetch(initUrl, { cache: "no-store" })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .catch(function () { return null; });
+      }
+
       // 智能双轨视口解锁：针对 Android TV / 外贸盒子（DPI>1 导致逻辑宽度缩小），
       // 在首屏渲染前优先尝试通过 viewport initial-scale=1/dpr 解除系统 DPI 缩水，恢复 1:1 物理像素直出
       if (p !== "web") {
@@ -43,6 +58,7 @@
       font-weight: 300;
       font-style: normal;
       font-display: swap;
+      unicode-range: U+0020-007E, U+00A0-00FF, U+0370-03FF, U+2000-206F, U+2070-209F, U+2190-21FF, U+2200-22FF, U+25A0-25FF, U+3000-303F, U+4E00-9FFF, U+FF00-FFEF;
     }
     @font-face {
       font-family: "PingFang SC Web";
@@ -50,6 +66,7 @@
       font-weight: 400;
       font-style: normal;
       font-display: swap;
+      unicode-range: U+0020-007E, U+00A0-00FF, U+0370-03FF, U+2000-206F, U+2070-209F, U+2190-21FF, U+2200-22FF, U+25A0-25FF, U+3000-303F, U+4E00-9FFF, U+FF00-FFEF;
     }
     @font-face {
       font-family: "PingFang SC Web";
@@ -57,6 +74,7 @@
       font-weight: 500;
       font-style: normal;
       font-display: swap;
+      unicode-range: U+0020-007E, U+00A0-00FF, U+0370-03FF, U+2000-206F, U+2070-209F, U+2190-21FF, U+2200-22FF, U+25A0-25FF, U+3000-303F, U+4E00-9FFF, U+FF00-FFEF;
     }
     @font-face {
       font-family: "PingFang SC Web";
@@ -64,6 +82,7 @@
       font-weight: 600;
       font-style: normal;
       font-display: swap;
+      unicode-range: U+0020-007E, U+00A0-00FF, U+0370-03FF, U+2000-206F, U+2070-209F, U+2190-21FF, U+2200-22FF, U+25A0-25FF, U+3000-303F, U+4E00-9FFF, U+FF00-FFEF;
     }
     @font-face {
       font-family: "PingFang SC Web";
@@ -71,6 +90,7 @@
       font-weight: 700;
       font-style: normal;
       font-display: swap;
+      unicode-range: U+0020-007E, U+00A0-00FF, U+0370-03FF, U+2000-206F, U+2070-209F, U+2190-21FF, U+2200-22FF, U+25A0-25FF, U+3000-303F, U+4E00-9FFF, U+FF00-FFEF;
     }
 
     :root,
@@ -142,7 +162,7 @@
       width: 100%;
       background-color: var(--bg-canvas);
       color: var(--text-primary);
-      font-family: "PingFang SC Web", "PingFang SC", -apple-system, BlinkMacSystemFont, "Roboto", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "PingFang SC Web", "Roboto", "Noto Sans SC", "Helvetica Neue", sans-serif;
       transition: background-color 0.8s ease, color 0.8s ease;
     }
 
@@ -238,7 +258,7 @@
     .web-clock-block > * + * { margin-left: 10px; }
     .web-clock {
       display: inline-flex; align-items: center;
-      font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 28px; font-weight: 300;
+      font-family: "PingFang SC", "SF Pro Display", -apple-system, "PingFang SC Web", "Roboto", sans-serif; font-size: 28px; font-weight: 300;
       line-height: 1; letter-spacing: 0; font-variant-numeric: tabular-nums;
     }
     .web-date-txt { font-size: 12.5px; color: var(--text-secondary); white-space: nowrap; line-height: 1.2; padding-top: 1px; }
@@ -485,7 +505,10 @@
     .wan-wave-bar {
       display: flex; flex-direction: column; justify-content: space-between;
       padding: 8px 10px; border-radius: 10px; background: var(--bg-card-subtle); min-width: 0;
+      border: 1px solid transparent; transition: border-color 0.2s ease;
     }
+    html.profile-web .wan-wave-bar { cursor: pointer; }
+    html.profile-web .wan-wave-bar:hover { border-color: var(--border-hairline); }
     .wan-stats { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
     .wan-head { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; margin-right: 6px; }
     .wan-rates { display: flex; align-items: baseline; font-size: 13px; font-weight: 600; white-space: nowrap; margin-left: auto; }
@@ -894,7 +917,7 @@
     .fg-clock-wrap > * + * { margin-left: 20px; }
     .fg-time {
       display: inline-flex; align-items: center;
-      font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 92px; font-weight: 300;
+      font-family: "PingFang SC", "SF Pro Display", -apple-system, "PingFang SC Web", "Roboto", sans-serif; font-size: 92px; font-weight: 300;
       line-height: 0.88; letter-spacing: 0; font-variant-numeric: tabular-nums;
     }
     .fg-colon { display: inline-block; transform: translateY(-0.07em); margin: 0 3px; }
@@ -917,7 +940,7 @@
 
     #frameBriefView { flex-direction: column; justify-content: space-between; padding: 24px 28px; }
     .fb-top { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 18px; border-bottom: 1px solid var(--border-hairline); }
-    .fb-clock { display: inline-flex; align-items: center; font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 86px; font-weight: 300; line-height: 0.9; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+    .fb-clock { display: inline-flex; align-items: center; font-family: "PingFang SC", "SF Pro Display", -apple-system, "PingFang SC Web", "Roboto", sans-serif; font-size: 86px; font-weight: 300; line-height: 0.9; letter-spacing: 0; font-variant-numeric: tabular-nums; }
     .fb-date { font-size: 22px; color: var(--text-secondary); margin-top: 8px; }
     .fb-weather-box { text-align: right; }
     .fb-w-main { font-size: 46px; font-weight: 300; }
@@ -974,7 +997,7 @@
     .fu-dot { width: 12px; height: 12px; border-radius: 50%; background: #FFFFFF; margin-right: 11px; flex-shrink: 0; animation: frameDotBlink 1.5s ease-in-out infinite; }
     .fu-top-badge.badge-warn .fu-dot { animation-duration: 2.4s; }
     .fu-top-badge.badge-ok .fu-dot { animation-duration: 3.0s; }
-    .fu-top-clock { font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif; font-size: 40px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+    .fu-top-clock { font-family: "PingFang SC", "SF Pro Display", -apple-system, "PingFang SC Web", "Roboto", sans-serif; font-size: 40px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 
     .fu-cards { display: grid; gap: 22px; flex: 1; margin: 20px 0; min-height: 0; }
     .fu-cards.cnt-1 { grid-template-columns: 1fr; }
@@ -1333,7 +1356,7 @@
     }
     .sleep-clock {
       display: inline-flex; align-items: center;
-      font-family: "PingFang SC Web", "PingFang SC", "SF Pro Display", "Roboto", sans-serif;
+      font-family: "PingFang SC", "SF Pro Display", -apple-system, "PingFang SC Web", "Roboto", sans-serif;
       font-size: 204px; font-weight: 300; line-height: 0.94; letter-spacing: 0;
       color: #c8c0b2; font-variant-numeric: tabular-nums;
     }
@@ -1495,7 +1518,7 @@
           <div class="web-infra-strip">
             <div id="webSrvNasSlot" style="display:flex;"></div>
             <div id="webSrvVpsSlot" style="display:flex;"></div>
-            <div class="wan-wave-bar" id="webWanBar" style="display:none;">
+            <div class="wan-wave-bar" id="webWanBar" style="display:none;" onclick="openWanModal()">
               <div class="wan-stats">
                 <div class="wan-head"><span>WAN 1h · <strong id="webWanPeak"></strong></span></div>
                 <div class="wan-rates">
@@ -1620,14 +1643,8 @@
   </main>
 
   <script>
-    var PROFILE = (function () {
-      var m = /[?&]profile=(web|frame|tv)(?:&|$)/i.exec(window.location.search || "");
-      return m ? m[1].toLowerCase() : "web";
-    })();
-    var SIMULATE = (function () {
-      var m = /[?&]simulate=([a-z0-9_]+)(?:&|$)/i.exec(window.location.search || "");
-      return m ? m[1].toLowerCase() : "";
-    })();
+    var PROFILE = window.__PROFILE || "web";
+    var SIMULATE = window.__SIMULATE || "";
     var PREVIEW_MODE = (function () {
       var m = /[?&]preview=(day|night|sleep)(?:&|$)/i.exec(window.location.search || "");
       return m ? m[1].toLowerCase() : "";
@@ -1943,7 +1960,26 @@
       }
       document.getElementById("modalMask").classList.add("open");
     }
-    function closeModal() { document.getElementById("modalMask").classList.remove("open"); }
+    function closeModal() {
+      activeWanModalRange = "";
+      document.getElementById("modalMask").classList.remove("open");
+    }
+
+    function buildChartXLabelsHtml(series) {
+      if (!series || !series.length) return "";
+      var xLbls = [];
+      if (series.length === 1) {
+        xLbls = [series[0].label];
+      } else {
+        var picks = [0, Math.floor((series.length - 1) / 3), Math.floor(((series.length - 1) * 2) / 3), series.length - 1];
+        var seenL = {};
+        for (var p = 0; p < picks.length; p++) {
+          var lb = series[picks[p]].label;
+          if (!seenL[lb]) { seenL[lb] = true; xLbls.push(lb); }
+        }
+      }
+      return '<div class="sh-x-labels">' + xLbls.map(function (l) { return '<span>' + esc(l) + '</span>'; }).join("") + '</div>';
+    }
 
     var activeSvcModalName = "";
     var activeSvcModalRange = "24h";
@@ -2056,18 +2092,7 @@
       var svg = '<svg class="sh-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" onmouseleave="setShHover(null)">' +
         gridHtml + errMarks + osPath + cnPath + hitRects + '</svg>';
 
-      var xLbls = [];
-      if (series.length === 1) {
-        xLbls = [series[0].label];
-      } else {
-        var picks = [0, Math.floor((series.length - 1) / 3), Math.floor(((series.length - 1) * 2) / 3), series.length - 1];
-        var seenL = {};
-        for (var p = 0; p < picks.length; p++) {
-          var lb = series[picks[p]].label;
-          if (!seenL[lb]) { seenL[lb] = true; xLbls.push(lb); }
-        }
-      }
-      return svg + '<div class="sh-x-labels">' + xLbls.map(function (l) { return '<span>' + esc(l) + '</span>'; }).join("") + '</div>';
+      return svg + buildChartXLabelsHtml(series);
     }
 
     function renderServiceHistoryBody(d) {
@@ -2309,18 +2334,7 @@
         '<circle id="phCursorDot" cx="0" cy="0" r="4.2" fill="var(--bg-card)" stroke="var(--spark-power)" stroke-width="2" style="display:none;pointer-events:none;"/>' +
         hitRects + '</svg>';
 
-      var xLbls = [];
-      if (series.length === 1) {
-        xLbls = [series[0].label];
-      } else {
-        var picks = [0, Math.floor((series.length - 1) / 3), Math.floor(((series.length - 1) * 2) / 3), series.length - 1];
-        var seenL = {};
-        for (var p = 0; p < picks.length; p++) {
-          var lb = series[picks[p]].label;
-          if (!seenL[lb]) { seenL[lb] = true; xLbls.push(lb); }
-        }
-      }
-      return svg + '<div class="sh-x-labels">' + xLbls.map(function (l) { return '<span>' + esc(l) + '</span>'; }).join("") + '</div>';
+      return svg + buildChartXLabelsHtml(series);
     }
 
     function buildPowerDetailRowsHtml(ha) {
@@ -2427,6 +2441,7 @@
       if (d.power_w != null) rows.push(["实时功率", fmtPowerW(d.power_w, true)]);
       if (d.energy_kwh != null) rows.push(["累计用电量", d.energy_kwh + " kWh"]);
       if (d.active_above != null) rows.push(["工作判定阈值", "≥ " + d.active_above + " W 视为运行中"]);
+      if (d.warn_reason) rows.push(["异常告警", d.warn_reason]);
       if (d.sub) rows.push(["附加摘要", d.sub]);
       return rows.map(function (r) {
         return '<div class="modal-row"><span class="modal-rk">' + esc(r[0]) + '</span><span class="modal-rv">' + esc(r[1]) + '</span></div>';
@@ -2781,6 +2796,217 @@
       document.getElementById("modalMask").classList.add("open");
     }
 
+    var activeWanModalRange = "1h";
+    var activeWanData = null;
+    var activeWanCoords = [];
+
+    function setWanHover(idx) {
+      var el = document.getElementById("wanHoverReadout");
+      var line = document.getElementById("wanCursorLine");
+      var rxDot = document.getElementById("wanCursorRxDot");
+      var txDot = document.getElementById("wanCursorTxDot");
+      if (!el || !activeWanData) return;
+      var series = activeWanData.series || [];
+      if (idx == null || !series[idx]) {
+        el.textContent = activeWanData.mode === "rate" ? "悬停波形查看时刻与速率" : "悬停柱条查看时段下载与上传";
+        if (line) line.style.display = "none";
+        if (rxDot) rxDot.style.display = "none";
+        if (txDot) txDot.style.display = "none";
+        return;
+      }
+      var pt = series[idx];
+      if (activeWanData.mode === "rate") {
+        el.textContent = pt.label + " · ↓" + pt.rx + " Mbps · ↑" + pt.tx + " Mbps";
+      } else {
+        var spd = pt.rx_mbps != null ? (" · 均速 ↓" + pt.rx_mbps + " / ↑" + pt.tx_mbps + " Mbps") : "";
+        el.textContent = pt.label + " · ↓" + (pt.rx_fmt || "--") + " · ↑" + (pt.tx_fmt || "--") + " (共 " + (pt.total_fmt || "--") + ")" + spd;
+      }
+      var c = activeWanCoords[idx];
+      if (c && line) {
+        line.setAttribute("x1", c.x);
+        line.setAttribute("x2", c.x);
+        line.style.display = "block";
+        if (rxDot && c.ry != null) { rxDot.setAttribute("cx", c.x); rxDot.setAttribute("cy", c.ry); rxDot.style.display = "block"; }
+        if (txDot && c.ty != null) { txDot.setAttribute("cx", c.x); txDot.setAttribute("cy", c.ty); txDot.style.display = "block"; }
+      }
+    }
+
+    function buildWanTrendSvg(d) {
+      activeWanCoords = [];
+      var series = d.series || [];
+      if (!series.length) {
+        return '<div class="empty-hint" style="padding:36px 0;text-align:center;">该时段暂无 WAN 流量记录</div>';
+      }
+      var W = 600, H = 168, pL = 48, pR = 12, pT = 14, pB = 12;
+      var plotW = W - pL - pR, plotH = H - pT - pB;
+      var maxV = 0.0;
+      for (var i = 0; i < series.length; i++) {
+        maxV = Math.max(maxV, Number(series[i].rx) || 0, Number(series[i].tx) || 0);
+      }
+      var yHigh = maxV <= 0 ? 1 : (maxV <= 0.2 ? 0.2 : (maxV <= 0.5 ? 0.5 : (maxV <= 2 ? Math.ceil(maxV * 2) / 2 : (maxV <= 10 ? Math.ceil(maxV * 1.15) : Math.ceil(maxV * 1.12 / 5) * 5))));
+      if (yHigh <= 0) yHigh = 1;
+      var unitLbl = d.unit || "Mbps";
+      function yOf(v) {
+        return pT + plotH - (Math.min(yHigh, Math.max(0, v)) / yHigh) * plotH;
+      }
+      var baseY = +(pT + plotH).toFixed(1);
+      var gridHtml = "";
+      [0, 0.5, 1].forEach(function (tk, tIdx) {
+        var rawTv = yHigh * tk;
+        var ty = yOf(rawTv);
+        var tLbl = rawTv >= 10 ? String(Math.round(rawTv)) : String(Number(rawTv.toFixed(2)));
+        gridHtml += '<line x1="' + pL + '" y1="' + ty.toFixed(1) + '" x2="' + (W - pR) + '" y2="' + ty.toFixed(1) + '" stroke="var(--border-hairline)" stroke-dasharray="' + (tIdx === 0 ? '' : '3,3') + '" stroke-width="1"/>';
+        gridHtml += '<text x="' + (pL - 6) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--text-muted)" font-size="10">' + tLbl + (tIdx > 0 ? ' ' + unitLbl : '') + '</text>';
+      });
+
+      var bodySvg = "", hitRects = "";
+      if (d.mode === "rate") {
+        var rxPts = [], txPts = [];
+        for (var j = 0; j < series.length; j++) {
+          var cx = series.length <= 1 ? (pL + plotW / 2) : +(pL + (j / (series.length - 1)) * plotW).toFixed(1);
+          var rCy = +yOf(Number(series[j].rx) || 0).toFixed(1);
+          var tCy = +yOf(Number(series[j].tx) || 0).toFixed(1);
+          rxPts.push([cx, rCy]);
+          txPts.push([cx, tCy]);
+          activeWanCoords.push({ x: cx, ry: rCy, ty: tCy });
+        }
+        var rxLine = rxPts.map(function (p, k) { return (k === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
+        var txLine = txPts.map(function (p, k) { return (k === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
+        var rxArea = "M" + rxPts[0][0] + "," + baseY + " " + rxLine.replace(/^M/, "L") + " L" + rxPts[rxPts.length - 1][0] + "," + baseY + " Z";
+        bodySvg = '<path d="' + rxArea + '" fill="var(--spark-rx)" fill-opacity="0.12"/>' +
+          '<path d="' + rxLine + '" fill="none" stroke="var(--spark-rx)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
+          '<path d="' + txLine + '" fill="none" stroke="var(--spark-tx)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>' +
+          '<circle id="wanCursorRxDot" cx="0" cy="0" r="4" fill="var(--bg-card)" stroke="var(--spark-rx)" stroke-width="2" style="display:none;pointer-events:none;"/>' +
+          '<circle id="wanCursorTxDot" cx="0" cy="0" r="3.6" fill="var(--bg-card)" stroke="var(--spark-tx)" stroke-width="2" style="display:none;pointer-events:none;"/>';
+        var slotW = series.length > 1 ? Math.max(3, plotW / series.length) : plotW;
+        for (var k = 0; k < series.length; k++) {
+          var hx = Math.max(pL, rxPts[k][0] - slotW / 2);
+          hitRects += '<rect x="' + hx.toFixed(1) + '" y="' + pT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setWanHover(' + k + ')"/>';
+        }
+      } else {
+        var grpW = plotW / Math.max(1, series.length);
+        var barW = Math.max(2, Math.min(14, grpW * 0.34));
+        var gapB = Math.max(1, Math.min(3, grpW * 0.08));
+        var barsHtml = "";
+        for (var m = 0; m < series.length; m++) {
+          var gCenter = pL + (m + 0.5) * grpW;
+          var rY = yOf(Number(series[m].rx) || 0), rH = Math.max(1, baseY - rY);
+          var tY = yOf(Number(series[m].tx) || 0), tH = Math.max(1, baseY - tY);
+          barsHtml += '<rect x="' + (gCenter - barW - gapB / 2).toFixed(1) + '" y="' + rY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + rH.toFixed(1) + '" rx="1.5" fill="var(--spark-rx)" fill-opacity="0.88"/>';
+          barsHtml += '<rect x="' + (gCenter + gapB / 2).toFixed(1) + '" y="' + tY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + tH.toFixed(1) + '" rx="1.5" fill="var(--spark-tx)" fill-opacity="0.82"/>';
+          activeWanCoords.push({ x: +gCenter.toFixed(1), ry: +rY.toFixed(1), ty: +tY.toFixed(1) });
+          hitRects += '<rect x="' + (pL + m * grpW).toFixed(1) + '" y="' + pT + '" width="' + grpW.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setWanHover(' + m + ')"/>';
+        }
+        bodySvg = barsHtml +
+          '<circle id="wanCursorRxDot" cx="0" cy="0" r="3.6" fill="var(--bg-card)" stroke="var(--spark-rx)" stroke-width="2" style="display:none;pointer-events:none;"/>' +
+          '<circle id="wanCursorTxDot" cx="0" cy="0" r="3.6" fill="var(--bg-card)" stroke="var(--spark-tx)" stroke-width="2" style="display:none;pointer-events:none;"/>';
+      }
+
+      var svg = '<svg class="ph-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" onmouseleave="setWanHover(null)">' +
+        gridHtml + bodySvg +
+        '<line id="wanCursorLine" x1="0" y1="' + pT + '" x2="0" y2="' + baseY + '" stroke="var(--text-muted)" stroke-opacity="0.45" stroke-dasharray="3,3" stroke-width="1.2" style="display:none;pointer-events:none;"/>' +
+        hitRects + '</svg>';
+
+      return svg + buildChartXLabelsHtml(series);
+    }
+
+    function buildWanDetailRowsHtml(meta) {
+      var m = meta || {};
+      var rows = [
+        ["WAN 口地址 / 上级网关", [m.wan_ip || "--", m.gateway ? ("网关 " + m.gateway) : ""].filter(Boolean).join(" · ")],
+        ["实时速率 / 延迟", "↓" + (m.wan_rx || "0 Kbps") + " · ↑" + (m.wan_tx || "0 Kbps") + (m.wan_latency_ms != null ? (" · " + m.wan_latency_ms + " ms") : "")],
+        ["网关开机累计流量", (m.gw_rx_fmt || m.gw_tx_fmt) ? ("↓" + (m.gw_rx_fmt || "--") + " · ↑" + (m.gw_tx_fmt || "--")) : "--"],
+        ["链路连续在线 / 掉包", [m.uptime_str || "--", m.drops != null ? ("掉包 " + m.drops + " 次") : ""].filter(Boolean).join(" · ")],
+        ["全屋在线终端", (m.total_clients || 0) + " 台 (无线 " + (m.wifi_clients || 0) + " · 有线 " + (m.lan_clients || 0) + ")"]
+      ];
+      return rows.map(function (r) {
+        return '<div class="modal-row"><span class="modal-rk">' + esc(r[0]) + '</span><span class="modal-rv">' + esc(r[1]) + '</span></div>';
+      }).join("");
+    }
+
+    function renderWanModalBody(d) {
+      activeWanData = d;
+      var rng = d.range || "1h";
+      var tabsHtml = [
+        ["1h", "近 1 小时"],
+        ["24h", "近 24 小时"],
+        ["7d", "近 7 天"],
+        ["30d", "近 30 天"]
+      ].map(function (pair) {
+        var act = pair[0] === rng ? " active" : "";
+        return '<button class="sh-tab' + act + '" onclick="loadWanHistory(\'' + pair[0] + '\')">' + pair[1] + '</button>';
+      }).join("");
+
+      var cards = d.summary_cards || [];
+      var statHtml = '<div class="ph-stat-strip">' + cards.map(function (c, cIdx) {
+        var vStyle = cIdx === 0 ? ' style="color:var(--spark-rx);"' : (cIdx === 1 ? ' style="color:var(--spark-tx);"' : '');
+        return '<div class="ph-stat-box"><div class="ph-stat-k">' + esc(c.k) + '</div><div class="ph-stat-v"' + vStyle + '>' + esc(c.v) + '</div><div class="ph-stat-s">' + esc(c.s || "") + '</div></div>';
+      }).join("") + '</div>';
+
+      var hintTxt = d.mode === "rate" ? "悬停波形查看时刻与速率" : "悬停柱条查看时段下载与上传";
+      var bodyHtml =
+        '<div class="sh-bar"><div class="sh-meta">' + esc(d.subtitle || "UniFi WAN 流量监控") + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
+        statHtml +
+        '<div class="sh-chart-box">' +
+          '<div class="sh-chart-hd"><span class="sh-legend">' +
+            '<span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-rx);"></span><span>下载 ↓</span></span>' +
+            '<span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-tx);"></span><span>上传 ↑</span></span>' +
+          '</span><span class="sh-hover-readout" id="wanHoverReadout">' + hintTxt + '</span></div>' +
+          buildWanTrendSvg(d) +
+        '</div>' +
+        '<div class="ph-detail-hd">WAN 链路实时状态与网关口径说明</div>' +
+        buildWanDetailRowsHtml(d.wan_meta || {});
+
+      document.getElementById("modalRows").innerHTML = bodyHtml;
+      var actEl = document.getElementById("modalActions");
+      var btns = [];
+      ((lastData && lastData.quick_links) || []).forEach(function (ql) {
+        if (ql.name.indexOf("UniFi") >= 0) {
+          var u = pickBestUrl(ql);
+          if (u) btns.push('<a class="icon-btn" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer"><span>打开 UniFi 控制器</span>' + extIconSVG() + '</a>');
+        }
+      });
+      btns.push('<span class="sh-foot-note">1h 为实时 10s 采样；24h/7d/30d 来自 UniFi 控制器持久化报表</span>');
+      actEl.style.display = "flex";
+      actEl.innerHTML = btns.join("");
+    }
+
+    function loadWanHistory(range) {
+      var reqRange = range || "1h";
+      activeWanModalRange = reqRange;
+      var net = (lastData && lastData.network) || {};
+      var meta = Object.assign({}, net.wan_meta || {}, {
+        wan_rx: net.wan_rx, wan_tx: net.wan_tx, wan_latency_ms: net.wan_latency_ms,
+        total_clients: net.total_clients, wifi_clients: net.wifi_clients, lan_clients: net.lan_clients
+      });
+      var rowsEl = document.getElementById("modalRows");
+      rowsEl.innerHTML = '<div class="empty-hint" style="padding:20px 0;text-align:center;">正在加载 WAN 流量统计…</div>' + buildWanDetailRowsHtml(meta);
+      fetch("/api/wan_history?range=" + encodeURIComponent(reqRange), { cache: "no-store" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        })
+        .then(function (d) {
+          if (!document.getElementById("modalMask").classList.contains("open") || activeWanModalRange !== reqRange) return;
+          renderWanModalBody(d);
+        })
+        .catch(function (err) {
+          if (!document.getElementById("modalMask").classList.contains("open") || activeWanModalRange !== reqRange) return;
+          rowsEl.innerHTML = '<div class="empty-hint" style="padding:14px 0;text-align:center;">WAN 历史加载失败：' + esc(err && err.message ? err.message : "网络异常") + '</div>' + buildWanDetailRowsHtml(meta);
+        });
+    }
+
+    function openWanModal() {
+      if (PROFILE !== "web" || !lastData || !lastData.network || lastData.network.status !== "ok") return;
+      var cardEl = document.querySelector("#modalMask .modal-card");
+      if (cardEl) cardEl.classList.add("wide");
+      document.getElementById("modalTitle").textContent = "WAN 出口实时速率与历史流量统计";
+      document.getElementById("modalActions").style.display = "none";
+      document.getElementById("modalActions").innerHTML = "";
+      document.getElementById("modalMask").classList.add("open");
+      loadWanHistory("1h");
+    }
+
     function openPowerModal() {
       if (PROFILE !== "web" || !lastData || !lastData.home_assistant) return;
       var cardEl = document.querySelector("#modalMask .modal-card");
@@ -2800,18 +3026,24 @@
         openPlugModal(idx, 0);
         return;
       }
-      var rows = [["设备名称", d.name], ["类型", d.type || "standard"]];
+      var rows = [["设备名称", d.name]];
       if (d.main) rows.push(["当前状态", d.main]);
       if (d.mode_badge) rows.push(["运行模式", d.mode_badge]);
       if (d.air_grade) rows.push(["空气质量评价", d.air_grade]);
       if (d.water_grade) rows.push(["水质评估", d.water_grade]);
       if (d.purify_rate) rows.push(["RO 脱盐率", d.purify_rate]);
-      if (d.tds_out != null && d.tds_in != null) rows.push(["出入水 TDS 对比", d.tds_out + " ppm (出水) / " + d.tds_in + " ppm (入水)"]);
+      var hasTdsPair = d.tds_out != null && d.tds_in != null;
+      if (hasTdsPair) rows.push(["出入水 TDS 对比", d.tds_out + " ppm (出水) / " + d.tds_in + " ppm (入水)"]);
+      if (d.water_stats && d.water_stats.summary) {
+        rows.push([d.water_stats.label || "换芯以来水量统计", d.water_stats.summary]);
+      }
       if (d.power_w != null) rows.push(["实时功率", d.power_w + " W"]);
       if (d.washer_remaining_min != null) rows.push(["洗衣剩余时间", d.washer_remaining_min + " 分钟"]);
       if (d.dryer_temp_c != null) rows.push(["干衣筒内温度", d.dryer_temp_c + " °C"]);
-      if (d.sub) rows.push(["附加状态", d.sub]);
-      if (Array.isArray(d.sub_items)) d.sub_items.forEach(function (si) { rows.push([si.label, si.raw + (si.unit || "")]); });
+      if (!hasTdsPair) {
+        if (d.sub) rows.push(["附加状态", d.sub]);
+        if (Array.isArray(d.sub_items)) d.sub_items.forEach(function (si) { rows.push([si.label, si.raw + (si.unit || "")]); });
+      }
       if (Array.isArray(d.detail_filters) && d.detail_filters.length) {
         d.detail_filters.forEach(function (df) { rows.push([df.name, df.summary]); });
       }
@@ -2916,7 +3148,7 @@
       if (d.cpu_pct != null || d.mem_pct != null) rows.push(["CPU / 内存", (d.cpu_pct != null ? d.cpu_pct + "%" : "--") + " / " + (d.mem_pct != null ? d.mem_pct + "%" : "--")]);
       if (d.temp_c != null) rows.push(["设备温度", d.temp_c + " °C"]);
       if (d.num_sta > 0) rows.push(["连网终端数", d.num_sta + " 台"]);
-      if (d.rx_fmt || d.tx_fmt) rows.push(["累计下行 / 上行", "↓" + (d.rx_fmt || "--") + " · ↑" + (d.tx_fmt || "--")]);
+      if (d.rx_fmt || d.tx_fmt) rows.push([d.traffic_note || "累计下行 / 上行", "↓" + (d.rx_fmt || "--") + " · ↑" + (d.tx_fmt || "--")]);
       if (d.total_ports > 0) rows.push(["交换机端口活跃", d.active_ports + " / " + d.total_ports + " 口"]);
       if (d.poe_total_w > 0) rows.push(["PoE 总供电", d.poe_total_w + " W"]);
       if (Array.isArray(d.poe_ports)) d.poe_ports.forEach(function (pp) { rows.push(["PoE 口 #" + pp.idx + " (" + pp.name + ")", pp.watts + " W"]); });
@@ -3629,13 +3861,29 @@
       }
     }
 
+    function buildDashboardUrl(isLite) {
+      var qs = ["profile=" + encodeURIComponent(PROFILE)];
+      if (SIMULATE) qs.push("simulate=" + encodeURIComponent(SIMULATE));
+      if (isLite) qs.push("lite=1");
+      return "/api/dashboard?" + qs.join("&");
+    }
+
     async function fetchData(force) {
       if (!force && document.hidden) return;
       try {
-        var url = SIMULATE ? ("/api/dashboard?simulate=" + encodeURIComponent(SIMULATE)) : "/api/dashboard";
-        var r = await fetch(url, { cache: "no-store" });
-        if (r.ok) {
-          var payload = await r.json();
+        var payload = null;
+        var isLite = (PROFILE === "frame") || quotePool.length > 0;
+        var url = buildDashboardUrl(isLite);
+        if (window.__bootDashPromise && window.__bootDashUrl === url) {
+          var p = window.__bootDashPromise;
+          window.__bootDashPromise = null;
+          payload = await p;
+        }
+        if (!payload) {
+          var r = await fetch(url, { cache: "no-store" });
+          if (r.ok) payload = await r.json();
+        }
+        if (payload) {
           var evSig = (payload.events || []).map(function (e) { return e.id + ":" + e.headline; }).join(",");
           var sig = String(payload.updated_at || "") + "|" + evSig + "|" + SIMULATE;
           if (!force && sig && sig === lastRenderSig && lastData) return;

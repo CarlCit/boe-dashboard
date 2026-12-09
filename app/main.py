@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 import httpx
 import yaml
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -439,7 +440,7 @@ WESTERN_PHILOSOPHY_QUOTES: list[tuple[str, str]] = [
 ]
 
 
-def build_daily_note(now: datetime) -> dict[str, Any]:
+def build_daily_note(now: datetime, include_quotes: bool = True) -> dict[str, Any]:
     """生成二十四节气物候卡 + 农历 + 年度进度 + 西方经典哲学语录池"""
     today = now.date()
     year = today.year
@@ -489,7 +490,7 @@ def build_daily_note(now: datetime) -> dict[str, Any]:
     slot_idx = (int(time.time()) // 600) % len(quotes_pool)
     default_q = quotes_pool[slot_idx]
 
-    return {
+    res: dict[str, Any] = {
         "lunar": lunar_str,
         "term": current_term[1],
         "term_day": term_day,
@@ -497,11 +498,13 @@ def build_daily_note(now: datetime) -> dict[str, Any]:
         "days_to_next": days_to_next,
         "quote": default_q["text"],
         "quote_author": default_q["author"],
-        "quotes": quotes_pool,
         "year": year,
         "week_of_year": today.isocalendar().week,
         "year_progress": year_progress,
     }
+    if include_quotes:
+        res["quotes"] = quotes_pool
+    return res
 
 
 def build_tomorrow_tip(temp_min: int | None, temp_max: int | None, precip_prob: int | None) -> str:
@@ -541,6 +544,7 @@ class DashboardState:
         self.power_backfilled: bool = False
         self.plug_power_history: dict[str, deque[tuple[int, float]]] = {}
         self.plug_power_hist_ts: dict[str, float] = {}
+        self.plug_zero_since: dict[str, float] = {}
         self.plug_backfilled: set[tuple[str, str]] = set()
         self.wan_rx_history: deque[float] = deque(maxlen=120)
         self.wan_tx_history: deque[float] = deque(maxlen=120)
@@ -565,6 +569,7 @@ class DashboardState:
         self.unifi_prefix: str = ""
         self.unifi_login_ts: float = 0.0
         self.unifi_last_error: str = ""
+        self.wan_report_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self.immich_last_error: str = ""
         self.mihomo_prev_totals: tuple[float, float, float] | None = None
         hydrated_hist, hydrated_last = _hydrate_cn_probe_history()
@@ -2503,6 +2508,11 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             pass
                     active_above = float(p_cfg.get("active_above", 2.0))
                     warn_above_plug = p_cfg.get("warn_above")
+                    warn_off = bool(p_cfg.get("warn_off", False))
+                    try:
+                        warn_zero_hours = max(0.0, float(p_cfg.get("warn_zero_hours") or 0.0))
+                    except (TypeError, ValueError):
+                        warn_zero_hours = 0.0
                     raw_stale_min = p_cfg.get("stale_minutes")
                     if raw_stale_min in (None, ""):
                         stale_minutes = 45.0
@@ -2532,9 +2542,12 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         and freshest_age >= stale_minutes * 60.0
                     )
                     if is_stale:
-                        sub_parts_stale = [f"超 {_format_stale_age(freshest_age or 0.0)}未上报"]
+                        state.plug_zero_since.pop(plug_ent_id, None)
+                        stale_age_txt = _format_stale_age(freshest_age or 0.0)
+                        sub_parts_stale = [f"超 {stale_age_txt}未上报"]
                         if en_str:
                             sub_parts_stale.append(en_str)
+                        stale_warn_reason = f"超 {stale_age_txt}未上报，请检查供电与连接" if warn_off else ""
                         return {
                             "type": "plug",
                             "name": p_name,
@@ -2549,18 +2562,36 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             "energy_kwh": en_kwh_val,
                             "active_above": round(active_above, 1),
                             "active": False,
-                            "warn": False,
+                            "warn": warn_off,
+                            "warn_reason": stale_warn_reason,
                             "stale": True,
-                            "alert_level": "",
+                            "alert_level": "warn" if warn_off else "",
                         }
                     if p_num is not None and plug_ent_id:
                         _record_plug_power_point(plug_ent_id, p_num)
                     is_working = p_num is not None and p_num >= active_above
-                    is_plug_warn = bool(
-                        warn_above_plug is not None
-                        and p_num is not None
-                        and p_num >= float(warn_above_plug)
-                    )
+                    is_plug_warn = False
+                    warn_reason = ""
+                    if warn_above_plug is not None and p_num is not None and p_num >= float(warn_above_plug):
+                        is_plug_warn = True
+                        warn_reason = f"实时功率过高 ({p_num:.0f} W ≥ {float(warn_above_plug):.0f} W)"
+                    if warn_off:
+                        if sw_state == "off":
+                            is_plug_warn = True
+                            warn_reason = "插座开关已关闭，请检查是否误断电"
+                        elif p_num is None and sw_state in ("", "unavailable", "unknown"):
+                            is_plug_warn = True
+                            warn_reason = "插座离线/失联，请检查供电状态"
+                    if warn_zero_hours > 0 and p_num is not None:
+                        if p_num < active_above:
+                            zero_since = state.plug_zero_since.setdefault(plug_ent_id, now_ts)
+                            zero_elapsed = now_ts - zero_since
+                            if zero_elapsed >= warn_zero_hours * 3600.0:
+                                is_plug_warn = True
+                                if not warn_reason:
+                                    warn_reason = f"功率持续低于 {active_above:g} W 已超 {zero_elapsed / 3600.0:.1f} 小时，请检查是否异常停机"
+                        else:
+                            state.plug_zero_since.pop(plug_ent_id, None)
                     if p_num is None and sw_state in ("", "unavailable", "unknown"):
                         main_text = "离线"
                         power_short = "离线"
@@ -2602,6 +2633,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "active_above": round(active_above, 1),
                         "active": is_working,
                         "warn": is_plug_warn,
+                        "warn_reason": warn_reason,
                         "alert_level": "warn" if is_plug_warn else "",
                     }
 
@@ -2796,6 +2828,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     pass
 
             detail_filters_out: list[dict[str, Any]] = []
+            water_stats: dict[str, Any] | None = None
             df_cfgs = dc.get("detail_filters") or []
             if isinstance(df_cfgs, list) and df_cfgs:
                 df_tasks = []
@@ -2803,8 +2836,12 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     df_tasks.append(get_state(str(dfc.get("used_time_entity", "")).strip()))
                     df_tasks.append(get_state(str(dfc.get("used_flow_entity", "")).strip()))
                 df_states = await asyncio.gather(*df_tasks)
+                role_metrics: dict[str, tuple[int | None, int | None]] = {}
                 for idx_f, dfc in enumerate(df_cfgs[:6]):
                     fname = str(dfc.get("name", f"滤芯 {idx_f + 1}")).strip()
+                    flow_mode = str(dfc.get("flow_mode", "")).strip().lower()
+                    flow_label = str(dfc.get("flow_label", "")).strip() or "制水"
+                    flow_role = str(dfc.get("flow_role", "")).strip().lower()
                     t_st = df_states[idx_f * 2]
                     f_st = df_states[idx_f * 2 + 1]
                     hours_val: int | None = None
@@ -2821,11 +2858,15 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             flow_val = int(round(float(f_st["state"])))
                         except (TypeError, ValueError):
                             pass
+                    if flow_role:
+                        role_metrics[flow_role] = (flow_val, days_val)
                     parts_df: list[str] = []
                     if hours_val is not None:
-                        parts_df.append(f"已用 {days_val} 天 ({hours_val:,}h)")
-                    if flow_val is not None:
-                        parts_df.append(f"制水 {flow_val:,} L" if flow_val > 0 else "流量 0 L")
+                        parts_df.append(f"已用 {days_val:,} 天 ({hours_val:,}h)")
+                    if flow_mode == "unsupported" and (flow_val is None or flow_val == 0):
+                        parts_df.append("固件不计流量")
+                    elif flow_val is not None:
+                        parts_df.append(f"{flow_label} {flow_val:,} L" if flow_val > 0 else "流量 0 L")
                     if parts_df:
                         detail_filters_out.append(
                             {
@@ -2836,6 +2877,26 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                                 "summary": " · ".join(parts_df),
                             }
                         )
+                tap_l, tap_days = role_metrics.get("tap_total", (None, None))
+                pure_l, pure_days = role_metrics.get("pure_output", (None, None))
+                if tap_l is not None and tap_l > 0 and pure_l is not None and pure_l >= 0:
+                    yield_pct = int(round(min(100.0, max(0.0, (pure_l / tap_l) * 100.0))))
+                    stat_days_candidates = [d for d in (pure_days, tap_days) if d is not None and d > 0]
+                    stat_days = min(stat_days_candidates) if stat_days_candidates else None
+                    stat_parts = [f"纯水 {pure_l:,} L", f"耗水 {tap_l:,} L", f"产水率 {yield_pct}%"]
+                    daily_pure_l: float | None = None
+                    if stat_days:
+                        daily_pure_l = round(pure_l / stat_days, 1)
+                        stat_parts.append(f"日均 {daily_pure_l:.1f} L")
+                    water_stats = {
+                        "label": f"换芯以来水量统计（近 {stat_days:,} 天）" if stat_days else "换芯以来水量统计",
+                        "summary": " · ".join(stat_parts),
+                        "pure_l": pure_l,
+                        "tap_l": tap_l,
+                        "yield_pct": yield_pct,
+                        "days": stat_days,
+                        "daily_pure_l": daily_pure_l,
+                    }
 
             devices_out.append(
                 {
@@ -2848,6 +2909,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     "water_grade": water_grade,
                     "tds_out": int(round(tds_out_num)) if tds_out_num is not None else None,
                     "tds_in": int(round(tds_in_num)) if tds_in_num is not None else None,
+                    "water_stats": water_stats,
                     "filters": filters_out,
                     "detail_filters": detail_filters_out,
                     "sub_items": sub_items,
@@ -4217,30 +4279,23 @@ async def fetch_unifi() -> None:
                             state.wan_backfilled = True
                             try:
                                 end_ms = int(time.time() * 1000)
-                                start_ms = end_ms - 3600 * 1000
-                                rep_url = f"{base_url}{api_prefix}/api/s/{site}/stat/report/5minutes.site"
-                                req_headers_rep = {**req_headers, "Content-Type": "application/json"}
-                                rr = await uclient.post(
-                                    rep_url,
-                                    cookies=cookies,
-                                    headers=req_headers_rep,
-                                    json={"attrs": ["wan-rx_bytes", "wan-tx_bytes", "time"], "start": start_ms, "end": end_ms},
-                                    timeout=5.0,
+                                rep_rows = await _post_unifi_report(
+                                    uclient, base_url, api_prefix, site, cookies, csrf,
+                                    "5minutes.site", ["wan-rx_bytes", "wan-tx_bytes", "time"],
+                                    end_ms - 3600 * 1000, end_ms, timeout=5.0,
                                 )
-                                if rr.status_code == 200:
-                                    rep_rows = sorted((rr.json() or {}).get("data") or [], key=lambda x: x.get("time", 0))
-                                    if rep_rows:
-                                        state.wan_rx_history.clear()
-                                        state.wan_tx_history.clear()
-                                        state.wan_ts_history.clear()
-                                        for row in rep_rows:
-                                            ts_ms = int(row.get("time") or 0)
-                                            hm = datetime.fromtimestamp(ts_ms / 1000.0, TZ_CN).strftime("%H:%M") if ts_ms else "--:--"
-                                            rx_mbps = round(max(0.0, float(row.get("wan-rx_bytes") or 0) * 8.0 / 300.0 / 1_000_000.0), 3)
-                                            tx_mbps = round(max(0.0, float(row.get("wan-tx_bytes") or 0) * 8.0 / 300.0 / 1_000_000.0), 3)
-                                            state.wan_rx_history.append(rx_mbps)
-                                            state.wan_tx_history.append(tx_mbps)
-                                            state.wan_ts_history.append(hm)
+                                if rep_rows:
+                                    state.wan_rx_history.clear()
+                                    state.wan_tx_history.clear()
+                                    state.wan_ts_history.clear()
+                                    for row in rep_rows:
+                                        ts_ms = int(row.get("time") or 0)
+                                        hm = datetime.fromtimestamp(ts_ms / 1000.0, TZ_CN).strftime("%H:%M") if ts_ms else "--:--"
+                                        rx_mbps = round(max(0.0, float(row.get("wan-rx_bytes") or 0) * 8.0 / 300.0 / 1_000_000.0), 3)
+                                        tx_mbps = round(max(0.0, float(row.get("wan-tx_bytes") or 0) * 8.0 / 300.0 / 1_000_000.0), 3)
+                                        state.wan_rx_history.append(rx_mbps)
+                                        state.wan_tx_history.append(tx_mbps)
+                                        state.wan_ts_history.append(hm)
                             except Exception as exc:
                                 logger.debug("UniFi 5分钟历史回填跳过: %s", exc)
                     break
@@ -4260,6 +4315,10 @@ async def fetch_unifi() -> None:
         wan_rx_bytes = 0.0
         wan_tx_bytes = 0.0
         wan_latency_ms = None
+        wan_ip = ""
+        wan_gateway = ""
+        wan_uptime_s: int | None = None
+        wan_drops: int | None = None
         wifi_clients = 0
         lan_clients = 0
         if r_health is not None and r_health.status_code == 200:
@@ -4272,6 +4331,11 @@ async def fetch_unifi() -> None:
                     if sub_item.get("tx_bytes-r") is not None:
                         wan_tx_bytes = float(sub_item.get("tx_bytes-r") or 0)
                         wan_tx = _format_rate_bps(wan_tx_bytes)
+                    if sub_item.get("wan_ip"):
+                        wan_ip = str(sub_item.get("wan_ip")).strip()
+                    gws = sub_item.get("gateways") or []
+                    if isinstance(gws, list) and gws:
+                        wan_gateway = str(gws[0]).strip()
                     lat_v = sub_item.get("latency")
                     if lat_v is not None:
                         try:
@@ -4282,6 +4346,16 @@ async def fetch_unifi() -> None:
                     if wan_latency_ms is None and sub_item.get("latency") is not None:
                         try:
                             wan_latency_ms = int(round(float(sub_item["latency"])))
+                        except (TypeError, ValueError):
+                            pass
+                    if sub_item.get("uptime") is not None:
+                        try:
+                            wan_uptime_s = int(float(sub_item["uptime"]))
+                        except (TypeError, ValueError):
+                            pass
+                    if sub_item.get("drops") is not None:
+                        try:
+                            wan_drops = int(float(sub_item["drops"]))
                         except (TypeError, ValueError):
                             pass
                     if not wan_rx and sub_item.get("rx_bytes-r") is not None:
@@ -4405,11 +4479,23 @@ async def fetch_unifi() -> None:
 
             dev_rx_b = float(d.get("rx_bytes") or 0)
             dev_tx_b = float(d.get("tx_bytes") or 0)
+            traffic_note = ""
             if dtype in ("ugw", "udm", "uxg"):
                 wan_obj = d.get("wan1") or d.get("uplink") or {}
                 if wan_obj.get("rx_bytes") or wan_obj.get("tx_bytes"):
                     dev_rx_b = float(wan_obj.get("rx_bytes") or 0)
                     dev_tx_b = float(wan_obj.get("tx_bytes") or 0)
+                traffic_note = "WAN 累计 (开机起)"
+            elif dtype == "usw":
+                traffic_note = "上行口累计 (开机起)"
+            elif dtype == "uap":
+                ap_stat = (d.get("stat") or {}).get("ap") or {}
+                if ap_stat.get("rx_bytes") is not None or ap_stat.get("tx_bytes") is not None:
+                    # 带交换口的 AP（如 AC IW）顶层字段会叠加无线+有线造成重复计数，仅取纯无线射频流量
+                    # 并转换为终端视角：ap.tx = 终端下行(↓)，ap.rx = 终端上行(↑)
+                    dev_rx_b = float(ap_stat.get("tx_bytes") or 0)
+                    dev_tx_b = float(ap_stat.get("rx_bytes") or 0)
+                traffic_note = "无线端累计 (开机起)"
 
             devices_out.append(
                 {
@@ -4435,6 +4521,7 @@ async def fetch_unifi() -> None:
                     "poe_ports": poe_ports,
                     "rx_fmt": _format_bytes_compact(dev_rx_b, with_space=True),
                     "tx_fmt": _format_bytes_compact(dev_tx_b, with_space=True),
+                    "traffic_note": traffic_note,
                     "hero_val": hero_val,
                     "hero_label": hero_label,
                     "right_lines": right_lines[:2],
@@ -4455,17 +4542,28 @@ async def fetch_unifi() -> None:
             {k: v for k, v in item.items() if k != "order"}
             for item in devices_out[:6]
         ]
+        gw_dev = next((x for x in devices_out if x.get("type") in ("ugw", "udm", "uxg")), None)
         state.unifi_last_error = ""
         state.cache["network"] = {
             "status": "ok",
             "error": "",
             "total_clients": total_clients,
+            "wifi_clients": wifi_clients,
+            "lan_clients": lan_clients,
             "wan_rx": wan_rx or "0 Kbps",
             "wan_tx": wan_tx or "0 Kbps",
             "wan_rx_history": rx_hist,
             "wan_tx_history": tx_hist,
             "wan_ts_history": ts_hist,
             "wan_latency_ms": wan_latency_ms,
+            "wan_meta": {
+                "wan_ip": wan_ip,
+                "gateway": wan_gateway,
+                "uptime_str": _format_uptime(wan_uptime_s) if wan_uptime_s else (gw_dev.get("uptime_str") if gw_dev else ""),
+                "drops": wan_drops,
+                "gw_rx_fmt": gw_dev.get("rx_fmt", "") if gw_dev else "",
+                "gw_tx_fmt": gw_dev.get("tx_fmt", "") if gw_dev else "",
+            },
             "poe_total_w": round(poe_total_w, 1),
             "devices": clean_devices,
         }
@@ -5125,6 +5223,7 @@ def build_events_and_summary(
     ha = payload.get("home_assistant") or {}
     ha_devs = ha.get("devices") or []
     low_batt_rooms: list[str] = []
+    plug_warns: list[tuple[str, str]] = []
     for d in ha_devs:
         if d.get("type") == "rooms":
             for r in d.get("rooms") or []:
@@ -5240,6 +5339,15 @@ def build_events_and_summary(
                     }
                 )
 
+        elif dtype == "plug":
+            if d.get("warn") and d.get("warn_reason"):
+                plug_warns.append((d.get("name", "插座"), d["warn_reason"]))
+
+        elif dtype == "plugs":
+            for it in d.get("items") or []:
+                if it.get("warn") and it.get("warn_reason"):
+                    plug_warns.append((it.get("name", "插座"), it["warn_reason"]))
+
         elif dtype == "standard" and d.get("sub_items"):
             co2_v: float | None = None
             pm25_v: float | None = None
@@ -5282,6 +5390,20 @@ def build_events_and_summary(
                 "headline": " · ".join(low_batt_rooms),
                 "detail": "请准备纽扣电池更换",
                 "badge": "P1 · 低电量",
+            }
+        )
+
+    if plug_warns:
+        events.append(
+            {
+                "id": "plug_power_warn",
+                "priority": "P1",
+                "level": "warn",
+                "takeover": "focus",
+                "title": "关键插座供电异常",
+                "headline": " · ".join(f"{n}({r.split('，')[0]})" for n, r in plug_warns[:3]),
+                "detail": "；".join(f"{n}：{r}" for n, r in plug_warns[:3]),
+                "badge": "P1 · 供电异常",
             }
         )
 
@@ -5421,11 +5543,32 @@ async def lifespan(_: FastAPI):
             state.http_client = None
 
 
+class SelectiveGZipMiddleware:
+    """仅对文本/JSON/SVG 等可压缩响应启用 GZip，跳过字体 WOFF2 与图片代理以节省 NAS CPU"""
+
+    def __init__(self, app: Any, minimum_size: int = 1024, compresslevel: int = 5) -> None:
+        self.app = app
+        self.gzip_app = GZipMiddleware(app, minimum_size=minimum_size, compresslevel=compresslevel)
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") == "http":
+            path = str(scope.get("path", ""))
+            if path.startswith("/fonts/") or path.startswith("/api/photo/"):
+                await self.app(scope, receive, send)
+                return
+        await self.gzip_app(scope, receive, send)
+
+
 app = FastAPI(title="BOE E1s Dashboard", lifespan=lifespan)
+app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024, compresslevel=5)
 
 
 @app.get("/api/dashboard")
-async def get_dashboard(simulate: str = "") -> dict[str, Any]:
+async def get_dashboard(
+    simulate: str = "",
+    profile: str = "",
+    lite: bool = False,
+) -> dict[str, Any]:
     now = datetime.now(TZ_CN)
     ui_defaults = {
         "day_start": "07:00",
@@ -5437,13 +5580,16 @@ async def get_dashboard(simulate: str = "") -> dict[str, Any]:
         "frame_brief_seconds": 15,
     }
     ui_merged = {**ui_defaults, **(state.config.get("ui") or {})}
+    prof = profile.strip().lower()
     payload = {
         "updated_at": state.updated_at,
         "ui": ui_merged,
-        "daily_note": build_daily_note(now),
+        "daily_note": build_daily_note(now, include_quotes=not lite),
         "quick_links": build_quick_links(state.config, state.cache.get("services") or {}),
         **state.cache,
     }
+    if prof in ("web", "tv"):
+        payload.pop("photos", None)
     is_sim = bool(simulate.strip())
     if is_sim:
         payload = _apply_simulation(payload, simulate)
@@ -6465,6 +6611,243 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
         cur_w=cur_w,
         now_i=now_i,
     )
+
+
+def _format_mbps_str(mbps: float | None) -> str:
+    """将 Mbps 浮点速率格式化为 Kbps/Mbps 可读字符串"""
+    if mbps is None or mbps < 0:
+        return "--"
+    if mbps >= 100.0:
+        return f"{int(round(mbps))} Mbps"
+    if mbps >= 1.0:
+        return f"{mbps:.2f} Mbps" if mbps < 10.0 else f"{mbps:.1f} Mbps"
+    return f"{int(round(mbps * 1000.0))} Kbps"
+
+
+async def _post_unifi_report(
+    uclient: httpx.AsyncClient,
+    base_url: str,
+    api_prefix: str,
+    site: str,
+    cookies: dict[str, str],
+    csrf: str,
+    endpoint: str,
+    attrs: list[str],
+    start_ms: int,
+    end_ms: int,
+    timeout: float = 6.0,
+) -> list[dict[str, Any]] | None:
+    """向 UniFi stat/report/* 发起单次 POST 查询；遇 401/403 返回 None 以便调用方触发重登"""
+    req_headers = {"Content-Type": "application/json"}
+    if csrf:
+        req_headers["X-Csrf-Token"] = csrf
+    rep_url = f"{base_url}{api_prefix}/api/s/{site}/stat/report/{endpoint}"
+    rr = await uclient.post(
+        rep_url,
+        cookies=cookies,
+        headers=req_headers,
+        json={"attrs": attrs, "start": start_ms, "end": end_ms},
+        timeout=timeout,
+    )
+    if rr.status_code in (401, 403):
+        return None
+    if rr.status_code == 200:
+        rows = (rr.json() or {}).get("data") or []
+        return sorted(rows, key=lambda x: x.get("time", 0))
+    return []
+
+
+async def _fetch_unifi_report_rows(
+    endpoint: str,
+    attrs: list[str],
+    start_ms: int,
+    end_ms: int,
+) -> list[dict[str, Any]]:
+    """复用 UniFi 会话拉取 stat/report/* 历史报表数据（支持 401/403 自动重登与异常降级）"""
+    u_cfg = state.config.get("unifi", {}) or {}
+    base_url = str(u_cfg.get("url", "")).strip().rstrip("/")
+    username = str(u_cfg.get("username", "")).strip()
+    password = str(u_cfg.get("password", "")).strip()
+    site = str(u_cfg.get("site", "default")).strip() or "default"
+    if not (base_url and username and password):
+        return []
+    try:
+        async with httpx.AsyncClient(verify=False, follow_redirects=False) as uclient:
+            for attempt in range(2):
+                if attempt == 1:
+                    state.unifi_cookies = {}
+                cookies, csrf, api_prefix, _ = await _ensure_unifi_session(
+                    base_url, username, password, force_refresh=(attempt == 1)
+                )
+                if not cookies:
+                    break
+                rows = await _post_unifi_report(
+                    uclient, base_url, api_prefix, site, cookies, csrf,
+                    endpoint, attrs, start_ms, end_ms,
+                )
+                if rows is None:
+                    continue
+                return rows
+    except Exception as exc:
+        logger.warning("UniFi 报表 %s 拉取异常: %s", endpoint, exc)
+    return []
+
+
+@app.get("/api/wan_history")
+async def get_wan_history(range: str = "1h") -> dict[str, Any]:
+    """查询 UniFi WAN 流量与历史报表详情（1h / 24h / 7d / 30d），供 WAN 流量详情弹窗展示"""
+    rng = str(range or "1h").strip().lower()
+    if rng not in ("1h", "24h", "7d", "30d"):
+        rng = "1h"
+
+    net = state.cache.get("network") or {}
+    wan_meta = dict(net.get("wan_meta") or {})
+    wan_meta["wan_rx"] = net.get("wan_rx", "0 Kbps")
+    wan_meta["wan_tx"] = net.get("wan_tx", "0 Kbps")
+    wan_meta["wan_latency_ms"] = net.get("wan_latency_ms")
+    wan_meta["total_clients"] = net.get("total_clients", 0)
+    wan_meta["wifi_clients"] = net.get("wifi_clients", 0)
+    wan_meta["lan_clients"] = net.get("lan_clients", 0)
+
+    now_t = time.time()
+    if rng != "1h":
+        cached = state.wan_report_cache.get(rng)
+        if cached and (now_t - cached[0]) < 60.0:
+            payload = dict(cached[1])
+            payload["wan_meta"] = wan_meta
+            return payload
+
+    if rng == "1h":
+        rx_arr = list(net.get("wan_rx_history") or state.wan_rx_history or [])
+        tx_arr = list(net.get("wan_tx_history") or state.wan_tx_history or [])
+        ts_arr = list(net.get("wan_ts_history") or state.wan_ts_history or [])
+        n = min(len(rx_arr), len(tx_arr), len(ts_arr))
+        series: list[dict[str, Any]] = [
+            {
+                "label": str(ts_arr[i]),
+                "rx": round(float(rx_arr[i]), 2),
+                "tx": round(float(tx_arr[i]), 2),
+            }
+            for i in range(n)
+        ]
+        if series:
+            pk_rx = max(series, key=lambda x: x["rx"])
+            pk_tx = max(series, key=lambda x: x["tx"])
+            avg_rx = sum(x["rx"] for x in series) / len(series)
+            avg_tx = sum(x["tx"] for x in series) / len(series)
+            lat_txt = f"延迟 {wan_meta['wan_latency_ms']} ms" if wan_meta.get("wan_latency_ms") is not None else "实时采样"
+            cards = [
+                {"k": "当前速率", "v": f"↓{net.get('wan_rx', '0 Kbps')}", "s": f"↑{net.get('wan_tx', '0 Kbps')} · {lat_txt}"},
+                {"k": "1h 下载峰值", "v": _format_mbps_str(pk_rx["rx"]), "s": f"出现于 {pk_rx['label']}"},
+                {"k": "1h 上传峰值", "v": _format_mbps_str(pk_tx["tx"]), "s": f"出现于 {pk_tx['label']}"},
+                {"k": "1h 平均速率", "v": f"↓{_format_mbps_str(avg_rx)}", "s": f"↑{_format_mbps_str(avg_tx)} · {len(series)} 点"},
+            ]
+        else:
+            cards = [
+                {"k": "当前速率", "v": f"↓{net.get('wan_rx', '0 Kbps')}", "s": f"↑{net.get('wan_tx', '0 Kbps')}"},
+                {"k": "1h 下载峰值", "v": "--", "s": "暂无样本"},
+                {"k": "1h 上传峰值", "v": "--", "s": "暂无样本"},
+                {"k": "1h 平均速率", "v": "--", "s": "等待采集中"},
+            ]
+        return {
+            "range": rng,
+            "mode": "rate",
+            "unit": "Mbps",
+            "subtitle": "实时速率采样 (10秒/次 · 内存保留近 1 小时)",
+            "summary_cards": cards,
+            "series": series,
+            "wan_meta": wan_meta,
+        }
+
+    end_ms = int(now_t * 1000)
+    span_hours = 24 if rng == "24h" else (7 * 24 if rng == "7d" else 30 * 24)
+    start_ms = end_ms - span_hours * 3600 * 1000
+    endpoint = "hourly.site" if rng == "24h" else "daily.site"
+    rows = await _fetch_unifi_report_rows(
+        endpoint=endpoint,
+        attrs=["wan-rx_bytes", "wan-tx_bytes", "num_sta", "time"],
+        start_ms=start_ms,
+        end_ms=end_ms,
+    )
+
+    raw_items: list[tuple[int, float, float]] = []
+    for row in rows:
+        ts_ms = int(row.get("time") or 0)
+        rx_b = max(0.0, float(row.get("wan-rx_bytes") or 0))
+        tx_b = max(0.0, float(row.get("wan-tx_bytes") or 0))
+        if ts_ms > 0:
+            raw_items.append((ts_ms, rx_b, tx_b))
+
+    max_b = max([max(rx_b, tx_b) for _, rx_b, tx_b in raw_items] or [0.0])
+    use_gb = max_b >= (1024.0 ** 3)
+    divisor = (1024.0 ** 3) if use_gb else (1024.0 ** 2)
+    unit_lbl = "GB" if use_gb else "MB"
+
+    series_vol: list[dict[str, Any]] = []
+    for ts_ms, rx_b, tx_b in raw_items:
+        dt = datetime.fromtimestamp(ts_ms / 1000.0, TZ_CN)
+        lbl = dt.strftime("%H:00") if rng == "24h" else dt.strftime("%m-%d")
+        item: dict[str, Any] = {
+            "label": lbl,
+            "rx": round(rx_b / divisor, 2),
+            "tx": round(tx_b / divisor, 2),
+            "rx_fmt": _format_bytes_compact(rx_b, with_space=True) or "0 MB",
+            "tx_fmt": _format_bytes_compact(tx_b, with_space=True) or "0 MB",
+            "total_fmt": _format_bytes_compact(rx_b + tx_b, with_space=True) or "0 MB",
+        }
+        if rng == "24h":
+            item["rx_mbps"] = round(rx_b * 8.0 / 3600.0 / 1_000_000.0, 2)
+            item["tx_mbps"] = round(tx_b * 8.0 / 3600.0 / 1_000_000.0, 2)
+        series_vol.append(item)
+
+    sum_rx = sum(x[1] for x in raw_items)
+    sum_tx = sum(x[2] for x in raw_items)
+    sum_all = sum_rx + sum_tx
+    if raw_items:
+        pk_item = max(raw_items, key=lambda x: x[1] + x[2])
+        pk_dt = datetime.fromtimestamp(pk_item[0] / 1000.0, TZ_CN)
+        pk_lbl = pk_dt.strftime("%m-%d %H:00") if rng == "24h" else pk_dt.strftime("%m-%d")
+        cnt = len(raw_items)
+        if rng == "24h":
+            avg_rx_mbps = _format_mbps_str(sum_rx * 8.0 / (cnt * 3600.0) / 1_000_000.0)
+            avg_tx_mbps = _format_mbps_str(sum_tx * 8.0 / (cnt * 3600.0) / 1_000_000.0)
+            cards = [
+                {"k": "24h 总下载", "v": _format_bytes_compact(sum_rx, True) or "0 MB", "s": f"均速 {avg_rx_mbps}"},
+                {"k": "24h 总上传", "v": _format_bytes_compact(sum_tx, True) or "0 MB", "s": f"均速 {avg_tx_mbps}"},
+                {"k": "峰值时段流量", "v": _format_bytes_compact(pk_item[1] + pk_item[2], True) or "0 MB", "s": f"{pk_lbl} (↓{_format_bytes_compact(pk_item[1])})"},
+                {"k": "24h 总吞吐", "v": _format_bytes_compact(sum_all, True) or "0 MB", "s": f"共 {cnt} 小时数据"},
+            ]
+        else:
+            days_lbl = "7天" if rng == "7d" else "30天"
+            cards = [
+                {"k": f"{days_lbl}总下载", "v": _format_bytes_compact(sum_rx, True) or "0 MB", "s": f"日均 {_format_bytes_compact(sum_rx / cnt, True) or '0 MB'}"},
+                {"k": f"{days_lbl}总上传", "v": _format_bytes_compact(sum_tx, True) or "0 MB", "s": f"日均 {_format_bytes_compact(sum_tx / cnt, True) or '0 MB'}"},
+                {"k": "单日峰值流量", "v": _format_bytes_compact(pk_item[1] + pk_item[2], True) or "0 MB", "s": f"{pk_lbl} (↓{_format_bytes_compact(pk_item[1])} · ↑{_format_bytes_compact(pk_item[2])})"},
+                {"k": f"{days_lbl}总吞吐", "v": _format_bytes_compact(sum_all, True) or "0 MB", "s": f"日均 {_format_bytes_compact(sum_all / cnt, True) or '0 MB'}"},
+            ]
+    else:
+        cards = [
+            {"k": "总下载", "v": "--", "s": "暂无报表"},
+            {"k": "总上传", "v": "--", "s": "暂无报表"},
+            {"k": "峰值流量", "v": "--", "s": "--"},
+            {"k": "总吞吐", "v": "--", "s": "UniFi 报表未返回数据"},
+        ]
+
+    payload_out: dict[str, Any] = {
+        "range": rng,
+        "mode": "volume",
+        "unit": unit_lbl,
+        "subtitle": (
+            "UniFi 控制器按小时统计 (跨重启持久化)"
+            if rng == "24h"
+            else f"UniFi 控制器按日统计 (近 {'7' if rng == '7d' else '30'} 天 · 跨重启持久化)"
+        ),
+        "summary_cards": cards,
+        "series": series_vol,
+        "wan_meta": wan_meta,
+    }
+    state.wan_report_cache[rng] = (now_t, payload_out)
+    return payload_out
 
 
 @app.get("/api/discover/weather")
