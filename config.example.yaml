@@ -7,8 +7,6 @@ ui:
   sleep_start: "23:00"                     # 切换纯黑极简助眠休息屏时间
   sleep_title: "夜深了，该准备休息了"
   sleep_title_late: "已经很晚了，早点睡吧"   # 23:30 后自动切换
-  frame_brief_every_photos: 4              # BOE画屏每轮播几张照片插播一次家居简报 (0关闭)
-  frame_brief_seconds: 15                  # 简报停留秒数
 
 # 情境接管告警阈值（用于 TV / Frame 大字自动提醒）
 alerts:
@@ -167,7 +165,8 @@ home_assistant:
           energy_entity: "sensor.xiaomi_plug_1_energy"
           switch_entity: "switch.xiaomi_plug_1"
           active_above: 0.2
-          stale_minutes: 45   # 可选：活跃功率超 N 分钟无任何上报自动判离线（防 Zigbee 拔电僵尸读数，0 表示关闭）
+          stale_minutes: 45        # 可选：带载活跃功率超 N 分钟无上报自动判离线（防 Zigbee 拔电僵尸读数，0 关闭）
+          idle_stale_minutes: 90   # 可选：空载/待机超 N 分钟无任何上报自动判离线（避开小米 Zigbee ~60 分钟心跳，0 关闭）
         - name: "米家 2"
           short_name: "米家2"
           entity: ""   # 未接入时留空，卡片自动灰显 -- 占位，弹窗自动跳过

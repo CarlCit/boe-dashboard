@@ -146,6 +146,23 @@ def _record_plug_power_samples_db(rows: list[tuple[str, int, float]]) -> None:
         logger.warning("写入插座功率历史库失败: %s: %s", type(exc).__name__, exc)
 
 
+def _purge_plug_power_after_db(entity_id: str, cutoff_ts: int) -> int | None:
+    """回溯清理指定插座在最后一次真实上报时间之后写入的僵尸采样点；异常时返回 None 以便后续重试"""
+    ent = str(entity_id or "").strip()
+    if not ent or cutoff_ts <= 0:
+        return 0
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            cur = conn.execute(
+                "DELETE FROM plug_power_samples WHERE entity = ? AND ts > ?",
+                (ent, int(cutoff_ts)),
+            )
+            return int(cur.rowcount or 0)
+    except Exception as exc:
+        logger.warning("回溯清理插座僵尸采样点失败: %s: %s", type(exc).__name__, exc)
+        return None
+
+
 def _prune_old_power_samples(keep_days: int = 7) -> None:
     cutoff = int(time.time()) - keep_days * 86400
     try:
@@ -545,6 +562,7 @@ class DashboardState:
         self.plug_power_history: dict[str, deque[tuple[int, float]]] = {}
         self.plug_power_hist_ts: dict[str, float] = {}
         self.plug_zero_since: dict[str, float] = {}
+        self.plug_stale_purged: dict[str, int] = {}
         self.plug_backfilled: set[tuple[str, str]] = set()
         self.wan_rx_history: deque[float] = deque(maxlen=120)
         self.wan_tx_history: deque[float] = deque(maxlen=120)
@@ -753,6 +771,29 @@ def _record_plug_power_point(entity_id: str, val: float) -> None:
     mem_cutoff = now_i - 4500
     while len(q) > 2 and q[0][0] < mem_cutoff:
         q.popleft()
+
+
+def _purge_plug_power_after(entity_id: str, cutoff_ts: int) -> None:
+    """插座判定离线后，按 cutoff_ts 一次性回溯清理 SQLite 与内存中的僵尸采样点"""
+    ent = str(entity_id or "").strip()
+    if not ent or cutoff_ts <= 0:
+        return
+    cutoff_i = int(cutoff_ts)
+    if state.plug_stale_purged.get(ent) == cutoff_i:
+        return
+    deleted = _purge_plug_power_after_db(ent, cutoff_i)
+    q = state.plug_power_history.get(ent)
+    if q is not None:
+        cleaned = [(t, w) for t, w in q if t <= cutoff_i]
+        state.plug_power_history[ent] = deque(cleaned, maxlen=420)
+        if cleaned:
+            state.plug_power_hist_ts[ent] = float(cleaned[-1][0])
+        else:
+            state.plug_power_hist_ts.pop(ent, None)
+    if deleted is not None:
+        state.plug_stale_purged[ent] = cutoff_i
+        if deleted > 0:
+            logger.info("已回溯清理插座 %s 离线后的 %d 条僵尸采样点 (cutoff=%d)", ent, deleted, cutoff_i)
 
 
 def _record_wan_rate(rx_mbps: float, tx_mbps: float) -> tuple[list[float], list[float], list[str]]:
@@ -1915,11 +1956,10 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
     def _valid(st: dict[str, Any] | None) -> bool:
         return bool(st and st.get("state") not in (None, "", "unavailable", "unknown"))
 
-    def _ha_state_age_seconds(st: dict[str, Any] | None, now_ts: float | None = None) -> float | None:
-        """计算 HA 实体最近一次上报（last_reported / last_updated / last_changed）距今的秒数"""
+    def _ha_state_reported_ts(st: dict[str, Any] | None) -> float | None:
+        """提取 HA 实体最近一次上报（last_reported / last_updated / last_changed）的 Unix 时间戳"""
         if not isinstance(st, dict):
             return None
-        now_v = now_ts if now_ts is not None else time.time()
         for key in ("last_reported", "last_updated", "last_changed"):
             raw_ts = st.get(key)
             if not raw_ts:
@@ -1928,7 +1968,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 dt = datetime.fromisoformat(str(raw_ts).strip().replace("Z", "+00:00"))
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=timezone.utc)
-                return max(0.0, now_v - dt.timestamp())
+                return dt.timestamp()
             except (TypeError, ValueError):
                 continue
         return None
@@ -1942,6 +1982,11 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         if hours < 24:
             return f"{hours} 小时" if rem_mins < 5 else f"{hours} 小时 {rem_mins} 分"
         return f"{hours // 24} 天"
+
+    def _format_report_age(seconds: float) -> str:
+        if seconds < 60:
+            return "刚刚"
+        return f"{_format_stale_age(seconds)}前"
 
     try:
         power_ent = str(ha_cfg.get("power_entity", "")).strip()
@@ -2522,41 +2567,60 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         warn_zero_hours = max(0.0, float(p_cfg.get("warn_zero_hours") or 0.0))
                     except (TypeError, ValueError):
                         warn_zero_hours = 0.0
-                    raw_stale_min = p_cfg.get("stale_minutes")
-                    if raw_stale_min in (None, ""):
-                        stale_minutes = 45.0
-                    elif raw_stale_min is False:
-                        stale_minutes = 0.0
-                    else:
+                    def _parse_stale_min(raw_val: Any, default_val: float) -> float:
+                        if raw_val in (None, ""):
+                            return default_val
+                        if raw_val is False:
+                            return 0.0
                         try:
-                            stale_minutes = float(raw_stale_min)
+                            return max(0.0, float(raw_val))
                         except (TypeError, ValueError):
-                            stale_minutes = 45.0
-                    ages = [
-                        age
-                        for age in (
-                            _ha_state_age_seconds(p_raw),
-                            _ha_state_age_seconds(sw_raw),
-                            _ha_state_age_seconds(en_raw),
-                        )
-                        if age is not None
+                            return default_val
+
+                    stale_minutes = _parse_stale_min(p_cfg.get("stale_minutes"), 45.0)
+                    idle_stale_minutes = _parse_stale_min(p_cfg.get("idle_stale_minutes"), 90.0)
+
+                    reported_ts_list = [
+                        ts_v
+                        for st in (p_raw, sw_raw, en_raw)
+                        if _valid(st)
+                        for ts_v in (_ha_state_reported_ts(st),)
+                        if ts_v is not None
                     ]
-                    freshest_age = min(ages) if ages else None
-                    # 防僵尸读数：当功率仍显示处于活跃负载 (>= active_above)，但关联实体长时间未刷新任何上报时，视为已拔电/离线
+                    freshest_ts = max(reported_ts_list) if reported_ts_list else None
+                    freshest_age = max(0.0, now_ts - freshest_ts) if freshest_ts is not None else None
+                    last_reported_str = ""
+                    last_reported_age = ""
+                    if freshest_ts is not None:
+                        rep_dt = datetime.fromtimestamp(freshest_ts, tz=TZ_CN)
+                        now_cn_dt = datetime.fromtimestamp(now_ts, tz=TZ_CN)
+                        last_reported_str = (
+                            rep_dt.strftime("%H:%M")
+                            if rep_dt.date() == now_cn_dt.date()
+                            else rep_dt.strftime("%m-%d %H:%M")
+                        )
+                        last_reported_age = _format_report_age(freshest_age or 0.0)
+
+                    # 双阈值防僵尸读数：带载 (>= active_above) 超 stale_minutes(默认45分) 或空载/待机/半僵死超 idle_stale_minutes(默认90分) 均判离线
+                    is_active_reading = p_num is not None and p_num >= active_above
+                    has_readable_state = (p_num is not None) or (sw_state in ("on", "off"))
+                    effective_stale_min = stale_minutes if is_active_reading else idle_stale_minutes
                     is_stale = bool(
-                        stale_minutes > 0
-                        and p_num is not None
-                        and p_num >= active_above
+                        effective_stale_min > 0
+                        and has_readable_state
                         and freshest_age is not None
-                        and freshest_age >= stale_minutes * 60.0
+                        and freshest_age >= effective_stale_min * 60.0
                     )
                     if is_stale:
                         state.plug_zero_since.pop(plug_ent_id, None)
+                        if plug_ent_id and freshest_ts is not None:
+                            _purge_plug_power_after(plug_ent_id, int(freshest_ts) + 60)
                         stale_age_txt = _format_stale_age(freshest_age or 0.0)
-                        sub_parts_stale = [f"超 {stale_age_txt}未上报"]
+                        stale_age_label = f"超 {stale_age_txt}未上报"
+                        sub_parts_stale = [stale_age_label]
                         if en_str:
                             sub_parts_stale.append(en_str)
-                        stale_warn_reason = f"超 {stale_age_txt}未上报，请检查供电与连接" if warn_off else ""
+                        stale_warn_reason = f"{stale_age_label}，请检查供电与连接" if warn_off else ""
                         return {
                             "type": "plug",
                             "name": p_name,
@@ -2574,8 +2638,14 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             "warn": warn_off,
                             "warn_reason": stale_warn_reason,
                             "stale": True,
+                            "offline": True,
+                            "last_reported_ts": int(freshest_ts) if freshest_ts is not None else None,
+                            "last_reported_str": last_reported_str,
+                            "last_reported_age": stale_age_label,
                             "alert_level": "warn" if warn_off else "",
                         }
+                    if plug_ent_id and freshest_ts is not None:
+                        state.plug_stale_purged.pop(plug_ent_id, None)
                     if p_num is not None and plug_ent_id:
                         _record_plug_power_point(plug_ent_id, p_num)
                     is_working = p_num is not None and p_num >= active_above
@@ -2601,7 +2671,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                                     warn_reason = f"功率持续低于 {active_above:g} W 已超 {zero_elapsed / 3600.0:.1f} 小时，请检查是否异常停机"
                         else:
                             state.plug_zero_since.pop(plug_ent_id, None)
-                    if p_num is None and sw_state in ("", "unavailable", "unknown"):
+                    is_ha_offline = p_num is None and sw_state in ("", "unavailable", "unknown")
+                    if is_ha_offline:
                         main_text = "离线"
                         power_short = "离线"
                     elif sw_state == "off" and (p_num is None or p_num < active_above):
@@ -2643,6 +2714,11 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "active": is_working,
                         "warn": is_plug_warn,
                         "warn_reason": warn_reason,
+                        "stale": False,
+                        "offline": is_ha_offline,
+                        "last_reported_ts": int(freshest_ts) if freshest_ts is not None else None,
+                        "last_reported_str": last_reported_str,
+                        "last_reported_age": last_reported_age,
                         "alert_level": "warn" if is_plug_warn else "",
                     }
 
@@ -5576,8 +5652,6 @@ async def get_dashboard(
         "sleep_start": "23:00",
         "sleep_title": "夜深了，该准备休息了",
         "sleep_title_late": "已经很晚了，早点睡吧",
-        "frame_brief_every_photos": 0,
-        "frame_brief_seconds": 15,
     }
     ui_merged = {**ui_defaults, **(state.config.get("ui") or {})}
     prof = profile.strip().lower()
@@ -6335,7 +6409,11 @@ def _find_plug_config(name: str = "") -> tuple[str, str]:
     return "", ""
 
 
-async def _backfill_plug_power_from_ha(entity_id: str, range_sec: int) -> list[tuple[int, float]]:
+async def _backfill_plug_power_from_ha(
+    entity_id: str,
+    range_sec: int,
+    max_ts: int | None = None,
+) -> list[tuple[int, float]]:
     """按需从 Home Assistant recorder 回填指定时间窗内的插座功率历史并写入 SQLite"""
     ha_cfg = state.config.get("home_assistant", {}) or {}
     base_url = str(ha_cfg.get("url", "")).rstrip("/")
@@ -6344,6 +6422,9 @@ async def _backfill_plug_power_from_ha(entity_id: str, range_sec: int) -> list[t
         return []
 
     now_i = int(time.time())
+    if max_ts is not None and max_ts < now_i - range_sec:
+        return []
+    upper_ts = min(now_i + 60, max_ts) if max_ts is not None else (now_i + 60)
     start_dt = datetime.now(TZ_CN) - timedelta(seconds=range_sec)
     start_iso = start_dt.isoformat(timespec="seconds")
     headers = {
@@ -6386,7 +6467,7 @@ async def _backfill_plug_power_from_ha(entity_id: str, range_sec: int) -> list[t
                                 str(lu_s).replace("Z", "+00:00")
                             ).timestamp()
                         )
-                        if now_i - range_sec - 600 <= ts_i <= now_i + 60:
+                        if now_i - range_sec - 600 <= ts_i <= upper_ts:
                             bf_rows.append((entity_id, ts_i, w_f))
                             out_pairs.append((ts_i, w_f))
                     except (TypeError, ValueError):
@@ -6416,6 +6497,9 @@ async def _backfill_plug_power_from_ha(entity_id: str, range_sec: int) -> list[t
     return out_pairs
 
 
+_PLUG_RANGE_SEC_MAP: dict[str, int] = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
+
+
 def _build_plug_power_history_payload(
     plug_name: str,
     rng: str,
@@ -6423,15 +6507,30 @@ def _build_plug_power_history_payload(
     earliest_ts: int,
     cur_w: float | None,
     now_i: int | None = None,
+    is_offline: bool = False,
+    stale_age: str = "",
 ) -> dict[str, Any]:
     """根据插座原始采样点聚合摘要与分桶序列（1h / 24h / 7d，保留 1 位小数精度与真实峰值）"""
     now_t = int(time.time()) if now_i is None else int(now_i)
     bucket_sec_map = {"1h": 15, "24h": 300, "7d": 1800}
+    gap_sec_map = {"1h": 300, "24h": 1200, "7d": 7200}
+    range_sec = _PLUG_RANGE_SEC_MAP.get(rng, 3600)
     bucket_sec = bucket_sec_map.get(rng, 15)
+    gap_sec = gap_sec_map.get(rng, 300)
 
     def _fmt_w(val: float) -> float:
         r = round(float(val), 1)
         return float(int(round(r))) if r >= 100 else r
+
+    def _resolve_current_w() -> float | None:
+        if is_offline:
+            return None
+        if cur_w is not None:
+            return _fmt_w(cur_w)
+        # 仅在冷启动尚未拉到 HA 实时缓存且最后采样极新鲜（≤120s）时兜底，绝不拿陈旧历史冒充实时功率
+        if raw_rows and (now_t - raw_rows[-1][0]) <= 120:
+            return _fmt_w(raw_rows[-1][1])
+        return None
 
     if raw_rows:
         peak_row = max(raw_rows, key=lambda x: x[1])
@@ -6440,7 +6539,7 @@ def _build_plug_power_history_payload(
         peak_dt = datetime.fromtimestamp(peak_row[0], tz=TZ_CN)
         peak_time_str = peak_dt.strftime("%H:%M:%S" if rng == "1h" else "%m-%d %H:%M")
         summary = {
-            "current_w": _fmt_w(cur_w) if cur_w is not None else _fmt_w(raw_rows[-1][1]),
+            "current_w": _resolve_current_w(),
             "peak_w": _fmt_w(peak_row[1]),
             "peak_time": peak_time_str,
             "avg_w": avg_w,
@@ -6449,7 +6548,7 @@ def _build_plug_power_history_payload(
         }
     else:
         summary = {
-            "current_w": _fmt_w(cur_w) if cur_w is not None else None,
+            "current_w": _resolve_current_w(),
             "peak_w": None,
             "peak_time": "",
             "avg_w": None,
@@ -6509,6 +6608,11 @@ def _build_plug_power_history_payload(
     return {
         "name": plug_name,
         "range": rng,
+        "offline": is_offline,
+        "stale_age": stale_age,
+        "range_start_ts": now_t - range_sec,
+        "range_end_ts": now_t,
+        "gap_sec": gap_sec,
         "persisted": DATA_DIR_PERSISTED,
         "data_dir": str(DATA_DIR),
         "accumulated_hours": span_hours,
@@ -6528,8 +6632,7 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
     if not entity_id:
         return _build_plug_power_history_payload(name or "Wi-Fi 插座", rng, [], 0, None)
 
-    range_sec_map = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
-    range_sec = range_sec_map[rng]
+    range_sec = _PLUG_RANGE_SEC_MAP[rng]
     now_i = int(time.time())
     since_ts = now_i - range_sec
 
@@ -6556,12 +6659,48 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
             logger.warning("读取插座功率历史库失败: %s", exc)
         return rows_out, min_ts
 
+    # 先获取当前实时功率与离线态（来自最新 HA 缓存，兼容 type=plug 及 type=plugs 子项）
+    cur_w: float | None = None
+    is_offline = False
+    stale_age = ""
+    last_reported_ts: int | None = None
+    ha_cache = state.cache.get("home_assistant") or {}
+    for dev in ha_cache.get("devices") or []:
+        if not isinstance(dev, dict):
+            continue
+        if dev.get("type") == "plug" and dev.get("name") == plug_name:
+            cur_w = _parse_float(dev.get("power_w"))
+            is_offline = bool(dev.get("offline") or dev.get("stale") or dev.get("main") == "离线")
+            stale_age = str(dev.get("last_reported_age") or "")
+            if dev.get("last_reported_ts") is not None:
+                last_reported_ts = int(dev["last_reported_ts"])
+            break
+        if dev.get("type") == "plugs":
+            found_sub = False
+            for it in dev.get("items") or []:
+                if isinstance(it, dict) and it.get("name") == plug_name:
+                    cur_w = _parse_float(it.get("power_w"))
+                    is_offline = bool(it.get("offline") or it.get("stale") or it.get("main") == "离线")
+                    stale_age = str(it.get("last_reported_age") or "")
+                    if it.get("last_reported_ts") is not None:
+                        last_reported_ts = int(it["last_reported_ts"])
+                    found_sub = True
+                    break
+            if found_sub:
+                break
+
+    max_valid_ts = (last_reported_ts + 60) if (is_offline and last_reported_ts) else None
     raw_rows, earliest_ts = _load_db_rows()
+    if max_valid_ts is not None:
+        raw_rows = [(t, w) for t, w in raw_rows if t <= max_valid_ts]
 
     # 若本地数据在目标时间窗内覆盖不足且尚未回填过该区间，尝试从 HA recorder 回填真实历史
+    # 若插座已确认离线且最后真实上报早于本时间窗起点，则跳过回填以防 HA 结转初始状态伪造假点
     bf_key = (entity_id, rng)
+    can_backfill_window = max_valid_ts is None or max_valid_ts >= since_ts
     need_backfill = (
-        bf_key not in state.plug_backfilled
+        can_backfill_window
+        and bf_key not in state.plug_backfilled
         and (
             len(raw_rows) < 8
             or (raw_rows and raw_rows[0][0] > since_ts + int(range_sec * 0.25))
@@ -6569,12 +6708,18 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
     )
     if need_backfill:
         state.plug_backfilled.add(bf_key)
-        bf_pairs = await _backfill_plug_power_from_ha(entity_id, range_sec)
+        bf_pairs = await _backfill_plug_power_from_ha(entity_id, range_sec, max_ts=max_valid_ts)
         if bf_pairs:
             raw_rows, earliest_ts = _load_db_rows()
+            if max_valid_ts is not None:
+                raw_rows = [(t, w) for t, w in raw_rows if t <= max_valid_ts]
             if not raw_rows:
                 raw_rows = sorted(
-                    [(t, w) for t, w in bf_pairs if t >= since_ts],
+                    [
+                        (t, w)
+                        for t, w in bf_pairs
+                        if t >= since_ts and (max_valid_ts is None or t <= max_valid_ts)
+                    ],
                     key=lambda x: x[0],
                 )
                 if raw_rows:
@@ -6582,26 +6727,13 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
 
     mem_q = state.plug_power_history.get(entity_id)
     if not raw_rows and mem_q:
-        raw_rows = [(t, w) for t, w in mem_q if t >= since_ts]
+        raw_rows = [
+            (t, w)
+            for t, w in mem_q
+            if t >= since_ts and (max_valid_ts is None or t <= max_valid_ts)
+        ]
         if mem_q and not earliest_ts:
             earliest_ts = int(mem_q[0][0])
-
-    # 获取当前实时功率（来自最新 HA 缓存，兼容 type=plug 及 type=plugs 子项）
-    cur_w: float | None = None
-    ha_cache = state.cache.get("home_assistant") or {}
-    for dev in ha_cache.get("devices") or []:
-        if not isinstance(dev, dict):
-            continue
-        if dev.get("type") == "plug" and dev.get("name") == plug_name:
-            cur_w = _parse_float(dev.get("power_w"))
-            break
-        if dev.get("type") == "plugs":
-            for it in dev.get("items") or []:
-                if isinstance(it, dict) and it.get("name") == plug_name:
-                    cur_w = _parse_float(it.get("power_w"))
-                    break
-            if cur_w is not None:
-                break
 
     return _build_plug_power_history_payload(
         plug_name=plug_name,
@@ -6610,6 +6742,8 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
         earliest_ts=earliest_ts,
         cur_w=cur_w,
         now_i=now_i,
+        is_offline=is_offline,
+        stale_age=stale_age,
     )
 
 

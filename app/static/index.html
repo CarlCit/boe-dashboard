@@ -888,8 +888,6 @@
     .frame-shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
     .frame-state-panel { display: none; width: 100%; height: 100%; }
     .frame-shell[data-fstate="gallery"] #frameGalleryView { display: block; }
-    .frame-shell[data-fstate="brief"] #frameBriefView { display: flex; }
-    .frame-shell[data-fstate="split"] #frameSplitView { display: grid; }
     .frame-shell[data-fstate="urgent"] #frameUrgentView { display: flex; }
 
     .photo-stage {
@@ -959,39 +957,6 @@
     .fg-v-item { display: inline-flex; align-items: baseline; white-space: nowrap; }
     .fg-v-k { opacity: 0.78; font-size: 15.5px; margin-right: 5px; }
     .fg-v-v { font-weight: 600; }
-
-    #frameBriefView { flex-direction: column; justify-content: space-between; padding: 24px 28px; }
-    .fb-top { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 18px; border-bottom: 1px solid var(--border-hairline); }
-    .fb-clock { display: inline-flex; align-items: center; font-family: "PingFang SC", "SF Pro Display", -apple-system, "PingFang SC Web", "Roboto", sans-serif; font-size: 86px; font-weight: 300; line-height: 0.9; letter-spacing: 0; font-variant-numeric: tabular-nums; }
-    .fb-date { font-size: 22px; color: var(--text-secondary); margin-top: 8px; }
-    .fb-weather-box { text-align: right; }
-    .fb-w-main { font-size: 46px; font-weight: 300; }
-    .fb-w-sub { font-size: 19px; color: var(--text-secondary); margin-top: 4px; }
-    .fb-grid { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 20px; flex: 1; margin: 22px 0; min-height: 0; }
-    .fb-card { padding: 24px 26px; border-radius: 20px; background: var(--bg-card); border: 1px solid var(--border-hairline); display: flex; flex-direction: column; justify-content: space-between; }
-    .fb-card-title { font-size: 18px; font-weight: 600; color: var(--text-muted); letter-spacing: 1px; }
-    .fb-big { font-size: 54px; font-weight: 600; line-height: 1.05; margin: 10px 0; }
-    .fb-list { display: flex; flex-direction: column; }
-    .fb-list > * + * { margin-top: 12px; }
-    .fb-row { display: flex; justify-content: space-between; align-items: center; font-size: 21px; }
-    .fb-quote { font-family: "Songti SC", "STSong", serif; font-size: 26px; line-height: 1.5; color: var(--text-primary); }
-    .fb-footer { display: flex; justify-content: space-between; align-items: center; padding: 14px 22px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-hairline); font-size: 18px; color: var(--text-secondary); }
-
-    #frameSplitView { grid-template-columns: 45fr 55fr; gap: 0; }
-    .fs-right { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; padding: 20px 24px; }
-    .fs-right > * + * { margin-top: 16px; }
-    .fs-events-wrap { display: flex; flex-direction: column; flex: 1.25; min-height: 0; }
-    .fs-events-wrap > * + * { margin-top: 14px; }
-    .fs-ev-card {
-      flex: 1; padding: 26px 30px; border-radius: 20px; background: var(--bg-card);
-      border: 2px solid var(--border-hairline); display: flex; flex-direction: column; justify-content: center;
-    }
-    .fs-ev-card.lv-ok { background: var(--status-ok-bg); border-color: var(--status-ok); }
-    .fs-ev-card.lv-warn { background: var(--status-warn-bg); border-color: var(--status-warn); }
-    .fs-ev-card.lv-err { background: var(--status-err-bg); border-color: var(--status-err); }
-    .fs-ev-badge { font-size: 18px; font-weight: 600; color: var(--text-secondary); margin-bottom: 10px; }
-    .fs-ev-title { font-size: 50px; font-weight: 700; line-height: 1.15; }
-    .fs-ev-sub { font-size: 25px; color: var(--text-secondary); margin-top: 10px; }
 
     @keyframes framePulseErr {
       0%, 100% { box-shadow: 0 0 0 0 rgba(217, 56, 41, 0.34), 0 18px 48px rgba(217, 56, 41, 0.16); }
@@ -1262,23 +1227,6 @@
     html.native-720p .fg-v-row { font-size: 14px; }
     html.native-720p .fg-v-row > * + * { margin-left: 11px; }
     html.native-720p .fg-v-k { font-size: 12.5px; }
-    html.native-720p #frameBriefView { padding: 16px 20px; }
-    html.native-720p .fb-clock { font-size: 58px; }
-    html.native-720p .fb-date { font-size: 16px; }
-    html.native-720p .fb-w-main { font-size: 32px; }
-    html.native-720p .fb-w-sub { font-size: 14px; }
-    html.native-720p .fb-grid { gap: 12px; margin: 14px 0; }
-    html.native-720p .fb-card { padding: 14px 16px; border-radius: 14px; }
-    html.native-720p .fb-card-title { font-size: 14px; }
-    html.native-720p .fb-big { font-size: 36px; margin: 6px 0; }
-    html.native-720p .fb-row { font-size: 15px; }
-    html.native-720p .fb-quote { font-size: 19px; }
-    html.native-720p .fb-footer { padding: 9px 14px; font-size: 14px; }
-    html.native-720p .fs-right { padding: 14px 16px; }
-    html.native-720p .fs-ev-card { padding: 16px 20px; border-radius: 14px; }
-    html.native-720p .fs-ev-badge { font-size: 14px; }
-    html.native-720p .fs-ev-title { font-size: 34px; }
-    html.native-720p .fs-ev-sub { font-size: 18px; }
     html.native-720p #frameUrgentView { padding: 14px 18px; }
     html.native-720p .fu-card { padding: 24px 32px; border-radius: 18px; }
     html.native-720p .fu-card-h { font-size: 48px; }
@@ -1623,39 +1571,6 @@
         </div>
       </section>
 
-      <section class="frame-state-panel" id="frameBriefView">
-        <div class="fb-top">
-          <div>
-            <div class="fb-clock" id="fbClock">--:--</div>
-            <div class="fb-date" id="fbDate">--月--日</div>
-          </div>
-          <div class="fb-weather-box">
-            <div class="fb-w-main" id="fbWeatherMain">--°</div>
-            <div class="fb-w-sub" id="fbWeatherSub">明日预报加载中</div>
-          </div>
-        </div>
-        <div class="fb-grid" id="fbGrid"></div>
-        <div class="fb-footer" id="fbFooter"></div>
-      </section>
-
-      <section class="frame-state-panel" id="frameSplitView">
-        <div class="photo-stage">
-          <div class="photo-slide active" id="fsSlideA"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div></div>
-          <div class="photo-slide" id="fsSlideB"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div></div>
-          <div class="photo-night-dim"></div>
-          <div class="photo-vignette"></div>
-          <div class="photo-top-bar"><div class="photo-tag"><span id="fsPhotoMeta">精选相册</span></div></div>
-          <div class="frame-gallery-dock" style="left:20px;right:20px;bottom:18px;">
-            <div class="fg-meta">
-              <div class="fg-time" style="font-size:74px;"><span class="clk-dig" id="fsClockH">--</span><span class="clk-colon" aria-hidden="true"><i></i><i></i></span><span class="clk-dig" id="fsClockM">--</span></div>
-              <div class="fg-date" id="fsDate" style="font-size:17px;">--</div>
-              <div class="fg-weather" id="fsWeather" style="font-size:18px;">--</div>
-            </div>
-          </div>
-        </div>
-        <div class="fs-right" id="fsRightCol"></div>
-      </section>
-
       <section class="frame-state-panel" id="frameUrgentView">
         <div class="fu-top">
           <span class="fu-top-badge badge-warn" id="fuTopBadge">需立即关注</span>
@@ -1676,14 +1591,12 @@
     })();
 
     var lastData = null, lastRenderSig = "";
-    var photos = [], photoIdx = -1, showingA = true, photoTimer = null, photoIntervalMs = 60000, photoPlayCount = 0;
+    var photos = [], photoIdx = -1, showingA = true, photoTimer = null, photoIntervalMs = 60000;
     var quotePool = [], quoteIdx = -1, quoteTimer = null;
-    var briefActive = false, briefTimer = null;
     var dkFilter = "all";
     var uiConfig = {
       day_start: "07:00", night_start: "20:00", sleep_start: "23:00",
-      sleep_title: "夜深了，该准备休息了", sleep_title_late: "已经很晚了，早点睡吧",
-      frame_brief_every_photos: 4, frame_brief_seconds: 15
+      sleep_title: "夜深了，该准备休息了", sleep_title_late: "已经很晚了，早点睡吧"
     };
 
     var FALLBACK_BG = "data:image/svg+xml;utf8," + encodeURIComponent(
@@ -1774,15 +1687,13 @@
       var lunar = dn && dn.lunar ? ("农历" + dn.lunar) : "";
       var dateWithLunar = lunar ? (dateStr + " · " + lunar) : dateStr;
 
-      ["webClock", "fbClock", "sleepClock"].forEach(function (id) {
+      ["webClock", "sleepClock"].forEach(function (id) {
         var el = document.getElementById(id); if (el) el.innerHTML = hmHtml;
       });
       var fgH = document.getElementById("fgClockH"), fgM = document.getElementById("fgClockM");
       if (fgH) fgH.textContent = hh; if (fgM) fgM.textContent = mm;
-      var fsH = document.getElementById("fsClockH"), fsM = document.getElementById("fsClockM");
-      if (fsH) fsH.textContent = hh; if (fsM) fsM.textContent = mm;
 
-      ["webDate", "fgDate", "fbDate", "fsDate"].forEach(function (id) {
+      ["webDate", "fgDate"].forEach(function (id) {
         var el = document.getElementById(id); if (el) el.textContent = dateWithLunar;
       });
       var elFuClock = document.getElementById("fuClock");
@@ -2277,12 +2188,46 @@
       }
     }
 
+    function formatTsAxisLabel(tsSec, rng) {
+      var d = new Date(Number(tsSec) * 1000);
+      if (isNaN(d.getTime())) return "--";
+      var p2 = function (n) { return n < 10 ? ("0" + n) : String(n); };
+      if (rng === "7d") {
+        return p2(d.getMonth() + 1) + "/" + p2(d.getDate());
+      }
+      return p2(d.getHours()) + ":" + p2(d.getMinutes());
+    }
+
+    function buildTimeAxisLabelsHtml(startTs, endTs, rng) {
+      var s = Number(startTs), e = Number(endTs);
+      if (isNaN(s) || isNaN(e) || e <= s) return "";
+      var span = e - s;
+      var lbls = [
+        formatTsAxisLabel(s, rng),
+        formatTsAxisLabel(s + span / 3, rng),
+        formatTsAxisLabel(s + (span * 2) / 3, rng),
+        "现在"
+      ];
+      return '<div class="sh-x-labels">' + lbls.map(function (l) { return '<span>' + esc(l) + '</span>'; }).join("") + '</div>';
+    }
+
     function buildPowerTrendSvg(series, opts) {
       activePowerCoords = [];
+      var isOffline = !!(opts && opts.offline);
+      var staleAge = (opts && opts.staleAge) ? String(opts.staleAge) : "";
       if (!series || !series.length) {
-        return '<div class="empty-hint" style="padding:36px 0;text-align:center;">该时间段暂无功率采样点，等待后台累计中…</div>';
+        var emptyTxt = isOffline
+          ? ("该时段插座处于离线状态" + (staleAge ? ("（" + esc(staleAge) + "）") : "") + "，暂无功率采样点")
+          : "该时间段暂无功率采样点，等待后台累计中…";
+        return '<div class="empty-hint" style="padding:36px 0;text-align:center;">' + emptyTxt + '</div>';
       }
       var fineScale = !!(opts && opts.fineScale);
+      var ta = (opts && opts.timeAxis) ? opts.timeAxis : null;
+      var hasTimeAxis = !!(ta && ta.startTs != null && ta.endTs != null && Number(ta.endTs) > Number(ta.startTs));
+      var taStart = hasTimeAxis ? Number(ta.startTs) : 0;
+      var taEnd = hasTimeAxis ? Number(ta.endTs) : 0;
+      var taSpan = hasTimeAxis ? Math.max(60, taEnd - taStart) : 1;
+      var gapSec = (ta && ta.gapSec > 0) ? Number(ta.gapSec) : 0;
       var W = 600, H = 168, pL = 48, pR = 12, pT = 14, pB = 12;
       var plotW = W - pL - pR, plotH = H - pT - pB;
       var vals = series.map(function (pt) { return Number(pt.w) || 0; });
@@ -2309,6 +2254,12 @@
       var ySpan = Math.max(0.1, yHigh - yLow);
 
       function xOf(idx) {
+        if (hasTimeAxis && series[idx] && series[idx].ts != null) {
+          var ratio = (Number(series[idx].ts) - taStart) / taSpan;
+          if (ratio < 0) ratio = 0;
+          if (ratio > 1) ratio = 1;
+          return pL + ratio * plotW;
+        }
         if (series.length <= 1) return pL + plotW / 2;
         return pL + (idx / (series.length - 1)) * plotW;
       }
@@ -2336,30 +2287,84 @@
         activePowerCoords.push([cx, cy]);
       }
 
-      var lineD = pts.map(function (p, k) { return (k === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
       var baseY = +(pT + plotH).toFixed(1);
-      var areaD = "M" + pts[0][0] + "," + baseY + " " + lineD.replace(/^M/, "L") + " L" + pts[pts.length - 1][0] + "," + baseY + " Z";
+      var segments = [];
+      var curSeg = [];
+      for (var si = 0; si < pts.length; si++) {
+        if (
+          si > 0 &&
+          gapSec > 0 &&
+          series[si].ts != null &&
+          series[si - 1].ts != null &&
+          (Number(series[si].ts) - Number(series[si - 1].ts)) > gapSec
+        ) {
+          if (curSeg.length) segments.push(curSeg);
+          curSeg = [pts[si]];
+        } else {
+          curSeg.push(pts[si]);
+        }
+      }
+      if (curSeg.length) segments.push(curSeg);
+
+      var areaHtml = "";
+      var lineHtml = "";
+      var singleDotHtml = "";
+      for (var sg = 0; sg < segments.length; sg++) {
+        var seg = segments[sg];
+        if (seg.length >= 2) {
+          var segLine = seg.map(function (p, idx2) { return (idx2 === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
+          var segArea = "M" + seg[0][0] + "," + baseY + " " + segLine.replace(/^M/, "L") + " L" + seg[seg.length - 1][0] + "," + baseY + " Z";
+          areaHtml += '<path d="' + segArea + '" fill="var(--spark-power-fill)"/>';
+          lineHtml += '<path d="' + segLine + '" fill="none" stroke="var(--spark-power)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+        } else if (seg.length === 1) {
+          singleDotHtml += '<circle cx="' + seg[0][0] + '" cy="' + seg[0][1] + '" r="2.6" fill="var(--spark-power)"/>';
+        }
+      }
+
       var peakC = pts[peakIdx];
       var lastC = pts[pts.length - 1];
+      var peakDotHtml = (isOffline && peakIdx === pts.length - 1)
+        ? ""
+        : '<circle cx="' + peakC[0] + '" cy="' + peakC[1] + '" r="3.4" fill="var(--spark-power)"/>';
+      var lastDotHtml = isOffline
+        ? '<circle cx="' + lastC[0] + '" cy="' + lastC[1] + '" r="3.6" fill="var(--bg-card)" stroke="var(--text-muted)" stroke-width="1.8"/>'
+        : '<circle cx="' + lastC[0] + '" cy="' + lastC[1] + '" r="2.8" fill="var(--spark-power)"/>';
 
-      var hitRects = "";
-      var slotW = series.length > 1 ? Math.max(3, plotW / series.length) : plotW;
-      for (var k = 0; k < series.length; k++) {
-        var rx = Math.max(pL, pts[k][0] - slotW / 2);
-        hitRects += '<rect x="' + rx.toFixed(1) + '" y="' + pT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setPhHover(' + k + ')"/>';
+      var hitRects = '<rect x="' + pL + '" y="' + pT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" onmouseenter="setPhHover(null)"/>';
+      if (hasTimeAxis) {
+        for (var k = 0; k < series.length; k++) {
+          var prevX = k > 0 ? pts[k - 1][0] : pL;
+          var nextX = k < series.length - 1 ? pts[k + 1][0] : (W - pR);
+          var leftHalf = k > 0 ? Math.min(12, Math.max(1.5, (pts[k][0] - prevX) / 2)) : 10;
+          var rightHalf = k < series.length - 1 ? Math.min(12, Math.max(1.5, (nextX - pts[k][0]) / 2)) : 10;
+          var rx0 = Math.max(pL, pts[k][0] - leftHalf);
+          var rx1 = Math.min(W - pR, pts[k][0] + rightHalf);
+          var rw = Math.max(2, rx1 - rx0);
+          hitRects += '<rect x="' + rx0.toFixed(1) + '" y="' + pT + '" width="' + rw.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setPhHover(' + k + ')"/>';
+        }
+      } else {
+        var slotW = series.length > 1 ? Math.max(3, plotW / series.length) : plotW;
+        for (var k2 = 0; k2 < series.length; k2++) {
+          var rx = Math.max(pL, pts[k2][0] - slotW / 2);
+          hitRects += '<rect x="' + rx.toFixed(1) + '" y="' + pT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setPhHover(' + k2 + ')"/>';
+        }
       }
 
       var svg = '<svg class="ph-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" onmouseleave="setPhHover(null)">' +
         gridHtml +
-        '<path d="' + areaD + '" fill="var(--spark-power-fill)"/>' +
-        '<path d="' + lineD + '" fill="none" stroke="var(--spark-power)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' +
-        '<circle cx="' + peakC[0] + '" cy="' + peakC[1] + '" r="3.4" fill="var(--spark-power)"/>' +
-        '<circle cx="' + lastC[0] + '" cy="' + lastC[1] + '" r="2.8" fill="var(--spark-power)"/>' +
+        areaHtml +
+        lineHtml +
+        singleDotHtml +
+        peakDotHtml +
+        lastDotHtml +
         '<line id="phCursorLine" x1="0" y1="' + pT + '" x2="0" y2="' + baseY + '" stroke="var(--spark-power)" stroke-opacity="0.55" stroke-dasharray="3,3" stroke-width="1.2" style="display:none;pointer-events:none;"/>' +
         '<circle id="phCursorDot" cx="0" cy="0" r="4.2" fill="var(--bg-card)" stroke="var(--spark-power)" stroke-width="2" style="display:none;pointer-events:none;"/>' +
         hitRects + '</svg>';
 
-      return svg + buildChartXLabelsHtml(series);
+      var xLabelsHtml = hasTimeAxis
+        ? buildTimeAxisLabelsHtml(taStart, taEnd, ta.range || "1h")
+        : buildChartXLabelsHtml(series);
+      return svg + xLabelsHtml;
     }
 
     function buildPowerDetailRowsHtml(ha) {
@@ -2464,6 +2469,12 @@
       if (d.switch_state === "on") rows.push(["开关状态", "已通电 (on)"]);
       else if (d.switch_state === "off") rows.push(["开关状态", "已断开 (off)"]);
       if (d.power_w != null) rows.push(["实时功率", fmtPowerW(d.power_w, true)]);
+      if (d.last_reported_str || d.last_reported_age) {
+        var repTxt = d.last_reported_str && d.last_reported_age
+          ? (d.last_reported_str + "（" + d.last_reported_age + "）")
+          : (d.last_reported_str || d.last_reported_age);
+        rows.push(["最近上报", repTxt]);
+      }
       if (d.energy_kwh != null) rows.push(["累计用电量", d.energy_kwh + " kWh"]);
       if (d.active_above != null) rows.push(["工作判定阈值", "≥ " + d.active_above + " W 视为运行中"]);
       if (d.warn_reason) rows.push(["异常告警", d.warn_reason]);
@@ -2514,14 +2525,37 @@
         return '<button class="sh-tab' + act + '" onclick="switchPowerRange(\'' + pair[0] + '\')">' + pair[1] + '</button>';
       }).join("");
 
-      var curVal = sum.current_w != null ? sum.current_w : d.power_w;
+      var isOffline = !!(d.offline || d.stale || d.main === "离线" || hist.offline);
+      var staleAge = d.last_reported_age || hist.stale_age || "";
+      var curVal = isOffline ? null : (sum.current_w != null ? sum.current_w : d.power_w);
+      var curDisplay = isOffline ? "离线" : fmtPowerW(curVal, true);
+      var curStyle = isOffline
+        ? (' style="color:' + (d.warn ? 'var(--status-warn)' : 'var(--text-muted)') + ';"')
+        : "";
+      var curSub = isOffline
+        ? (staleAge || "未上报")
+        : ((sum.samples || 0) + " 次采样");
       var statHtml =
         '<div class="ph-stat-strip">' +
-          '<div class="ph-stat-box"><div class="ph-stat-k">实时功率</div><div class="ph-stat-v">' + esc(fmtPowerW(curVal, true)) + '</div><div class="ph-stat-s">' + esc((sum.samples || 0) + " 次采样") + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">实时功率</div><div class="ph-stat-v"' + curStyle + '>' + esc(curDisplay) + '</div><div class="ph-stat-s">' + esc(curSub) + '</div></div>' +
           '<div class="ph-stat-box"><div class="ph-stat-k">区间峰值</div><div class="ph-stat-v" style="color:var(--spark-power);">' + esc(fmtPowerW(sum.peak_w, true)) + '</div><div class="ph-stat-s">' + esc(sum.peak_time || "--") + '</div></div>' +
           '<div class="ph-stat-box"><div class="ph-stat-k">区间均值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.avg_w, true)) + '</div><div class="ph-stat-s">平滑平均功率</div></div>' +
           '<div class="ph-stat-box"><div class="ph-stat-k">区间谷值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.min_w, true)) + '</div><div class="ph-stat-s">最低待机功率</div></div>' +
         '</div>';
+
+      var chartOpts = {
+        fineScale: true,
+        offline: isOffline,
+        staleAge: staleAge
+      };
+      if (hist.range_start_ts != null && hist.range_end_ts != null) {
+        chartOpts.timeAxis = {
+          startTs: hist.range_start_ts,
+          endTs: hist.range_end_ts,
+          gapSec: hist.gap_sec || 300,
+          range: rng
+        };
+      }
 
       var bodyHtml =
         buildPlugSwitcherHtml(items, subIdx) +
@@ -2530,7 +2564,7 @@
         '<div class="sh-chart-box">' +
           '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>' + esc((d.name || "插座") + "功率 (W)") + '</span></span></span>' +
           '<span class="sh-hover-readout" id="phHoverReadout">悬停曲线查看时间与功率</span></div>' +
-          buildPowerTrendSvg(activePowerSeries, { fineScale: true }) +
+          buildPowerTrendSvg(activePowerSeries, chartOpts) +
         '</div>' +
         '<div class="ph-detail-hd">插座实时状态与参数明细</div>' +
         buildPlugDetailRowsHtml(d);
@@ -3746,7 +3780,6 @@
 
     function nextPhoto() {
       if (PROFILE !== "frame" || !photos.length) return;
-      photoPlayCount++;
       photoIdx = (photoIdx + 1) % photos.length;
       var item = photos[photoIdx], img = new Image();
       img.onload = function () {
@@ -3795,7 +3828,6 @@
 
       var shell = document.getElementById("frameShell");
       if (activeEvs.length > 0) {
-        briefActive = false;
         shell.setAttribute("data-fstate", "urgent");
         var topB = document.getElementById("fuTopBadge");
         var topTone = hasFrameErr ? "err" : (hasFrameWarn ? "warn" : "ok");
@@ -3821,7 +3853,6 @@
           '<span>室内 ' + esc(airDev.main || "--") + ' (' + esc(airDev.air_grade || "监测中") + ') · 客厅 ' + esc(livingRoom ? livingRoom.temp : "--") + ' · 净水 ' + esc(tdsDev ? tdsDev.main : "--") + '</span>' +
           '<span>全屋 ' + esc(ha.power_w || "--") + ' W · ' + esc(ha.account_balance || "") + ' · 服务 ' + (sum.services_up || 0) + '/' + (sum.services_total || 0) + '</span>';
       } else {
-        briefActive = false;
         shell.setAttribute("data-fstate", "gallery");
       }
     }
@@ -3990,8 +4021,8 @@
     }
 
     if (PROFILE === "frame") {
-      var fgImg = document.querySelector("#fgSlideA .photo-fg-img"), fsImg = document.querySelector("#fsSlideA .photo-fg-img");
-      if (fgImg) fgImg.src = FALLBACK_BG; if (fsImg) fsImg.src = FALLBACK_BG;
+      var fgImg = document.querySelector("#fgSlideA .photo-fg-img");
+      if (fgImg) fgImg.src = FALLBACK_BG;
     }
 
     var offsets = [[0, 0], [2, 1], [-1, 2], [-2, -1], [1, -2]], offIdx = 0;
