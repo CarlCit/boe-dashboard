@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 import httpx
 import yaml
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -2259,13 +2259,21 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             h_str = f"{h_raw['state']}%"
                     low_batt = ""
                     batt_pct: int | None = None
+                    batt_level = ""
                     if _valid(b_raw):
                         try:
                             bv = int(round(float(b_raw["state"])))
                             batt_pct = bv
-                            if bv <= 20:
+                            if bv < 10:
+                                batt_level = "err"
                                 low_batt = f"电量{bv}%"
                                 r_warn = True
+                            elif bv < 20:
+                                batt_level = "warn"
+                                low_batt = f"电量{bv}%"
+                                r_warn = True
+                            else:
+                                batt_level = "ok"
                         except ValueError:
                             pass
                     if r_warn:
@@ -2276,6 +2284,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             "temp": t_str,
                             "humidity": h_str,
                             "battery_pct": batt_pct,
+                            "battery_level": batt_level,
                             "battery": f"{batt_pct}%" if batt_pct is not None else "",
                             "low_batt": low_batt,
                             "warn": r_warn,
@@ -2836,7 +2845,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     df_tasks.append(get_state(str(dfc.get("used_time_entity", "")).strip()))
                     df_tasks.append(get_state(str(dfc.get("used_flow_entity", "")).strip()))
                 df_states = await asyncio.gather(*df_tasks)
-                role_metrics: dict[str, tuple[int | None, int | None]] = {}
+                role_metrics: dict[str, int | None] = {}
                 for idx_f, dfc in enumerate(df_cfgs[:6]):
                     fname = str(dfc.get("name", f"滤芯 {idx_f + 1}")).strip()
                     flow_mode = str(dfc.get("flow_mode", "")).strip().lower()
@@ -2859,7 +2868,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         except (TypeError, ValueError):
                             pass
                     if flow_role:
-                        role_metrics[flow_role] = (flow_val, days_val)
+                        role_metrics[flow_role] = flow_val
                     parts_df: list[str] = []
                     if hours_val is not None:
                         parts_df.append(f"已用 {days_val:,} 天 ({hours_val:,}h)")
@@ -2877,25 +2886,16 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                                 "summary": " · ".join(parts_df),
                             }
                         )
-                tap_l, tap_days = role_metrics.get("tap_total", (None, None))
-                pure_l, pure_days = role_metrics.get("pure_output", (None, None))
+                tap_l = role_metrics.get("tap_total")
+                pure_l = role_metrics.get("pure_output")
                 if tap_l is not None and tap_l > 0 and pure_l is not None and pure_l >= 0:
                     yield_pct = int(round(min(100.0, max(0.0, (pure_l / tap_l) * 100.0))))
-                    stat_days_candidates = [d for d in (pure_days, tap_days) if d is not None and d > 0]
-                    stat_days = min(stat_days_candidates) if stat_days_candidates else None
-                    stat_parts = [f"纯水 {pure_l:,} L", f"耗水 {tap_l:,} L", f"产水率 {yield_pct}%"]
-                    daily_pure_l: float | None = None
-                    if stat_days:
-                        daily_pure_l = round(pure_l / stat_days, 1)
-                        stat_parts.append(f"日均 {daily_pure_l:.1f} L")
                     water_stats = {
-                        "label": f"换芯以来水量统计（近 {stat_days:,} 天）" if stat_days else "换芯以来水量统计",
-                        "summary": " · ".join(stat_parts),
+                        "label": "换芯以来水量统计",
+                        "summary": f"纯水 {pure_l:,} L · 耗水 {tap_l:,} L · 产水率 {yield_pct}%",
                         "pure_l": pure_l,
                         "tap_l": tap_l,
                         "yield_pct": yield_pct,
-                        "days": stat_days,
-                        "daily_pure_l": daily_pure_l,
                     }
 
             devices_out.append(
@@ -6677,7 +6677,7 @@ async def _fetch_unifi_report_rows(
                 if attempt == 1:
                     state.unifi_cookies = {}
                 cookies, csrf, api_prefix, _ = await _ensure_unifi_session(
-                    base_url, username, password, force_refresh=(attempt == 1)
+                    base_url, username, password, force=(attempt == 1)
                 )
                 if not cookies:
                     break
@@ -6694,9 +6694,9 @@ async def _fetch_unifi_report_rows(
 
 
 @app.get("/api/wan_history")
-async def get_wan_history(range: str = "1h") -> dict[str, Any]:
+async def get_wan_history(range_param: str = Query("1h", alias="range")) -> dict[str, Any]:
     """查询 UniFi WAN 流量与历史报表详情（1h / 24h / 7d / 30d），供 WAN 流量详情弹窗展示"""
-    rng = str(range or "1h").strip().lower()
+    rng = str(range_param or "1h").strip().lower()
     if rng not in ("1h", "24h", "7d", "30d"):
         rng = "1h"
 

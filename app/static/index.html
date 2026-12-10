@@ -406,18 +406,40 @@
     .dev-status-dot.ok { background: var(--status-ok); }
     .dev-status-dot.warn { background: var(--status-warn); }
     .dev-status-dot.err { background: var(--status-err); }
-    .rooms-compact { display: flex; flex-direction: column; margin-top: 4px; }
-    .rooms-compact > * + * { margin-top: 3px; }
-    .room-line { display: flex; justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; }
-    .room-line .rn { color: var(--text-secondary); }
-    .room-line .rv { font-weight: 600; }
-    .room-line.warn .rv { color: var(--status-warn); }
-    .room-line .rh { color: var(--text-muted); font-size: 11.5px; margin-left: 4px; }
+    .rooms-split {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-column-gap: 6px; column-gap: 6px;
+      flex: 1; min-height: 0; margin-top: 2px; align-items: stretch;
+    }
+    .room-col {
+      display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+      min-width: 0; text-align: center;
+    }
+    .room-col-metric {
+      flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;
+      min-width: 0; width: 100%;
+    }
+    .room-col-temp {
+      font-size: 20px; font-weight: 600; line-height: 1.04; letter-spacing: -0.5px;
+      font-variant-numeric: tabular-nums; color: var(--text-primary);
+      white-space: nowrap;
+    }
+    .room-col.warn .room-col-temp { color: var(--status-warn); }
+    .room-col-rh {
+      font-size: 11px; font-weight: 500; line-height: 1.1; min-height: 12px;
+      margin-top: 2px; color: var(--text-muted); font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .room-col-name {
+      font-size: 11.5px; color: var(--text-secondary); line-height: 1.2; margin-top: 2px;
+      max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
     .climate-dots { display: inline-flex; align-items: center; }
     .climate-dots > * + * { margin-left: 3px; }
     .c-dot { width: 4.5px; height: 4.5px; border-radius: 50%; background: var(--text-muted); opacity: 0.45; }
     .c-dot.on { background: var(--status-ok); opacity: 1; }
     .c-dot.warn { background: var(--status-warn); opacity: 1; }
+    .c-dot.err { background: var(--status-err); opacity: 1; }
     .plugs-grid {
       display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
       grid-column-gap: 4px; column-gap: 4px;
@@ -1170,8 +1192,9 @@
     html.profile-tv .ha-uni-main.is-idle { font-size: 20px; }
     html.profile-tv .ha-uni-foot,
     html.profile-tv .ha-uni-foot-split { font-size: 12.5px; }
-    html.profile-tv .room-line { font-size: 13px; }
-    html.profile-tv .room-line .rh { font-size: 12px; }
+    html.profile-tv .room-col-temp { font-size: 22px; }
+    html.profile-tv .room-col-rh { font-size: 12px; min-height: 13px; }
+    html.profile-tv .room-col-name { font-size: 12.5px; margin-top: 3px; }
     html.profile-tv .filter-head { font-size: 12.5px; }
     html.profile-tv .p-tag-ok, html.profile-tv .p-tag-warn { font-size: 12px; }
     html.profile-tv .plug-col-val { font-size: 22px; }
@@ -1303,7 +1326,9 @@
     html.profile-tv.native-720p .ha-uni-main.is-idle { font-size: 15px; }
     html.profile-tv.native-720p .ha-uni-foot,
     html.profile-tv.native-720p .ha-uni-foot-split,
-    html.profile-tv.native-720p .room-line,
+    html.profile-tv.native-720p .room-col-temp { font-size: 16px; }
+    html.profile-tv.native-720p .room-col-rh { font-size: 10.5px; min-height: 11px; margin-top: 1px; }
+    html.profile-tv.native-720p .room-col-name { font-size: 11px; margin-top: 1px; }
     html.profile-tv.native-720p .filter-head { font-size: 12px; }
     html.profile-tv.native-720p .plugs-grid { grid-column-gap: 3px; column-gap: 3px; margin-top: 1px; }
     html.profile-tv.native-720p .plug-col-val { font-size: 16px; }
@@ -3051,7 +3076,7 @@
         d.rooms.forEach(function (r) {
           rows.push([r.name + " 温湿度", r.temp + " · 湿度 " + r.humidity]);
           var battTxt = r.battery_pct != null
-            ? (r.battery_pct + "%" + (r.battery_pct <= 20 ? " (低电量，请更换电池)" : " (正常)"))
+            ? (r.battery_pct + "%" + (r.battery_pct < 10 ? " (极低电量，请立即更换电池)" : (r.battery_pct < 20 ? " (低电量，请更换电池)" : " (正常)")))
             : (r.low_batt || "未接入");
           rows.push([r.name + " 传感器电量", battTxt]);
         });
@@ -3258,22 +3283,28 @@
     function renderWebUniDevice(d, idx) {
       if (d.type === "rooms") {
         var rooms = d.rooms || [];
-        var rows = rooms.map(function (r) {
-          return '<div class="room-line ' + (r.warn ? "warn" : "") + '"><span class="rn">' + esc(r.name) + '</span>' +
-            '<span><span class="rv">' + esc(r.temp) + '</span><span class="rh">' + esc(r.humidity) + '</span></span></div>';
+        var bDots = rooms.map(function (r) {
+          var bl = r.battery_level;
+          if (!bl && r.battery_pct != null) {
+            bl = r.battery_pct < 10 ? "err" : (r.battery_pct < 20 ? "warn" : "on");
+          }
+          var dotCls = bl === "err" ? "err" : (bl === "warn" ? "warn" : (bl === "ok" || bl === "on" ? "on" : ""));
+          var tip = esc(r.name + "电量 " + (r.battery || "未接入"));
+          return '<span class="c-dot ' + dotCls + '" title="' + tip + '"></span>';
         }).join("");
-        var lowB = (rooms[0] && rooms[0].low_batt) || (rooms[1] && rooms[1].low_batt);
-        var footHtml = "";
-        if (lowB) {
-          footHtml = '<div class="ha-uni-foot">' + esc(lowB) + '</div>';
-        } else if (rooms.length >= 2 && (rooms[0].battery || rooms[1].battery)) {
-          footHtml = '<div class="ha-uni-foot-split"><span>' + esc(rooms[0].name + "电量 " + (rooms[0].battery || "--")) + '</span><span>' + esc(rooms[1].name + " " + (rooms[1].battery || "--")) + '</span></div>';
-        } else {
-          footHtml = '<div class="ha-uni-foot">' + esc(rooms[0] && rooms[0].battery ? ("电量 " + rooms[0].battery) : "舒适监测") + '</div>';
-        }
+        var cols = rooms.map(function (r) {
+          return '<div class="room-col ' + (r.warn ? "warn" : "") + '">' +
+            '<div class="room-col-metric">' +
+              '<div class="room-col-temp">' + esc(r.temp || "--°") + '</div>' +
+              '<div class="room-col-rh">' + esc(r.humidity || "--%") + '</div>' +
+            '</div>' +
+            '<div class="room-col-name">' + esc(r.name) + '</div>' +
+          '</div>';
+        }).join("");
+        var rGridStyle = rooms.length ? (' style="grid-template-columns:repeat(' + rooms.length + ',minmax(0,1fr));"') : "";
         return '<div class="ha-uni-card ' + (d.warn ? "warn" : "") + '" onclick="openDeviceModal(' + idx + ')">' +
-          '<div class="ha-uni-head"><span>' + esc(d.name) + '</span><span class="dev-status-dot ' + (d.warn ? "warn" : "ok") + '"></span></div>' +
-          '<div class="rooms-compact">' + rows + '</div>' + footHtml + '</div>';
+          '<div class="ha-uni-head"><span>' + esc(d.name) + '</span><span class="climate-dots">' + bDots + '</span></div>' +
+          '<div class="rooms-split"' + rGridStyle + '>' + cols + '</div></div>';
       }
       if (Array.isArray(d.filters) && d.filters.length > 0) {
         var anyWarn = d.filters.some(function (f) { return f.warn; });
