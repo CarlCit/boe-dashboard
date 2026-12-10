@@ -3126,6 +3126,11 @@
       if (PROFILE !== "web" || !lastData || !lastData.servers) return;
       var n = (lastData.servers.items || [])[idx];
       if (!n) return;
+      var hasSplitNet = !!(n.net_tx || n.net_rx);
+      var netLabel = hasSplitNet ? "实时网卡速率 (↑出站 / ↓入站)" : "实时网卡速率";
+      var netVal = hasSplitNet
+        ? ("↑" + (n.net_tx || "0 KB/s") + " · ↓" + (n.net_rx || "0 KB/s") + (n.net ? " (总 " + n.net + ")" : ""))
+        : (n.net || "--");
       var rows = [
         ["节点名称", n.name],
         ["在线状态", n.online ? "在线 (Up)" : "离线 (Down)"],
@@ -3133,7 +3138,7 @@
         ["内存占用", n.mem + "%"],
         ["磁盘占用", n.disk + "%"],
         ["系统负载 (1m/5m/15m)", n.load_all || n.load || "--"],
-        ["实时网卡速率", n.net || "--"],
+        [netLabel, netVal],
         ["连续运行时长", n.uptime || "--"]
       ];
       if (n.qts_cpu_temp_c != null) rows.push(["CPU 温度 (QTS)", n.qts_cpu_temp_c + " °C"]);
@@ -3151,7 +3156,7 @@
         var qsTxt = qsLow === "good" ? "正常 (good)" : (qsLow === "warning" ? "警告 (warning)" : n.qts_status);
         rows.push(["QTS 系统健康", qsTxt]);
       }
-      if (n.month_tx || n.month_rx) rows.push(["本月流量 (↑上 / ↓下)", (n.month_tx || "") + " · " + (n.month_rx || "") + " (总 " + (n.month_total || "--") + " / " + (n.month_limit_tb || "1.5TB") + ")"]);
+      if (n.month_tx || n.month_rx) rows.push(["本月流量 (↑出站 / ↓入站)", (n.month_tx || "") + " · " + (n.month_rx || "") + " (总 " + (n.month_total || "--") + " / " + (n.month_limit_tb || "1.5TB") + ")"]);
       if (n.traffic_total) rows.push(["本次开机累计总流量", n.traffic_total]);
       if (n.services_num != null) rows.push(["监控服务数", n.services_num + " 个"]);
       if (n.host) rows.push(["采集地址", n.host + (n.port ? ":" + n.port : "")]);

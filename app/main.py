@@ -570,7 +570,7 @@ class DashboardState:
         self.wan_hist_ts: float = 0.0
         self.wan_backfilled: bool = False
         self.ep_midnight_baseline: dict[str, float] = {}
-        self.beszel_traffic_cache: dict[str, tuple[float, str]] = {}
+        self.beszel_traffic_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self.beszel_monthly_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         # 洗衣机 / 烘干机运行与完工 30 分钟提醒状态机
         self.washer_running: bool = False
@@ -3915,17 +3915,17 @@ async def _ensure_beszel_token(client: httpx.AsyncClient, base_url: str, email: 
     return ""
 
 
-async def _fetch_beszel_traffic_total(
+async def _fetch_beszel_latest_net(
     client: httpx.AsyncClient, base_url: str, token: str, system_id: str
-) -> str:
-    """从 Beszel system_stats 最新记录中提取主网卡开机累计总流量（60秒缓存）"""
+) -> dict[str, Any]:
+    """从 Beszel system_stats 最新 1m 记录提取主网卡开机累计总流量与实时分向速率（20秒缓存）"""
     if not system_id:
-        return ""
+        return {}
     now = time.time()
     cached = state.beszel_traffic_cache.get(system_id)
-    if cached and (now - cached[0]) < 60.0:
+    if cached and (now - cached[0]) < 20.0:
         return cached[1]
-    result = cached[1] if cached else ""
+    result: dict[str, Any] = dict(cached[1]) if cached else {}
     try:
         r = await client.get(
             f"{base_url}/api/collections/system_stats/records",
@@ -3939,9 +3939,11 @@ async def _fetch_beszel_traffic_total(
         )
         if r.status_code == 200:
             items = (r.json() or {}).get("items") or []
-            ni = ((items[0].get("stats") or {}).get("ni") or {}) if items else {}
+            stats = (items[0].get("stats") or {}) if items else {}
+            ni = stats.get("ni") or {}
+            best_bytes = -1.0
+            best_arr: list[Any] | None = None
             if isinstance(ni, dict) and ni:
-                best_bytes = 0.0
                 for ifname, arr in ni.items():
                     if not isinstance(arr, list) or len(arr) < 4:
                         continue
@@ -3951,8 +3953,20 @@ async def _fetch_beszel_traffic_total(
                     total_b = float(arr[2] or 0) + float(arr[3] or 0)
                     if total_b > best_bytes:
                         best_bytes = total_b
-                if best_bytes > 0:
-                    result = f"流量 {_format_bytes_compact(best_bytes)}"
+                        best_arr = arr
+            if best_arr is not None:
+                # Beszel ni[iface] = [tx_bps, rx_bps, total_tx_bytes, total_rx_bytes]
+                result = {
+                    "tx_bps": max(0.0, float(best_arr[0] or 0)),
+                    "rx_bps": max(0.0, float(best_arr[1] or 0)),
+                    "traffic_total": f"流量 {_format_bytes_compact(best_bytes)}" if best_bytes > 0 else "",
+                }
+            elif stats.get("ns") is not None or stats.get("nr") is not None:
+                result = {
+                    "tx_bps": max(0.0, float(stats.get("ns") or 0)),
+                    "rx_bps": max(0.0, float(stats.get("nr") or 0)),
+                    "traffic_total": result.get("traffic_total", ""),
+                }
     except Exception:
         pass
     state.beszel_traffic_cache[system_id] = (now, result)
@@ -4090,14 +4104,41 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                 except (TypeError, ValueError):
                     pass
 
-            # 兼容 Beszel 各版本网络吞吐字段：ns/nr(bytes/s), bb(bytes/s), b(MB/s)
-            bw_bytes = 0.0
-            if info.get("ns") is not None or info.get("nr") is not None:
-                bw_bytes = float(info.get("ns", 0) or 0) + float(info.get("nr", 0) or 0)
-            elif info.get("bb") is not None:
-                bw_bytes = float(info.get("bb", 0) or 0)
-            elif info.get("b") is not None:
-                bw_bytes = float(info.get("b", 0) or 0) * 1024 * 1024
+            sys_id = str(rec.get("id", ""))
+            # 优先从 system_stats.ni 主网卡获取精准分向速率 (tx/rx) 与累计流量；兼容旧版 info.ns/nr
+            has_info_split = info.get("ns") is not None or info.get("nr") is not None
+            latest_net: dict[str, Any] = {}
+            monthly_net: dict[str, Any] = {}
+            if temp_val is None:
+                limit_gb = float(bz_cfg.get("monthly_limit_gb", 1495.04))
+                latest_net, monthly_net = await asyncio.gather(
+                    _fetch_beszel_latest_net(client, base_url, token, sys_id),
+                    _fetch_beszel_monthly_traffic(client, base_url, token, sys_id, limit_gb),
+                )
+            elif not has_info_split:
+                latest_net = await _fetch_beszel_latest_net(client, base_url, token, sys_id)
+
+            tx_bps: float | None = None
+            rx_bps: float | None = None
+            if has_info_split:
+                tx_bps = max(0.0, float(info.get("ns") or 0))
+                rx_bps = max(0.0, float(info.get("nr") or 0))
+            elif latest_net.get("tx_bps") is not None or latest_net.get("rx_bps") is not None:
+                tx_bps = max(0.0, float(latest_net.get("tx_bps") or 0))
+                rx_bps = max(0.0, float(latest_net.get("rx_bps") or 0))
+
+            if tx_bps is not None and rx_bps is not None:
+                bw_bytes = tx_bps + rx_bps
+                net_tx = _format_speed_bytes(tx_bps)
+                net_rx = _format_speed_bytes(rx_bps)
+            else:
+                bw_bytes = 0.0
+                if info.get("bb") is not None:
+                    bw_bytes = float(info.get("bb", 0) or 0)
+                elif info.get("b") is not None:
+                    bw_bytes = float(info.get("b", 0) or 0) * 1024 * 1024
+                net_tx = ""
+                net_rx = ""
 
             net_str = _format_speed_bytes(bw_bytes, zero_str="")
 
@@ -4112,16 +4153,8 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                 load_all = f"{float(info['l1']):.2f}"
 
             uptime_str = _format_uptime(info.get("u"))
-            # 无温度传感器的主机（如云 VPS），补充网卡开机累计总流量 + 本月上下行分离流量
-            traffic_total = ""
-            monthly_net: dict[str, Any] = {}
-            if temp_val is None:
-                sys_id = str(rec.get("id", ""))
-                limit_gb = float(bz_cfg.get("monthly_limit_gb", 1495.04))
-                traffic_total, monthly_net = await asyncio.gather(
-                    _fetch_beszel_traffic_total(client, base_url, token, sys_id),
-                    _fetch_beszel_monthly_traffic(client, base_url, token, sys_id, limit_gb),
-                )
+            # 无温度传感器的主机（如云 VPS），补充网卡开机累计总流量
+            traffic_total = latest_net.get("traffic_total", "") if temp_val is None else ""
 
             sv_arr = info.get("sv") or []
             sv_count = int(sv_arr[0]) if isinstance(sv_arr, list) and sv_arr else None
@@ -4157,6 +4190,8 @@ async def fetch_beszel(client: httpx.AsyncClient) -> None:
                     "load": load_str,
                     "load_all": load_all,
                     "net": net_str,
+                    "net_tx": net_tx,
+                    "net_rx": net_rx,
                     "host": host_str,
                     "port": rec.get("port") or "",
                     "agent_ver": str(info.get("v", "") or ""),
