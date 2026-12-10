@@ -165,8 +165,9 @@ home_assistant:
           energy_entity: "sensor.xiaomi_plug_1_energy"
           switch_entity: "switch.xiaomi_plug_1"
           active_above: 0.2
+          last_seen_entity: ""     # 可选：心跳时间戳实体（不填时若存在 *_last_seen 会自动关联）
           stale_minutes: 45        # 可选：带载活跃功率超 N 分钟无上报自动判离线（防 Zigbee 拔电僵尸读数，0 关闭）
-          idle_stale_minutes: 90   # 可选：空载/待机超 N 分钟无任何上报自动判离线（避开小米 Zigbee ~60 分钟心跳，0 关闭）
+          idle_stale_minutes: 90   # 可选：空载/待机超 N 分钟无上报判离线（默认仅当存在 last_seen 心跳实体时启用 90 分钟）
         - name: "米家 2"
           short_name: "米家2"
           entity: ""   # 未接入时留空，卡片自动灰显 -- 占位，弹窗自动跳过

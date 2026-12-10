@@ -1956,22 +1956,35 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
     def _valid(st: dict[str, Any] | None) -> bool:
         return bool(st and st.get("state") not in (None, "", "unavailable", "unknown"))
 
-    def _ha_state_reported_ts(st: dict[str, Any] | None) -> float | None:
-        """提取 HA 实体最近一次上报（last_reported / last_updated / last_changed）的 Unix 时间戳"""
+    def _parse_iso_ts(raw_ts: Any) -> float | None:
+        if not raw_ts:
+            return None
+        try:
+            dt = datetime.fromisoformat(str(raw_ts).strip().replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        except (TypeError, ValueError):
+            return None
+
+    def _ha_state_reported_ts(st: dict[str, Any] | None, allow_state_ts: bool = False) -> float | None:
+        """提取 HA 实体最近一次上报（last_reported / last_updated / last_changed，或 timestamp 实体 state）的 Unix 时间戳"""
         if not isinstance(st, dict):
             return None
+        cands: list[float] = []
+        if allow_state_ts:
+            attrs = st.get("attributes") or {}
+            eid_s = str(st.get("entity_id", ""))
+            if attrs.get("device_class") == "timestamp" or eid_s.endswith("_last_seen"):
+                ts_state = _parse_iso_ts(st.get("state"))
+                if ts_state is not None:
+                    cands.append(ts_state)
         for key in ("last_reported", "last_updated", "last_changed"):
-            raw_ts = st.get(key)
-            if not raw_ts:
-                continue
-            try:
-                dt = datetime.fromisoformat(str(raw_ts).strip().replace("Z", "+00:00"))
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
-                return dt.timestamp()
-            except (TypeError, ValueError):
-                continue
-        return None
+            ts_meta = _parse_iso_ts(st.get(key))
+            if ts_meta is not None:
+                cands.append(ts_meta)
+                break
+        return max(cands) if cands else None
 
     def _format_stale_age(seconds: float) -> str:
         mins = max(1, int(seconds // 60))
@@ -2534,10 +2547,18 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             "warn": False,
                             "alert_level": "",
                         }
-                    p_raw, sw_raw, en_raw = await asyncio.gather(
+                    explicit_ls_ent = str(p_cfg.get("last_seen_entity", "")).strip()
+                    auto_ls_ent = ""
+                    if not explicit_ls_ent and plug_ent_id.endswith("_power"):
+                        cand_ls = f"{plug_ent_id[:-6]}_last_seen"
+                        if states_map is None or cand_ls in states_map:
+                            auto_ls_ent = cand_ls
+                    ls_ent = explicit_ls_ent or auto_ls_ent
+                    p_raw, sw_raw, en_raw, ls_raw = await asyncio.gather(
                         get_state(plug_ent_id),
                         get_state(str(p_cfg.get("switch_entity", "")).strip()),
                         get_state(str(p_cfg.get("energy_entity", "")).strip()),
+                        get_state(ls_ent) if ls_ent else asyncio.sleep(0, result=None),
                     )
                     sw_state = str(sw_raw.get("state", "")).lower() if _valid(sw_raw) else ""
                     p_num: float | None = None
@@ -2577,16 +2598,22 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         except (TypeError, ValueError):
                             return default_val
 
+                    has_heartbeat_entity = _valid(ls_raw)
                     stale_minutes = _parse_stale_min(p_cfg.get("stale_minutes"), 45.0)
-                    idle_stale_minutes = _parse_stale_min(p_cfg.get("idle_stale_minutes"), 90.0)
+                    # 空载(0W)不刷新功率/电量属正常现象：仅当设备存在独立心跳实体(_last_seen)或显式配置时才启用空载超时判离线
+                    idle_default = 90.0 if has_heartbeat_entity else 0.0
+                    idle_stale_minutes = _parse_stale_min(p_cfg.get("idle_stale_minutes"), idle_default)
 
-                    reported_ts_list = [
-                        ts_v
-                        for st in (p_raw, sw_raw, en_raw)
-                        if _valid(st)
-                        for ts_v in (_ha_state_reported_ts(st),)
-                        if ts_v is not None
-                    ]
+                    reported_ts_list: list[float] = []
+                    for st in (p_raw, sw_raw, en_raw):
+                        if _valid(st):
+                            ts_v = _ha_state_reported_ts(st)
+                            if ts_v is not None:
+                                reported_ts_list.append(ts_v)
+                    if _valid(ls_raw):
+                        ts_ls = _ha_state_reported_ts(ls_raw, allow_state_ts=True)
+                        if ts_ls is not None:
+                            reported_ts_list.append(ts_ls)
                     freshest_ts = max(reported_ts_list) if reported_ts_list else None
                     freshest_age = max(0.0, now_ts - freshest_ts) if freshest_ts is not None else None
                     last_reported_str = ""
