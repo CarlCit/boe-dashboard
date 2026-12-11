@@ -1417,10 +1417,10 @@
     .boot-overlay {
       position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1500;
       background-color: #0a0a0a;
-      background-image: radial-gradient(circle at 50% 42%, rgba(207, 160, 104, 0.065) 0%, rgba(10, 10, 10, 0) 62%);
+      background-image: radial-gradient(circle at 50% 48%, rgba(207, 160, 104, 0.065) 0%, rgba(10, 10, 10, 0) 60%);
       color: #ece6da;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding: 28px 24px;
+      padding: 46px 36px 48px;
       opacity: 1;
       transform: scale(1);
       transition: opacity 0.55s ease, transform 0.55s ease;
@@ -1435,36 +1435,40 @@
       display: none !important;
     }
     .boot-inner {
-      display: flex; flex-direction: column; align-items: center; text-align: center;
-      max-width: 960px; width: 100%;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center;
+      max-width: 1200px; width: 100%; height: 100%; min-height: 0;
       opacity: 0;
       transform: translateY(10px);
       animation: bootFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
+    .boot-header,
+    .boot-center,
+    .boot-footer {
+      display: flex; flex-direction: column; align-items: center; flex-shrink: 0;
+    }
     .boot-emblem {
-      width: 68px; height: 68px; flex-shrink: 0;
+      width: 56px; height: 56px; flex-shrink: 0;
       animation: bootBreath 2.8s ease-in-out infinite;
     }
     .boot-brand {
-      margin-top: 14px;
+      margin-top: 10px;
       font-family: "Songti SC", "STSong", "Noto Serif SC", serif;
-      font-size: 17px; font-weight: 500; letter-spacing: 0.34em; text-indent: 0.34em;
+      font-size: 16px; font-weight: 500; letter-spacing: 0.36em; text-indent: 0.36em;
       color: #cfc6b8;
     }
     .boot-clock {
-      margin-top: 26px;
       display: inline-flex; align-items: center;
       font-family: "PingFang SC", "SF Pro Display", -apple-system, "PingFang SC Web", "Roboto", sans-serif;
-      font-size: 152px; font-weight: 300; line-height: 0.94; letter-spacing: 0;
+      font-size: 236px; font-weight: 300; line-height: 0.92; letter-spacing: 0;
       color: #f0eadf; font-variant-numeric: tabular-nums;
     }
     .boot-date {
-      margin-top: 16px;
-      font-size: 22px; font-weight: 400; letter-spacing: 2px;
+      margin-top: 22px;
+      font-size: 26px; font-weight: 400; letter-spacing: 2.5px;
       color: #8f877b;
     }
     .boot-progress-track {
-      margin-top: 34px; width: 220px; height: 2px; border-radius: 999px;
+      width: 260px; height: 2px; border-radius: 999px;
       background: rgba(255, 255, 255, 0.11); overflow: hidden; position: relative;
     }
     .boot-progress-bar {
@@ -1482,8 +1486,8 @@
       transition: opacity 0.14s ease;
     }
     .boot-status {
-      margin-top: 14px;
-      font-size: 14px; font-weight: 400; letter-spacing: 1.5px;
+      margin-top: 15px;
+      font-size: 15px; font-weight: 400; letter-spacing: 1.8px;
       color: #7d7569;
       transition: color 0.3s ease;
     }
@@ -1517,38 +1521,46 @@
       100% { transform: translateX(260%); }
     }
     @media (max-width: 1400px), (max-height: 860px) {
-      .boot-emblem { width: 54px; height: 54px; }
-      .boot-brand { margin-top: 11px; font-size: 14px; }
-      .boot-clock { margin-top: 20px; font-size: 112px; }
-      .boot-date { margin-top: 12px; font-size: 17px; }
-      .boot-progress-track { margin-top: 24px; width: 180px; }
-      .boot-status { margin-top: 11px; font-size: 13px; }
+      .boot-overlay { padding: 30px 28px 32px; }
+      .boot-emblem { width: 46px; height: 46px; }
+      .boot-brand { margin-top: 8px; font-size: 14px; }
+      .boot-clock { font-size: 164px; }
+      .boot-date { margin-top: 16px; font-size: 20px; }
+      .boot-progress-track { width: 210px; }
+      .boot-status { margin-top: 12px; font-size: 13.5px; }
     }
     @media (max-width: 680px) {
-      .boot-emblem { width: 48px; height: 48px; }
-      .boot-brand { margin-top: 10px; font-size: 13px; }
-      .boot-clock { margin-top: 18px; font-size: 80px; }
-      .boot-date { margin-top: 10px; font-size: 14.5px; letter-spacing: 1.4px; }
-      .boot-progress-track { margin-top: 22px; width: 150px; }
-      .boot-status { margin-top: 10px; font-size: 12.5px; }
+      .boot-overlay { padding: 36px 20px 38px; }
+      .boot-emblem { width: 44px; height: 44px; }
+      .boot-brand { margin-top: 8px; font-size: 13px; }
+      .boot-clock { font-size: 102px; }
+      .boot-date { margin-top: 14px; font-size: 16px; letter-spacing: 1.6px; }
+      .boot-progress-track { width: 170px; }
+      .boot-status { margin-top: 11px; font-size: 12.5px; }
     }
   </style>
 </head>
 <body>
   <section class="boot-overlay" id="bootOverlay" aria-label="系统启动中">
     <div class="boot-inner">
-      <svg class="boot-emblem" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="2" y="12" width="60" height="40" rx="2" fill="#CFA068"/>
-        <rect x="6.5" y="16.5" width="51" height="31" rx="0.8" fill="#DDE0E4"/>
-        <rect x="10.5" y="20" width="43" height="21.5" fill="#151517"/>
-        <rect x="11" y="43" width="1.3" height="3" rx="0.3" fill="#232326"/>
-        <circle cx="14.8" cy="44.5" r="1.45" fill="none" stroke="#232326" stroke-width="1.15"/>
-      </svg>
-      <div class="boot-brand">家庭信息看板</div>
-      <div class="boot-clock" id="bootClock"></div>
-      <div class="boot-date" id="bootDate"></div>
-      <div class="boot-progress-track"><div class="boot-progress-bar"></div></div>
-      <div class="boot-status" id="bootStatus">正在唤醒家庭中枢…</div>
+      <div class="boot-header">
+        <svg class="boot-emblem" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="2" y="12" width="60" height="40" rx="2" fill="#CFA068"/>
+          <rect x="6.5" y="16.5" width="51" height="31" rx="0.8" fill="#DDE0E4"/>
+          <rect x="10.5" y="20" width="43" height="21.5" fill="#151517"/>
+          <rect x="11" y="43" width="1.3" height="3" rx="0.3" fill="#232326"/>
+          <circle cx="14.8" cy="44.5" r="1.45" fill="none" stroke="#232326" stroke-width="1.15"/>
+        </svg>
+        <div class="boot-brand">家庭信息看板</div>
+      </div>
+      <div class="boot-center">
+        <div class="boot-clock" id="bootClock"></div>
+        <div class="boot-date" id="bootDate"></div>
+      </div>
+      <div class="boot-footer">
+        <div class="boot-progress-track"><div class="boot-progress-bar"></div></div>
+        <div class="boot-status" id="bootStatus">正在唤醒家庭中枢…</div>
+      </div>
     </div>
   </section>
   <script>
