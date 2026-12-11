@@ -1523,6 +1523,7 @@ async def fetch_docker_containers(
             raw_list = r.json() or []
 
             items_out: list[dict[str, Any]] = []
+            skip_probe_names: set[str] = set()
             running_cnt = 0
             stopped_cnt = 0
             down_cnt = 0
@@ -1537,9 +1538,13 @@ async def fetch_docker_containers(
                     continue
                 c_state = str(c.get("State", "")).lower()
                 c_status_txt = str(c.get("Status", ""))
-                is_unhealthy = "(unhealthy)" in c_status_txt.lower()
+                status_low = c_status_txt.lower()
+                is_unhealthy = "(unhealthy)" in status_low
+                is_health_starting = "(health: starting)" in status_low
                 is_ignored = raw_name.lower() in ignore_set
                 up_sec = _parse_docker_uptime_seconds(c_status_txt) if c_state == "running" else None
+                if up_sec is not None and up_sec < 120.0:
+                    skip_probe_names.add(raw_name)
                 exit_code: int | None = None
                 oom_killed = False
                 state_error = ""
@@ -1681,10 +1686,9 @@ async def fetch_docker_containers(
                         "port_hint": port_hint,
                         "state": (
                             "starting"
-                            if (c_state == "running" and is_unhealthy and in_unhealthy_grace)
+                            if (c_state == "running" and ((is_unhealthy and in_unhealthy_grace) or is_health_starting))
                             else ("unhealthy" if is_unhealthy else c_state)
                         ),
-                        "uptime_sec": int(up_sec) if up_sec is not None else None,
                         "exit_code": exit_code,
                         "oom_killed": oom_killed,
                         "status_text": c_status_txt,
@@ -1709,7 +1713,7 @@ async def fetch_docker_containers(
             if it["level"] == "ok"
             and (it.get("lan_url") or it.get("url"))
             and it.get("state") not in ("starting", "unhealthy")
-            and (it.get("uptime_sec") is None or it["uptime_sec"] >= 120)
+            and it["name"] not in skip_probe_names
         ]
         # 清理已移除容器的探活、inspect 与防抖缓存
         active_names = {it["name"] for it in items_out}
@@ -1778,20 +1782,25 @@ async def fetch_docker_containers(
                         last_code = "timeout"
                     except Exception:
                         last_code = "err"
-                it["http_ok"] = False
-                it["http_ms"] = None
-                it["http_code"] = last_code
+                if force_probe:
+                    it["http_ok"] = False
+                    it["http_ms"] = None
+                    it["http_code"] = last_code
+                    return
                 fail_streak = state.docker_probe_fail_streak.get(it["name"], 0) + 1
                 state.docker_probe_fail_streak[it["name"]] = fail_streak
-                # 面板刚启动 90 秒内或单次瞬时探活失败先观察一轮，连续 >= 2 轮失败再升级为 warn 弹窗
+                # 面板刚启动 90 秒内或单次瞬时探活失败先观察一轮，连续 >= 2 轮失败再对外标记异常，保证视图状态一致
                 if dash_uptime >= 90.0 and fail_streak >= 2:
+                    it["http_ok"] = False
+                    it["http_ms"] = None
+                    it["http_code"] = last_code
                     it["level"] = "warn"
-                state.docker_probe_cache[it["name"]] = {
-                    "ts": time.time(),
-                    "http_ok": False,
-                    "http_ms": None,
-                    "http_code": last_code,
-                }
+                    state.docker_probe_cache[it["name"]] = {
+                        "ts": time.time(),
+                        "http_ok": False,
+                        "http_ms": None,
+                        "http_code": last_code,
+                    }
 
             if need_probe:
                 if client is not None:
@@ -1994,7 +2003,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         "Content-Type": "application/json",
     }
 
-    # 优先单次批量拉取 /api/states（1次请求替代约50次逐实体请求，失败时自动回退逐实体拉取）
+    # 优先单次批量拉取 /api/states（1次请求替代约50次逐实体请求；遇到连接异常或 401/403/5xx 时直接快速退出防级联误报）
     states_map: dict[str, dict[str, Any]] | None = None
     try:
         r_all = await client.get(f"{base_url}/api/states", headers=headers, timeout=5.0)
@@ -2006,8 +2015,14 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     for item in raw_states
                     if isinstance(item, dict) and item.get("entity_id")
                 }
+        elif r_all.status_code in (401, 403) or r_all.status_code >= 500:
+            logger.warning("Home Assistant /api/states 返回 HTTP %s，保留缓存防级联误报", r_all.status_code)
+            state.cache["home_assistant"]["status"] = "error"
+            return
     except Exception as exc:
-        logger.warning("HA 批量状态拉取失败，回退逐实体模式: %s: %s", type(exc).__name__, exc)
+        logger.warning("Home Assistant 批量状态不可达 (%s: %s)，保留缓存防级联误报", type(exc).__name__, exc)
+        state.cache["home_assistant"]["status"] = "error"
+        return
 
     async def get_state(entity_id: str) -> dict[str, Any] | None:
         if not entity_id:
@@ -5475,6 +5490,11 @@ def build_events_and_summary(
     ha = payload.get("home_assistant") or {}
     ha_devs = ha.get("devices") or []
     ha_status_ok = str(ha.get("status", "ok")).lower() == "ok"
+    ha_core_ready = (_parse_float(ha.get("power_w")) is not None) or any(
+        (d.get("type") == "rooms" and any(str(r.get("temp", "")).replace("--", "").strip() for r in (d.get("rooms") or [])))
+        or (d.get("type") not in ("plug", "plugs", "rooms") and str(d.get("main", "")) not in ("", "离线", "--"))
+        for d in ha_devs
+    )
     low_batt_rooms: list[str] = []
     plug_warns: list[tuple[str, str, str]] = []
     for d in ha_devs:
@@ -5597,8 +5617,8 @@ def build_events_and_summary(
             for it in plug_list:
                 if not (it.get("warn") and it.get("warn_reason")):
                     continue
-                # HA 整体不可用时，不将“离线/失联”级联误报为单台插座断电
-                if not ha_status_ok and (it.get("offline") or it.get("stale")):
+                # HA 整体不可用或全屋核心传感器集体未就绪时，不将“离线/失联”级联误报为单台插座断电
+                if (not ha_status_ok or not ha_core_ready) and (it.get("offline") or it.get("stale")):
                     continue
                 p_nm = str(it.get("name", "插座"))
                 sr = str(it.get("warn_short") or "").strip() or str(it["warn_reason"]).split("，")[0]

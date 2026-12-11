@@ -1046,6 +1046,7 @@
     [data-theme="night-oled"] .fu-card.lv-warn .fu-card-h { color: #FFF7E0; }
     [data-theme="night-oled"] .fu-card.lv-ok .fu-card-h { color: #E6FFFA; }
 
+    .fu-card-d { font-size: 34px; font-weight: 500; color: var(--text-secondary); margin-top: 20px; line-height: 1.38; max-width: 92%; }
     .fu-cards.cnt-1 .fu-card.is-long .fu-card-h { font-size: 80px; }
     .fu-cards.cnt-1 .fu-card.is-xlong .fu-card-h { font-size: 62px; line-height: 1.18; }
     .fu-cards.cnt-2 .fu-card:first-child .fu-card-h,
@@ -1054,22 +1055,15 @@
     .fu-cards.cnt-3 .fu-card:first-child.is-long .fu-card-h { font-size: 62px; line-height: 1.16; }
     .fu-cards.cnt-2 .fu-card:first-child.is-xlong .fu-card-h,
     .fu-cards.cnt-3 .fu-card:first-child.is-xlong .fu-card-h { font-size: 48px; line-height: 1.2; }
-    .fu-cards.cnt-2 .fu-card:not(:first-child),
-    .fu-cards.cnt-3 .fu-card:not(:first-child) { padding: 18px 28px; border-width: 4px; }
-    .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-k,
-    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-k { font-size: 24px; margin-bottom: 10px; }
-    .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-pill,
-    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-pill { font-size: 18px; padding: 4px 13px; margin-right: 12px; }
-    .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-h,
-    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-h { font-size: 48px; line-height: 1.16; max-width: 98%; }
-    .fu-cards.cnt-2 .fu-card:not(:first-child).is-long .fu-card-h { font-size: 40px; line-height: 1.18; }
-    .fu-cards.cnt-2 .fu-card:not(:first-child).is-xlong .fu-card-h { font-size: 32px; line-height: 1.2; }
-    .fu-cards.cnt-3 .fu-card:not(:first-child).is-long .fu-card-h { font-size: 38px; line-height: 1.18; }
-    .fu-cards.cnt-3 .fu-card:not(:first-child).is-xlong .fu-card-h { font-size: 33px; line-height: 1.2; }
-    .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-d,
-    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-d { font-size: 21px; margin-top: 10px; line-height: 1.35; max-width: 96%; }
-
-    .fu-card-d { font-size: 34px; font-weight: 500; color: var(--text-secondary); margin-top: 20px; line-height: 1.38; max-width: 92%; }
+    .fu-card.is-sub { padding: 18px 28px; border-width: 4px; }
+    .fu-card.is-sub .fu-card-k { font-size: 24px; margin-bottom: 10px; }
+    .fu-card.is-sub .fu-card-pill { font-size: 18px; padding: 4px 13px; margin-right: 12px; }
+    .fu-card.is-sub .fu-card-h { font-size: 48px; line-height: 1.16; max-width: 98%; }
+    .fu-card.is-sub.is-long .fu-card-h { font-size: 40px; line-height: 1.18; }
+    .fu-card.is-sub.is-xlong .fu-card-h { font-size: 32px; line-height: 1.2; }
+    .fu-card.is-sub.is-narrow.is-long .fu-card-h { font-size: 38px; line-height: 1.18; }
+    .fu-card.is-sub.is-narrow.is-xlong .fu-card-h { font-size: 33px; line-height: 1.2; }
+    .fu-card.is-sub .fu-card-d { font-size: 21px; margin-top: 10px; line-height: 1.35; max-width: 96%; }
     .fu-flow-track { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(13, 148, 136, 0.16); overflow: hidden; }
     .fu-flow-bar { width: 42%; height: 100%; background: linear-gradient(90deg, transparent, #0D9488, #2DD4BF, transparent); animation: frameFlowBar 2.8s ease-in-out infinite; }
     .fu-bottom { display: flex; justify-content: space-between; align-items: center; padding: 16px 28px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-hairline); font-size: 24px; color: var(--text-secondary); font-variant-numeric: tabular-nums; flex-shrink: 0; }
@@ -1246,21 +1240,22 @@
     html.native-720p .fu-card-k { font-size: 20px; margin-bottom: 10px; }
     html.native-720p .fu-card-pill { font-size: 15px; padding: 3px 11px; margin-right: 10px; }
     html.native-720p .fu-card-h { font-size: 54px; }
+    html.native-720p .fu-card-d { font-size: 20px; margin-top: 12px; }
+    html.native-720p .fu-card.is-long .fu-card-h { font-size: 40px; }
+    html.native-720p .fu-card.is-xlong .fu-card-h { font-size: 32px; }
     html.native-720p .fu-cards.cnt-2 .fu-card:first-child .fu-card-h,
     html.native-720p .fu-cards.cnt-3 .fu-card:first-child .fu-card-h { font-size: 46px; }
-    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child),
-    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) { padding: 12px 18px; border-width: 3px; }
-    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-k,
-    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-k { font-size: 16px; margin-bottom: 6px; }
-    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-pill,
-    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-pill { font-size: 13px; padding: 2px 9px; margin-right: 8px; }
-    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-h,
-    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-h { font-size: 30px; }
-    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child).is-long .fu-card-h { font-size: 26px; }
-    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child).is-xlong .fu-card-h { font-size: 23px; }
-    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-d,
-    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-d { font-size: 14px; margin-top: 6px; max-width: 96%; }
-    html.native-720p .fu-card-d { font-size: 20px; margin-top: 12px; }
+    html.native-720p .fu-cards.cnt-2 .fu-card:first-child.is-long .fu-card-h,
+    html.native-720p .fu-cards.cnt-3 .fu-card:first-child.is-long .fu-card-h { font-size: 36px; }
+    html.native-720p .fu-cards.cnt-2 .fu-card:first-child.is-xlong .fu-card-h,
+    html.native-720p .fu-cards.cnt-3 .fu-card:first-child.is-xlong .fu-card-h { font-size: 29px; }
+    html.native-720p .fu-card.is-sub { padding: 12px 18px; border-width: 3px; }
+    html.native-720p .fu-card.is-sub .fu-card-k { font-size: 16px; margin-bottom: 6px; }
+    html.native-720p .fu-card.is-sub .fu-card-pill { font-size: 13px; padding: 2px 9px; margin-right: 8px; }
+    html.native-720p .fu-card.is-sub .fu-card-h { font-size: 30px; }
+    html.native-720p .fu-card.is-sub.is-long .fu-card-h { font-size: 26px; }
+    html.native-720p .fu-card.is-sub.is-xlong .fu-card-h { font-size: 23px; }
+    html.native-720p .fu-card.is-sub .fu-card-d { font-size: 14px; margin-top: 6px; max-width: 96%; }
     html.native-720p .fu-bottom { font-size: 15px; padding: 10px 16px; }
 
     /* TV 720P 物理直出紧凑保底（字号 >= 12px 物理像素，不滚动不溢出） */
@@ -3905,8 +3900,9 @@
             if (vLen > 56) lenCls = " is-xlong";
             else if (vLen > 34) lenCls = " is-long";
           }
+          var subCls = isSub ? (" is-sub" + (isNarrowSub ? " is-narrow" : "")) : "";
           var flowHtml = lv === "ok" ? '<div class="fu-flow-track"><div class="fu-flow-bar"></div></div>' : '';
-          return '<div class="fu-card lv-' + lv + lenCls + '">' +
+          return '<div class="fu-card lv-' + lv + subCls + lenCls + '">' +
             '<div class="fu-card-k"><span class="fu-card-pill">' + esc(e.badge || e.priority || "提醒") + '</span><span>' + esc(e.title) + '</span></div>' +
             '<div class="fu-card-h">' + esc(e.headline) + '</div>' +
             '<div class="fu-card-d">' + esc(e.detail) + '</div>' +
