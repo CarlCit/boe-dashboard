@@ -565,6 +565,7 @@ class DashboardState:
         self.plug_zero_since: dict[str, float] = {}
         self.plug_stale_purged: dict[str, int] = {}
         self.plug_backfilled: set[tuple[str, str]] = set()
+        self.climate_unavail_since: dict[str, float] = {}
         self.wan_rx_history: deque[float] = deque(maxlen=120)
         self.wan_tx_history: deque[float] = deque(maxlen=120)
         self.wan_ts_history: deque[str] = deque(maxlen=120)
@@ -1845,6 +1846,161 @@ _CLIMATE_MODE_MAP = {
 }
 
 
+def _parse_iso_ts(raw_ts: Any) -> float | None:
+    """解析 HA ISO8601 时间戳为 Unix 秒。"""
+    if not raw_ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw_ts).strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _format_stale_age(seconds: float) -> str:
+    """将失联/陈旧秒数格式化为简明中文时长。"""
+    mins = max(1, int(seconds // 60))
+    if mins < 60:
+        return f"{mins} 分钟"
+    hours = mins // 60
+    rem_mins = mins % 60
+    if hours < 24:
+        return f"{hours} 小时" if rem_mins < 5 else f"{hours} 小时 {rem_mins} 分"
+    return f"{hours // 24} 天"
+
+
+def _eval_climate_entity(
+    ent_id: str,
+    cname: str,
+    st: dict[str, Any] | None,
+    now_ts: float,
+    debounce_sec: float,
+    unavail_since_map: dict[str, float],
+) -> dict[str, Any]:
+    """判定单台空调状态（运行 / 待机 / 离线），并对短时断连做时间防抖。"""
+    raw_s = str((st or {}).get("state", "") or "").strip().lower()
+    attrs = (st or {}).get("attributes", {}) or {}
+    cur_temp = _parse_float(attrs.get("current_temperature"))
+    target_temp = _parse_float(attrs.get("temperature"))
+    cur_temp_v = round(cur_temp, 1) if cur_temp is not None else None
+    target_temp_v = round(target_temp, 1) if target_temp is not None else None
+    key = ent_id or cname
+
+    if raw_s not in ("", "off", "unavailable", "unknown"):
+        unavail_since_map.pop(key, None)
+        mode_cn = _CLIMATE_MODE_MAP.get(raw_s, raw_s)
+        t_tag = f"{int(round(target_temp_v))}°" if target_temp_v is not None else ""
+        return {
+            "name": cname,
+            "on": True,
+            "offline": False,
+            "state": "on",
+            "mode": mode_cn,
+            "target_temp": target_temp_v,
+            "current_temp": cur_temp_v,
+            "label": f"{cname} {mode_cn}{t_tag}",
+            "offline_age": "",
+        }
+
+    if raw_s == "off":
+        unavail_since_map.pop(key, None)
+        return {
+            "name": cname,
+            "on": False,
+            "offline": False,
+            "state": "standby",
+            "mode": "",
+            "target_temp": target_temp_v,
+            "current_temp": cur_temp_v,
+            "label": "",
+            "offline_age": "",
+        }
+
+    # unavailable / unknown / 实体缺失：结合 HA last_changed 与本地观测时间防抖，过滤瞬时重连抖动
+    lc_ts = _parse_iso_ts((st or {}).get("last_changed")) or _parse_iso_ts(
+        (st or {}).get("last_updated")
+    )
+    obs_ts = unavail_since_map.get(key)
+    if obs_ts is None:
+        obs_ts = min(lc_ts, now_ts) if lc_ts is not None else now_ts
+        unavail_since_map[key] = obs_ts
+    elif lc_ts is not None and lc_ts < obs_ts:
+        obs_ts = lc_ts
+        unavail_since_map[key] = obs_ts
+
+    elapsed = max(0.0, now_ts - obs_ts)
+    is_offline = elapsed >= max(0.0, float(debounce_sec))
+    if is_offline:
+        return {
+            "name": cname,
+            "on": False,
+            "offline": True,
+            "state": "offline",
+            "mode": "",
+            "target_temp": None,
+            "current_temp": None,
+            "label": "",
+            "offline_age": _format_stale_age(elapsed) if elapsed >= 60 else "刚刚",
+        }
+    return {
+        "name": cname,
+        "on": False,
+        "offline": False,
+        "state": "standby",
+        "mode": "",
+        "target_temp": None,
+        "current_temp": None,
+        "label": "",
+        "offline_age": "",
+    }
+
+
+def _summarize_climates(dots: list[dict[str, Any]]) -> tuple[str, str, bool, int]:
+    """汇总全屋空调三态（运行 / 待机 / 离线）主副文案。"""
+    running_labels = [str(d["label"]) for d in dots if d.get("state") == "on"]
+    standby_names = [str(d["name"]) for d in dots if d.get("state") == "standby"]
+    offline_names = [str(d["name"]) for d in dots if d.get("state") == "offline"]
+    total = len(dots)
+    offline_cnt = len(offline_names)
+    offline_all = total > 0 and offline_cnt == total
+
+    if running_labels:
+        main_text = running_labels[0] if len(running_labels) == 1 else f"{len(running_labels)} 台运行"
+        sub_parts: list[str] = []
+        if len(running_labels) > 1:
+            sub_parts.extend(running_labels[1:])
+            if offline_names:
+                sub_parts.append(f"{offline_cnt} 离线")
+        elif offline_names:
+            sub_parts.append(
+                f"离线: {' · '.join(offline_names)}"
+                if offline_cnt <= 2
+                else f"{offline_cnt} 台离线"
+            )
+        else:
+            sub_parts.append("全屋温控中")
+        return main_text, " · ".join(sub_parts), offline_all, offline_cnt
+
+    if total == 0:
+        return "0 台待机", "未配置空调", False, 0
+
+    if offline_all:
+        return f"{total} 台离线", " · ".join(offline_names[:4]), True, offline_cnt
+
+    if offline_names:
+        main_text = f"{len(standby_names)} 待机 · {offline_cnt} 离线"
+        sub_text = (
+            f"离线: {' · '.join(offline_names)}"
+            if offline_cnt <= 3
+            else f"待机: {' · '.join(standby_names)}"
+        )
+        return main_text, sub_text, False, offline_cnt
+
+    return f"{total} 台待机", " · ".join(str(d["name"]) for d in dots[:4]), False, 0
+
+
 def _extract_qnap_ha_metrics(
     states_map: dict[str, dict[str, Any]] | None,
     qnap_cfg: dict[str, Any],
@@ -2042,17 +2198,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
     def _valid(st: dict[str, Any] | None) -> bool:
         return bool(st and st.get("state") not in (None, "", "unavailable", "unknown"))
 
-    def _parse_iso_ts(raw_ts: Any) -> float | None:
-        if not raw_ts:
-            return None
-        try:
-            dt = datetime.fromisoformat(str(raw_ts).strip().replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            return dt.timestamp()
-        except (TypeError, ValueError):
-            return None
-
     def _ha_state_reported_ts(st: dict[str, Any] | None, allow_state_ts: bool = False) -> float | None:
         """提取 HA 实体最近一次上报（last_reported / last_updated / last_changed，或 timestamp 实体 state）的 Unix 时间戳"""
         if not isinstance(st, dict):
@@ -2071,16 +2216,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 cands.append(ts_meta)
                 break
         return max(cands) if cands else None
-
-    def _format_stale_age(seconds: float) -> str:
-        mins = max(1, int(seconds // 60))
-        if mins < 60:
-            return f"{mins} 分钟"
-        hours = mins // 60
-        rem_mins = mins % 60
-        if hours < 24:
-            return f"{hours} 小时" if rem_mins < 5 else f"{hours} 小时 {rem_mins} 分"
-        return f"{hours // 24} 天"
 
     def _format_report_age(seconds: float) -> str:
         if seconds < 60:
@@ -2454,31 +2589,31 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 )
                 continue
 
-            # 2) 全屋空调智能汇总卡片（全关呈4颗静默点，任一开机自动高亮）
+            # 2) 全屋空调智能汇总卡片（区分运行 / 待机 / 断电离线，含重连防抖）
             if kind == "climates":
                 cl_cfgs = (dc.get("climates", []) or [])[:6]
                 cl_states = await asyncio.gather(
                     *(get_state(str(c.get("entity", "")).strip()) for c in cl_cfgs)
                 )
-                running: list[str] = []
+                try:
+                    debounce_sec = float(dc.get("offline_debounce_seconds", 120))
+                except (TypeError, ValueError):
+                    debounce_sec = 120.0
                 dots: list[dict[str, Any]] = []
                 for cc, st in zip(cl_cfgs, cl_states):
+                    ent_c = str(cc.get("entity", "")).strip()
                     cname = str(cc.get("name", "空调"))
-                    raw_s = str(st.get("state", "off")).lower() if st else "off"
-                    is_on = raw_s not in ("off", "unavailable", "unknown", "")
-                    attrs = (st or {}).get("attributes", {}) or {}
-                    target_t = attrs.get("temperature")
-                    mode_cn = _CLIMATE_MODE_MAP.get(raw_s, raw_s)
-                    dots.append({"name": cname, "on": is_on})
-                    if is_on:
-                        t_tag = f"{int(round(float(target_t)))}°" if target_t is not None else ""
-                        running.append(f"{cname} {mode_cn}{t_tag}")
-                if running:
-                    main_text = running[0] if len(running) == 1 else f"{len(running)} 台运行"
-                    sub_text = " · ".join(running[1:]) if len(running) > 1 else "全屋温控中"
-                else:
-                    main_text = f"{len(cl_cfgs)} 台待机"
-                    sub_text = " · ".join(str(c.get("name", "")) for c in cl_cfgs[:4])
+                    dots.append(
+                        _eval_climate_entity(
+                            ent_c,
+                            cname,
+                            st,
+                            now_ts,
+                            debounce_sec,
+                            state.climate_unavail_since,
+                        )
+                    )
+                main_text, sub_text, offline_all, offline_cnt = _summarize_climates(dots)
                 devices_out.append(
                     {
                         "type": "climates",
@@ -2486,7 +2621,9 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "main": main_text,
                         "sub": sub_text,
                         "dots": dots,
-                        "active": bool(running),
+                        "active": any(d.get("on") for d in dots),
+                        "offline_all": offline_all,
+                        "offline_count": offline_cnt,
                         "warn": False,
                     }
                 )

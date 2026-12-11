@@ -382,6 +382,7 @@
     .ha-uni-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
     .ha-uni-main { font-size: 20px; font-weight: 600; line-height: 1.06; font-variant-numeric: tabular-nums; margin: 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ha-uni-main.is-idle { color: var(--text-secondary); font-weight: 500; font-size: 18px; }
+    .ha-uni-main.is-offline { color: var(--text-muted); font-weight: 500; font-size: 18px; }
     .ha-uni-card.running .ha-uni-main { color: var(--status-ok); }
     .ha-uni-card.done .ha-uni-main, .ha-uni-card.warn .ha-uni-main { color: var(--status-warn); }
     .ha-uni-card.err .ha-uni-main { color: var(--status-err); }
@@ -438,6 +439,7 @@
     .climate-dots > * + * { margin-left: 3px; }
     .c-dot { width: 4.5px; height: 4.5px; border-radius: 50%; background: var(--text-muted); opacity: 0.45; }
     .c-dot.on { background: var(--status-ok); opacity: 1; }
+    .c-dot.offline { background: transparent; border: 1px solid var(--text-muted); opacity: 0.55; }
     .c-dot.warn { background: var(--status-warn); opacity: 1; }
     .c-dot.err { background: var(--status-err); opacity: 1; }
     .plugs-grid {
@@ -1159,6 +1161,7 @@
     html.profile-tv .ha-uni-head { font-size: 13px; }
     html.profile-tv .ha-uni-main { font-size: 23px; }
     html.profile-tv .ha-uni-main.is-idle { font-size: 20px; }
+    html.profile-tv .ha-uni-main.is-offline { font-size: 20px; }
     html.profile-tv .ha-uni-foot,
     html.profile-tv .ha-uni-foot-split { font-size: 12.5px; }
     html.profile-tv .room-col-temp { font-size: 22px; }
@@ -1297,6 +1300,7 @@
     html.profile-tv.native-720p .ha-uni-head { font-size: 12px; }
     html.profile-tv.native-720p .ha-uni-main { font-size: 17px; }
     html.profile-tv.native-720p .ha-uni-main.is-idle { font-size: 15px; }
+    html.profile-tv.native-720p .ha-uni-main.is-offline { font-size: 15px; }
     html.profile-tv.native-720p .ha-uni-foot,
     html.profile-tv.native-720p .ha-uni-foot-split,
     html.profile-tv.native-720p .room-col-temp { font-size: 16px; }
@@ -3140,7 +3144,20 @@
           rows.push([r.name + " 传感器电量", battTxt]);
         });
       }
-      if (Array.isArray(d.dots)) d.dots.forEach(function (c) { rows.push([c.name + "空调", c.on ? "运行中" : "待机"]); });
+      if (Array.isArray(d.dots)) {
+        d.dots.forEach(function (c) {
+          var stTxt = "待机";
+          if (c.on) {
+            stTxt = "运行中" + (c.mode ? " · " + c.mode : "") + (c.target_temp != null ? " " + c.target_temp + "°C" : "");
+            if (c.current_temp != null) stTxt += "（室温 " + c.current_temp + "°C）";
+          } else if (c.offline || c.state === "offline") {
+            stTxt = "离线" + (c.offline_age ? "（已断联 " + c.offline_age + "）" : "");
+          } else if (c.current_temp != null) {
+            stTxt = "待机（室温 " + c.current_temp + "°C）";
+          }
+          rows.push([c.name + "空调", stTxt]);
+        });
+      }
       if (Array.isArray(d.filters)) d.filters.forEach(function (f) {
         rows.push([f.label + "滤芯寿命", f.pct + "%" + (f.days_left != null ? " (剩余 " + f.days_left + " 天)" : "")]);
       });
@@ -3396,10 +3413,14 @@
           '<div class="ha-uni-main">' + esc(d.main) + '</div>' + airFoot + '</div>';
       }
       if (d.type === "climates") {
-        var dots = (d.dots || []).map(function (c) { return '<span class="c-dot ' + (c.on ? "on" : "") + '"></span>'; }).join("");
+        var dots = (d.dots || []).map(function (c) {
+          var dCls = c.on ? "on" : ((c.offline || c.state === "offline") ? "offline" : "");
+          return '<span class="c-dot ' + dCls + '"></span>';
+        }).join("");
+        var cMainCls = d.active ? "" : (d.offline_all ? "is-offline" : "is-idle");
         return '<div class="ha-uni-card ' + (d.active ? "running" : "") + '" onclick="openDeviceModal(' + idx + ')">' +
           '<div class="ha-uni-head"><span>' + esc(d.name) + '</span><span class="climate-dots">' + dots + '</span></div>' +
-          '<div class="ha-uni-main ' + (d.active ? "" : "is-idle") + '">' + esc(d.main) + '</div>' +
+          '<div class="ha-uni-main ' + cMainCls + '">' + esc(d.main) + '</div>' +
           '<div class="ha-uni-foot">' + esc(d.sub) + '</div></div>';
       }
       if (d.type === "laundry") {
@@ -3851,7 +3872,7 @@
       var row2 = '<div class="fg-v-row">' +
         '<span class="fg-v-item"><span class="fg-v-k">全屋</span><span class="fg-v-v">' + esc(ha.power_w || "--") + ' W</span></span>' +
         (ha.account_balance ? '<span class="fg-v-item"><span class="fg-v-k">电费</span><span class="fg-v-v">' + esc(ha.account_balance.replace("余额 ", "")) + '</span></span>' : '') +
-        (climateDev ? '<span class="fg-v-item"><span class="fg-v-k">空调</span><span class="fg-v-v">' + esc(climateDev.main) + '</span></span>' : '') +
+        (climateDev ? '<span class="fg-v-item"><span class="fg-v-k">空调</span><span class="fg-v-v"' + (climateDev.offline_all ? ' style="opacity:0.65;"' : '') + '>' + esc(climateDev.main) + '</span></span>' : '') +
         (laundryDev ? '<span class="fg-v-item"><span class="fg-v-k">洗烘</span><span class="fg-v-v">' + esc(laundryDev.main) + '</span></span>' : '') +
         '<span class="fg-v-item" style="color:' + sysColor + ';font-weight:600;">' + sysTxt + ' (' + (sum.containers_running || 0) + ' 容器)</span></div>';
       document.getElementById("fgVitalsPanel").innerHTML = row1 + row2;
