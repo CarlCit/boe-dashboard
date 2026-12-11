@@ -224,6 +224,10 @@ immich:
   album_id: ""
   orientation: "all"       # 可选: all / portrait_only / landscape_only
   interval_sec: 60
+  include_videos: true     # 是否播放相册内视频（走 Immich 转码流，静音自动切）
+  video_max_seconds: 30    # 单条视频最长播放秒数（播完或到时自动切下一张）
+  portrait_width_pct: 65   # 竖版照片/视频在横屏上的画框宽度百分比（建议 55~75）
+  max_items: 0             # 相册展示上限，0 表示全量展示不截断
 
 # 5. Web 端容器直达外链（点击容器旁跳转图标直接打开对应网页）
 container_links:

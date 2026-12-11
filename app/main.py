@@ -19,9 +19,9 @@ from urllib.parse import urlparse
 
 import httpx
 import yaml
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 logging.basicConfig(
@@ -681,7 +681,13 @@ class DashboardState:
                 "poe_total_w": 0.0,
                 "devices": [],
             },
-            "photos": {"status": "pending", "interval_sec": 60, "items": []},
+            "photos": {
+                "status": "pending",
+                "interval_sec": 60,
+                "portrait_width_pct": 65,
+                "video_max_seconds": 30,
+                "items": [],
+            },
             "mihomo": {
                 "status": "unconfigured",
                 "error": "",
@@ -5045,6 +5051,62 @@ async def _list_immich_albums(
     return status_code, list(seen.values())
 
 
+def _parse_immich_duration_sec(raw_dur: Any) -> float | None:
+    """解析 Immich 视频时长字段（如 '0:00:15.320000' 或秒数）"""
+    if raw_dur in (None, "", 0):
+        return None
+    if isinstance(raw_dur, (int, float)):
+        return round(float(raw_dur), 1) if raw_dur > 0 else None
+    text = str(raw_dur).strip()
+    if not text:
+        return None
+    try:
+        if ":" in text:
+            parts = text.split(":")
+            if len(parts) == 3:
+                h, m, s = float(parts[0]), float(parts[1]), float(parts[2])
+                total = h * 3600 + m * 60 + s
+                return round(total, 1) if total > 0 else None
+            if len(parts) == 2:
+                m, s = float(parts[0]), float(parts[1])
+                total = m * 60 + s
+                return round(total, 1) if total > 0 else None
+        val = float(text)
+        return round(val, 1) if val > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+async def _search_immich_metadata_all(
+    client: httpx.AsyncClient,
+    base_url: str,
+    headers: dict[str, str],
+    base_query: dict[str, Any],
+    max_pages: int = 10,
+    page_size: int = 200,
+) -> tuple[int, list[dict[str, Any]]]:
+    """分页检索 Immich 元数据，避免单页 120 条上限截断相册"""
+    collected: list[dict[str, Any]] = []
+    last_status = 0
+    for page in range(1, max_pages + 1):
+        payload = {**base_query, "page": page, "size": page_size}
+        r = await client.post(
+            f"{base_url}/api/search/metadata",
+            headers=headers,
+            json=payload,
+            timeout=10.0,
+        )
+        last_status = r.status_code
+        if r.status_code != 200:
+            break
+        assets_obj = (r.json() or {}).get("assets") or {}
+        items = assets_obj.get("items", []) or []
+        collected.extend(items)
+        if not assets_obj.get("nextPage") and len(items) < page_size:
+            break
+    return last_status, collected
+
+
 async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
     im_cfg = state.config.get("immich", {}) or {}
     base_url = str(im_cfg.get("url", "")).rstrip("/")
@@ -5058,7 +5120,11 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
     orientation_mode = str(im_cfg.get("orientation", "")).strip().lower()
     if not orientation_mode:
         orientation_mode = "landscape_only" if im_cfg.get("landscape_only") else "all"
-    interval_sec = int(im_cfg.get("interval_sec", 60))
+    interval_sec = max(15, int(im_cfg.get("interval_sec", 60) or 60))
+    include_videos = bool(im_cfg.get("include_videos", True))
+    video_max_seconds = max(5, min(300, int(im_cfg.get("video_max_seconds", 30) or 30)))
+    portrait_width_pct = max(42, min(100, int(im_cfg.get("portrait_width_pct", 65) or 65)))
+    max_items = max(0, int(im_cfg.get("max_items", 0) or 0))
 
     try:
         if not album_id and album_name:
@@ -5075,7 +5141,7 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
                 f"{base_url}/api/albums/{album_id}",
                 params={"withoutAssets": "false"},
                 headers=headers,
-                timeout=8.0,
+                timeout=10.0,
             )
             if r.status_code == 200:
                 assets = (r.json() or {}).get("assets", []) or []
@@ -5083,39 +5149,47 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
                 last_err = f"GET /api/albums/{album_id} -> HTTP {r.status_code}"
                 logger.warning("Immich 相册详情拉取失败: %s", last_err)
 
-            # 若相册详情接口未返回 assets（部分版本或权限场景），回退按 albumIds 检索
+            # 若相册详情接口未返回 assets（部分版本或权限场景），回退按 albumIds 分页检索
             if not assets:
-                sr_alb = await client.post(
-                    f"{base_url}/api/search/metadata",
-                    headers=headers,
-                    json={"albumIds": [album_id], "type": "IMAGE", "size": 120},
-                    timeout=8.0,
+                alb_query: dict[str, Any] = {"albumIds": [album_id]}
+                if not include_videos:
+                    alb_query["type"] = "IMAGE"
+                sr_status, sr_items = await _search_immich_metadata_all(
+                    client, base_url, headers, alb_query
                 )
-                if sr_alb.status_code == 200:
-                    assets = ((sr_alb.json() or {}).get("assets") or {}).get("items", []) or []
-                elif not last_err:
-                    last_err = f"POST /api/search/metadata(albumIds) -> HTTP {sr_alb.status_code}"
+                if sr_items:
+                    assets = sr_items
+                elif sr_status != 200 and not last_err:
+                    last_err = f"POST /api/search/metadata(albumIds) -> HTTP {sr_status}"
 
         if not assets:
-            sr = await client.post(
-                f"{base_url}/api/search/metadata",
-                headers=headers,
-                json={"isFavorite": True, "type": "IMAGE", "size": 40},
-                timeout=8.0,
+            fav_query: dict[str, Any] = {"isFavorite": True}
+            if not include_videos:
+                fav_query["type"] = "IMAGE"
+            fav_status, fav_items = await _search_immich_metadata_all(
+                client, base_url, headers, fav_query, max_pages=3, page_size=100
             )
-            if sr.status_code == 200:
-                assets = ((sr.json() or {}).get("assets") or {}).get("items", []) or []
+            if fav_items:
+                assets = fav_items
+            elif fav_status != 200 and not last_err:
+                last_err = f"POST /api/search/metadata(isFavorite) -> HTTP {fav_status}"
 
         photos_all: list[dict[str, Any]] = []
         photos_portrait: list[dict[str, Any]] = []
         photos_landscape: list[dict[str, Any]] = []
-        skipped_non_image = 0
+        skipped_non_media = 0
 
         today_d = datetime.now(TZ_CN).date()
         for a in assets:
-            if str(a.get("type", "")).upper() != "IMAGE":
-                skipped_non_image += 1
+            asset_type = str(a.get("type", "")).upper()
+            if asset_type == "IMAGE":
+                media_type = "image"
+            elif asset_type == "VIDEO" and include_videos:
+                media_type = "video"
+            else:
+                skipped_non_media += 1
                 continue
+
             exif = a.get("exifInfo") or {}
             raw_w = int(exif.get("exifImageWidth") or 0)
             raw_h = int(exif.get("exifImageHeight") or 0)
@@ -5156,13 +5230,19 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
             aid = str(a.get("id", ""))
             if not aid:
                 continue
+            dur_sec = _parse_immich_duration_sec(a.get("duration")) if media_type == "video" else None
             item = {
                 "id": aid,
+                "media_type": media_type,
                 "url": f"/api/photo/{aid}",
+                "thumb_url": f"/api/photo/{aid}",
+                "video_url": f"/api/video/{aid}" if media_type == "video" else "",
+                "duration_sec": dur_sec,
                 "meta": " · ".join(meta_parts),
                 "w": w,
                 "h": h,
                 "is_landscape": is_landscape,
+                "_sort_dt": raw_dt,
             }
             photos_all.append(item)
             if w and h:
@@ -5181,18 +5261,26 @@ async def fetch_immich_photos(client: httpx.AsyncClient) -> None:
             photos_out = photos_all
 
         if photos_out:
-            random.shuffle(photos_out)
+            # 后端保持确定性排序，由前端维护不重复洗牌队列，避免 5 分钟轮询打断播放
+            photos_out.sort(key=lambda x: (str(x.get("_sort_dt") or ""), str(x.get("id") or "")), reverse=True)
+            for item in photos_out:
+                item.pop("_sort_dt", None)
+            if max_items > 0:
+                photos_out = photos_out[:max_items]
             state.immich_last_error = ""
             state.cache["photos"] = {
                 "status": "ok",
                 "interval_sec": interval_sec,
-                "items": photos_out[:80],
+                "portrait_width_pct": portrait_width_pct,
+                "video_max_seconds": video_max_seconds,
+                "items": photos_out,
             }
         else:
-            if skipped_non_image > 0:
-                last_err = f"相册内 {skipped_non_image} 个素材均为非图片（如视频），已跳过"
-            state.immich_last_error = last_err or "相册内暂无可展示照片"
+            if skipped_non_media > 0:
+                last_err = f"相册内 {skipped_non_media} 个素材未纳入展示（非图片或未开启视频）"
+            state.immich_last_error = last_err or "相册内暂无可展示内容"
             state.cache["photos"]["status"] = "empty"
+            state.cache["photos"]["items"] = []
     except Exception as exc:
         state.immich_last_error = f"{type(exc).__name__}: {exc}"
         logger.warning("Immich 相册拉取失败: %s", state.immich_last_error)
@@ -6079,7 +6167,7 @@ class SelectiveGZipMiddleware:
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") == "http":
             path = str(scope.get("path", ""))
-            if path.startswith("/fonts/") or path.startswith("/api/photo/"):
+            if path.startswith("/fonts/") or path.startswith("/api/photo/") or path.startswith("/api/video/"):
                 await self.app(scope, receive, send)
                 return
         await self.gzip_app(scope, receive, send)
@@ -6123,8 +6211,13 @@ async def get_dashboard(
     return payload
 
 
+_SAFE_ASSET_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
 @app.get("/api/photo/{asset_id}")
 async def proxy_immich_photo(asset_id: str) -> Response:
+    if not _SAFE_ASSET_ID_RE.fullmatch(asset_id):
+        raise HTTPException(status_code=400, detail="非法素材 ID")
     im_cfg = state.config.get("immich", {}) or {}
     base_url = str(im_cfg.get("url", "")).rstrip("/")
     api_key = str(im_cfg.get("api_key", "")).strip()
@@ -6162,6 +6255,66 @@ async def proxy_immich_photo(asset_id: str) -> Response:
         raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"代理错误: {exc}")
+
+
+@app.get("/api/video/{asset_id}")
+async def proxy_immich_video(asset_id: str, request: Request) -> StreamingResponse:
+    """流式代理 Immich 服务端转码视频流（/video/playback），透传 Range 请求以适配低配 WebView"""
+    if not _SAFE_ASSET_ID_RE.fullmatch(asset_id):
+        raise HTTPException(status_code=400, detail="非法素材 ID")
+    im_cfg = state.config.get("immich", {}) or {}
+    base_url = str(im_cfg.get("url", "")).rstrip("/")
+    api_key = str(im_cfg.get("api_key", "")).strip()
+    if not base_url or not api_key:
+        raise HTTPException(status_code=404, detail="Immich 未配置")
+
+    req_headers: dict[str, str] = {"x-api-key": api_key}
+    range_hdr = request.headers.get("range")
+    if range_hdr:
+        req_headers["Range"] = range_hdr
+
+    client = httpx.AsyncClient(
+        verify=False,
+        timeout=httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0),
+    )
+
+    target_url = f"{base_url}/api/assets/{asset_id}/video/playback"
+    try:
+        req = client.build_request("GET", target_url, headers=req_headers)
+        r = await client.send(req, stream=True)
+    except Exception as exc:
+        await client.aclose()
+        raise HTTPException(status_code=502, detail=f"视频代理连接失败: {exc}")
+
+    if r.status_code >= 400:
+        status_code = r.status_code
+        await r.aclose()
+        await client.aclose()
+        raise HTTPException(status_code=status_code, detail="Immich 转码视频流不可用")
+
+    resp_headers: dict[str, str] = {
+        "Cache-Control": "public, max-age=86400",
+        "Accept-Ranges": r.headers.get("accept-ranges", "bytes"),
+    }
+    for h_name in ("content-length", "content-range"):
+        h_val = r.headers.get(h_name)
+        if h_val:
+            resp_headers[h_name.title()] = h_val
+
+    async def _iter_stream():
+        try:
+            async for chunk in r.aiter_bytes(chunk_size=65536):
+                yield chunk
+        finally:
+            await r.aclose()
+            await client.aclose()
+
+    return StreamingResponse(
+        _iter_stream(),
+        status_code=r.status_code,
+        media_type=r.headers.get("content-type", "video/mp4"),
+        headers=resp_headers,
+    )
 
 
 @app.get("/api/discover/ha")
@@ -6302,6 +6455,7 @@ async def discover_immich(refresh: int = 0) -> dict[str, Any]:
                 )
                 first_thumb_status = tr.status_code
 
+            cached_items = state.cache["photos"].get("items") or []
             return {
                 "configured_album_name": album_name,
                 "configured_album_id": album_id,
@@ -6316,7 +6470,9 @@ async def discover_immich(refresh: int = 0) -> dict[str, Any]:
                 "sample_assets": sample_assets,
                 "first_thumbnail_http_status": first_thumb_status,
                 "cached_photos_status": state.cache["photos"].get("status"),
-                "cached_photos_count": len(state.cache["photos"].get("items") or []),
+                "cached_photos_count": len(cached_items),
+                "cached_images_count": sum(1 for x in cached_items if x.get("media_type", "image") == "image"),
+                "cached_videos_count": sum(1 for x in cached_items if x.get("media_type") == "video"),
                 "last_error": state.immich_last_error,
             }
     except Exception as exc:

@@ -913,16 +913,32 @@
     }
     .photo-slide.portrait .photo-bg-blur { display: block; }
     .photo-fg-wrap { position: absolute; top: 0; right: 0; bottom: 0; left: 0; margin: 0; padding: 0; overflow: hidden; z-index: 1; }
-    .photo-fg-img { display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; object-fit: cover; object-position: center 42%; transform: scale(1.045); transition: transform 16s ease-out; }
+    .photo-fg-img,
+    .photo-fg-video { display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; object-fit: cover; object-position: center 42%; }
+    .photo-fg-img { transform: scale(1.045); transition: transform 16s ease-out; }
     .photo-slide.active .photo-fg-img { transform: scale(1.02); }
+    .photo-slide.is-video .photo-fg-img { display: none; }
+    .photo-slide:not(.is-video) .photo-fg-video { display: none; }
     .photo-slide.landscape .photo-fg-wrap { padding: 0; }
-    .photo-slide.landscape .photo-fg-img { width: 100%; height: 100%; object-fit: cover; object-position: center center; }
-    .photo-slide.portrait .photo-fg-wrap { display: flex; align-items: center; justify-content: center; padding: 0; }
-    .photo-slide.portrait .photo-fg-img {
-      width: auto; height: 100%; max-width: 100%; object-fit: contain; object-position: center center;
-      transform: none; box-shadow: 0 18px 54px rgba(0, 0, 0, 0.48);
+    .photo-slide.landscape .photo-fg-img,
+    .photo-slide.landscape .photo-fg-video { width: 100%; height: 100%; object-fit: cover; object-position: center center; }
+    .photo-slide.portrait .photo-fg-wrap {
+      left: 0; right: 0; width: var(--portrait-width, 65%); height: 100%; margin: 0 auto; padding: 0;
+      -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, #000 9%, #000 91%, rgba(0, 0, 0, 0) 100%);
+      mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, #000 9%, #000 91%, rgba(0, 0, 0, 0) 100%);
     }
-    .photo-slide.portrait.active .photo-fg-img { transform: none; }
+    .photo-slide.portrait.full-bleed .photo-fg-wrap {
+      width: 100%; -webkit-mask-image: none; mask-image: none;
+    }
+    .photo-slide.portrait .photo-fg-img,
+    .photo-slide.portrait .photo-fg-video {
+      width: 100%; height: 100%; object-fit: cover; object-position: center 35%;
+    }
+    .photo-slide.portrait .photo-fg-img {
+      transform: scale(1.035); transition: transform 16s ease-out;
+    }
+    .photo-slide.portrait.active .photo-fg-img { transform: scale(1.0); }
+    .photo-slide.portrait .photo-fg-video { transform: none; }
     .photo-night-dim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; opacity: var(--photo-dim); pointer-events: none; z-index: 2; }
     .photo-vignette {
       position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 3;
@@ -1746,8 +1762,8 @@
     <div class="frame-shell" id="frameShell" data-fstate="gallery">
       <section class="frame-state-panel" id="frameGalleryView">
         <div class="photo-stage">
-          <div class="photo-slide active" id="fgSlideA"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div></div>
-          <div class="photo-slide" id="fgSlideB"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /></div></div>
+          <div class="photo-slide active" id="fgSlideA"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /><video class="photo-fg-video" muted playsinline webkit-playsinline preload="auto"></video></div></div>
+          <div class="photo-slide" id="fgSlideB"><div class="photo-bg-blur"></div><div class="photo-fg-wrap"><img class="photo-fg-img" alt="" /><video class="photo-fg-video" muted playsinline webkit-playsinline preload="auto"></video></div></div>
           <div class="photo-night-dim"></div>
           <div class="photo-vignette"></div>
           <div class="photo-top-bar">
@@ -1790,7 +1806,12 @@
     })();
 
     var lastData = null, lastRenderSig = "";
-    var photos = [], photoIdx = -1, showingA = true, photoTimer = null, photoIntervalMs = 60000;
+    var photoMap = {}, photoQueue = [], photoCursor = -1, showingA = true;
+    var photoIntervalMs = 60000, videoMaxMs = 30000, portraitWidthPct = 65;
+    var mediaAdvanceTimer = null, videoMaxTimer = null, videoLoadTimer = null;
+    var slideCleanupTimers = { fgSlideA: null, fgSlideB: null };
+    var mediaLoadToken = 0, photoPreloadImg = null;
+    var frameUrgentActive = false, frameMediaPaused = false;
     var quotePool = [], quoteIdx = -1, quoteTimer = null;
     var dkFilter = "all";
     var BOOT_MIN_MS = 850;
@@ -1920,6 +1941,9 @@
         var cur = now.getHours() * 60 + now.getMinutes();
         var late = cur >= 23 * 60 + 30 || cur < 5 * 60;
         document.getElementById("sleepTitle").textContent = late ? (uiConfig.sleep_title_late || "已经很晚了，早点睡吧") : (uiConfig.sleep_title || "夜深了，该准备休息了");
+      }
+      if (PROFILE === "frame" && typeof syncFrameMediaPause === "function") {
+        syncFrameMediaPause();
       }
     }
 
@@ -4060,55 +4084,390 @@
     }
 
     /* ==========================================================================
-       IMMICH 照片轮播 & FRAME 端（不筛选横竖图：横图全幅满屏 + 竖图柔光模糊衬底居中完整呈现）
+       IMMICH 全量洗牌队列、视频流播放 & FRAME 端（横图全幅 + 竖图 65% 柔边放大居中）
        ========================================================================== */
-    function applyPhotoToSlide(slideEl, item, isLandscape) {
+    function shuffleIdList(arr) {
+      var list = arr.slice();
+      for (var i = list.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var tmp = list[i];
+        list[i] = list[j];
+        list[j] = tmp;
+      }
+      return list;
+    }
+
+    function clearMediaTimers() {
+      if (mediaAdvanceTimer) { clearTimeout(mediaAdvanceTimer); mediaAdvanceTimer = null; }
+      if (videoMaxTimer) { clearTimeout(videoMaxTimer); videoMaxTimer = null; }
+      if (videoLoadTimer) { clearTimeout(videoLoadTimer); videoLoadTimer = null; }
+    }
+
+    function releaseSlideVideo(slideEl) {
       if (!slideEl) return;
-      slideEl.classList.toggle("landscape", isLandscape);
-      slideEl.classList.toggle("portrait", !isLandscape);
-      slideEl.querySelector(".photo-fg-img").src = item.url;
-      var blurEl = slideEl.querySelector(".photo-bg-blur");
-      if (blurEl) {
-        blurEl.style.backgroundImage = isLandscape ? "none" : ('url("' + String(item.url || "").replace(/"/g, '\\"') + '")');
+      var sid = slideEl.id;
+      if (sid && slideCleanupTimers[sid]) {
+        clearTimeout(slideCleanupTimers[sid]);
+        slideCleanupTimers[sid] = null;
+      }
+      var vid = slideEl.querySelector(".photo-fg-video");
+      if (vid) {
+        vid.oncanplay = null;
+        vid.onloadedmetadata = null;
+        vid.onended = null;
+        vid.onerror = null;
+        try { vid.pause(); } catch (e) {}
+        if (vid.getAttribute("src")) {
+          vid.removeAttribute("src");
+          vid.removeAttribute("poster");
+          try { vid.load(); } catch (e2) {}
+        }
       }
     }
 
-    function applySlidePair(slideAId, slideBId, item, isLandscape) {
-      var sA = document.getElementById(slideAId), sB = document.getElementById(slideBId);
-      if (!sA || !sB) return;
-      var nextS = showingA ? sB : sA, currS = showingA ? sA : sB;
-      applyPhotoToSlide(nextS, item, isLandscape);
-      nextS.classList.add("active"); currS.classList.remove("active");
+    function scheduleSlideVideoRelease(slideEl) {
+      if (!slideEl || !slideEl.id) return;
+      var sid = slideEl.id;
+      if (slideCleanupTimers[sid]) clearTimeout(slideCleanupTimers[sid]);
+      slideCleanupTimers[sid] = setTimeout(function () {
+        slideCleanupTimers[sid] = null;
+        if (!slideEl.classList.contains("active")) {
+          releaseSlideVideo(slideEl);
+        }
+      }, 1700);
     }
 
-    function nextPhoto() {
-      if (PROFILE !== "frame" || !photos.length) return;
-      photoIdx = (photoIdx + 1) % photos.length;
-      var item = photos[photoIdx], img = new Image();
-      img.onload = function () {
-        var isLand = img.naturalWidth >= img.naturalHeight * 1.02;
-        if (!firstPhotoApplied) {
-          var sA = document.getElementById("fgSlideA");
-          var sB = document.getElementById("fgSlideB");
-          applyPhotoToSlide(sA, item, isLand);
-          if (sA) sA.classList.add("active");
-          if (sB) sB.classList.remove("active");
-          showingA = true;
-          firstPhotoApplied = true;
-        } else {
-          applySlidePair("fgSlideA", "fgSlideB", item, isLand);
-          showingA = !showingA;
-        }
-        document.getElementById("fgPhotoMeta").textContent = item.meta || "精选照片";
-        var ctr = document.getElementById("fgPhotoCounter");
-        if (photos.length > 1) { ctr.style.display = "inline-flex"; ctr.textContent = (photoIdx + 1) + " / " + photos.length; }
+    function applyPortraitVars() {
+      var stage = document.querySelector("#frameGalleryView .photo-stage");
+      if (stage) {
+        stage.style.setProperty("--portrait-width", portraitWidthPct + "%");
+      }
+    }
+
+    function applySlideMediaClasses(slideEl, isLandscape, isVideo, bgUrl) {
+      if (!slideEl) return;
+      slideEl.classList.toggle("landscape", !!isLandscape);
+      slideEl.classList.toggle("portrait", !isLandscape);
+      slideEl.classList.toggle("full-bleed", !isLandscape && portraitWidthPct >= 98);
+      slideEl.classList.toggle("is-video", !!isVideo);
+      var blurEl = slideEl.querySelector(".photo-bg-blur");
+      if (blurEl) {
+        blurEl.style.backgroundImage = isLandscape ? "none" : ('url("' + String(bgUrl || "").replace(/"/g, '\\"') + '")');
+      }
+    }
+
+    function updatePhotoCounterUI() {
+      var ctr = document.getElementById("fgPhotoCounter");
+      if (!ctr) return;
+      if (photoQueue.length > 1 && photoCursor >= 0) {
+        ctr.style.display = "inline-flex";
+        ctr.textContent = (photoCursor + 1) + " / " + photoQueue.length;
+      } else {
+        ctr.style.display = "none";
+      }
+    }
+
+    function preloadNextMedia() {
+      if (photoQueue.length <= 1 || photoCursor < 0) return;
+      var nextId = photoQueue[(photoCursor + 1) % photoQueue.length];
+      var nextItem = photoMap[nextId];
+      if (!nextItem) return;
+      var preloadUrl = nextItem.thumb_url || nextItem.url;
+      if (!preloadUrl) return;
+      if (!photoPreloadImg) photoPreloadImg = new Image();
+      photoPreloadImg.src = preloadUrl;
+    }
+
+    function showSlideElement(slideEl, isFirst) {
+      var sA = document.getElementById("fgSlideA");
+      var sB = document.getElementById("fgSlideB");
+      if (!sA || !sB || !slideEl) return;
+      var otherEl = slideEl === sA ? sB : sA;
+      if (isFirst) {
+        slideEl.classList.add("active");
+        otherEl.classList.remove("active");
+        showingA = (slideEl === sA);
+        firstPhotoApplied = true;
+      } else {
+        slideEl.classList.add("active");
+        otherEl.classList.remove("active");
+        showingA = (slideEl === sA);
+        scheduleSlideVideoRelease(otherEl);
+      }
+    }
+
+    function scheduleNextImageAdvance() {
+      clearMediaTimers();
+      if (frameMediaPaused || photoQueue.length <= 1) return;
+      mediaAdvanceTimer = setTimeout(function () {
+        advanceMedia();
+      }, photoIntervalMs);
+    }
+
+    function renderImageOnSlide(targetSlide, item, thumbUrl, isFirst, tagPrefix) {
+      var imgEl = targetSlide.querySelector(".photo-fg-img");
+      var myToken = ++mediaLoadToken;
+      var probe = new Image();
+      probe.onload = function () {
+        if (myToken !== mediaLoadToken) return;
+        releaseSlideVideo(targetSlide);
+        var isLand = probe.naturalWidth >= probe.naturalHeight * 1.02;
+        applyPortraitVars();
+        applySlideMediaClasses(targetSlide, isLand, false, thumbUrl);
+        if (imgEl) imgEl.src = thumbUrl;
+        showSlideElement(targetSlide, isFirst);
+        document.getElementById("fgPhotoMeta").textContent = (tagPrefix || "") + (item.meta || "精选照片");
+        updatePhotoCounterUI();
         markBootPhotoReady();
+        preloadNextMedia();
+        scheduleNextImageAdvance();
       };
-      img.onerror = function () {
+      probe.onerror = function () {
+        if (myToken !== mediaLoadToken) return;
         firstPhotoApplied = true;
         markBootPhotoReady();
+        if (photoQueue.length > 1) {
+          clearMediaTimers();
+          mediaAdvanceTimer = setTimeout(function () { advanceMedia(); }, 2500);
+        }
       };
-      img.src = item.url;
+      probe.src = thumbUrl;
+    }
+
+    function renderVideoOnSlide(targetSlide, item, isFirst) {
+      var vidEl = targetSlide.querySelector(".photo-fg-video");
+      var thumbUrl = item.thumb_url || item.url || "";
+      var videoUrl = item.video_url || "";
+      if (!vidEl || !videoUrl) {
+        renderImageOnSlide(targetSlide, item, thumbUrl, isFirst, "");
+        return;
+      }
+
+      var myToken = ++mediaLoadToken;
+      var settled = false;
+      releaseSlideVideo(targetSlide);
+
+      function fallbackToCover() {
+        if (settled || myToken !== mediaLoadToken) return;
+        settled = true;
+        clearMediaTimers();
+        releaseSlideVideo(targetSlide);
+        renderImageOnSlide(targetSlide, item, thumbUrl, isFirst, "");
+      }
+
+      function startPlayback() {
+        if (settled || myToken !== mediaLoadToken) return;
+        settled = true;
+        if (videoLoadTimer) { clearTimeout(videoLoadTimer); videoLoadTimer = null; }
+
+        var isLand = !!item.is_landscape;
+        if (vidEl.videoWidth && vidEl.videoHeight) {
+          isLand = vidEl.videoWidth >= vidEl.videoHeight * 1.02;
+        }
+        applyPortraitVars();
+        applySlideMediaClasses(targetSlide, isLand, true, thumbUrl);
+        showSlideElement(targetSlide, isFirst);
+        document.getElementById("fgPhotoMeta").textContent = "视频 · " + (item.meta || "精选影像");
+        updatePhotoCounterUI();
+        markBootPhotoReady();
+        preloadNextMedia();
+
+        if (frameMediaPaused) {
+          try { vidEl.pause(); } catch (e) {}
+          return;
+        }
+
+        try {
+          var playPromise = vidEl.play();
+          if (playPromise && typeof playPromise.catch === "function") {
+            playPromise.catch(function () { fallbackToCover(); });
+          }
+        } catch (e2) {
+          fallbackToCover();
+          return;
+        }
+
+        clearMediaTimers();
+        if (photoQueue.length > 1) {
+          videoMaxTimer = setTimeout(function () {
+            if (myToken !== mediaLoadToken) return;
+            advanceMedia();
+          }, videoMaxMs);
+        }
+      }
+
+      vidEl.muted = true;
+      vidEl.defaultMuted = true;
+      vidEl.loop = (photoQueue.length <= 1);
+      vidEl.playsInline = true;
+      if (thumbUrl) vidEl.poster = thumbUrl;
+
+      vidEl.oncanplay = function () { startPlayback(); };
+      vidEl.onended = function () {
+        if (myToken !== mediaLoadToken) return;
+        if (photoQueue.length > 1) advanceMedia();
+      };
+      vidEl.onerror = function () { fallbackToCover(); };
+
+      videoLoadTimer = setTimeout(function () {
+        fallbackToCover();
+      }, 8000);
+
+      vidEl.src = videoUrl;
+      try { vidEl.load(); } catch (e3) { fallbackToCover(); }
+    }
+
+    function advanceMedia() {
+      if (PROFILE !== "frame" || !photoQueue.length || frameMediaPaused) return;
+      clearMediaTimers();
+
+      if (photoCursor + 1 >= photoQueue.length) {
+        var lastPlayedId = photoCursor >= 0 ? photoQueue[photoCursor] : "";
+        var allIds = Object.keys(photoMap);
+        if (!allIds.length) return;
+        photoQueue = shuffleIdList(allIds);
+        if (photoQueue.length > 1 && lastPlayedId && photoQueue[0] === lastPlayedId) {
+          var swapIdx = Math.floor(Math.random() * (photoQueue.length - 1)) + 1;
+          photoQueue[0] = photoQueue[swapIdx];
+          photoQueue[swapIdx] = lastPlayedId;
+        }
+        photoCursor = 0;
+      } else {
+        photoCursor += 1;
+      }
+
+      var curId = photoQueue[photoCursor];
+      var item = photoMap[curId];
+      if (!item) return;
+
+      var sA = document.getElementById("fgSlideA");
+      var sB = document.getElementById("fgSlideB");
+      var isFirst = !firstPhotoApplied;
+      var targetSlide = isFirst ? sA : (showingA ? sB : sA);
+      if (!targetSlide) return;
+
+      if (item.media_type === "video" && item.video_url) {
+        renderVideoOnSlide(targetSlide, item, isFirst);
+      } else {
+        renderImageOnSlide(targetSlide, item, item.thumb_url || item.url, isFirst, "");
+      }
+    }
+
+    function syncPhotoQueue(items) {
+      var newMap = {};
+      var newIds = [];
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (!it || !it.id) continue;
+        var sid = String(it.id);
+        newMap[sid] = it;
+        newIds.push(sid);
+      }
+      if (!newIds.length) return;
+
+      if (!photoQueue.length) {
+        photoMap = newMap;
+        photoQueue = shuffleIdList(newIds);
+        photoCursor = -1;
+        if (!frameMediaPaused) advanceMedia();
+        return;
+      }
+
+      var addedIds = [];
+      for (var j = 0; j < newIds.length; j++) {
+        if (!photoMap[newIds[j]]) addedIds.push(newIds[j]);
+      }
+
+      var removedCount = 0;
+      var nextQueue = [];
+      var removedBeforeOrAtCursor = 0;
+      var currentId = (photoCursor >= 0 && photoCursor < photoQueue.length) ? photoQueue[photoCursor] : "";
+      var currentWasRemoved = currentId ? !newMap[currentId] : false;
+
+      for (var k = 0; k < photoQueue.length; k++) {
+        var qid = photoQueue[k];
+        if (newMap[qid]) {
+          nextQueue.push(qid);
+        } else {
+          removedCount += 1;
+          if (k <= photoCursor) removedBeforeOrAtCursor += 1;
+        }
+      }
+
+      photoCursor = Math.max(-1, photoCursor - removedBeforeOrAtCursor);
+      photoMap = newMap;
+      photoQueue = nextQueue;
+
+      if (addedIds.length) {
+        var shuffledAdds = shuffleIdList(addedIds);
+        var insertPos = Math.max(0, Math.min(photoQueue.length, photoCursor + 1));
+        Array.prototype.splice.apply(photoQueue, [insertPos, 0].concat(shuffledAdds));
+      }
+
+      if (!photoQueue.length) {
+        photoQueue = shuffleIdList(newIds);
+        photoCursor = -1;
+        if (!frameMediaPaused) advanceMedia();
+        return;
+      }
+
+      updatePhotoCounterUI();
+      if (currentWasRemoved && !frameMediaPaused) {
+        advanceMedia();
+      } else if (addedIds.length) {
+        preloadNextMedia();
+      }
+    }
+
+    function syncFrameMediaPause() {
+      if (PROFILE !== "frame") return;
+      var isSleep = document.documentElement.getAttribute("data-mode") === "sleep";
+      var shouldPause = isSleep || frameUrgentActive || !!document.hidden;
+      if (shouldPause === frameMediaPaused) return;
+      frameMediaPaused = shouldPause;
+
+      if (shouldPause) {
+        clearMediaTimers();
+        mediaLoadToken += 1;
+        var sA = document.getElementById("fgSlideA");
+        var sB = document.getElementById("fgSlideB");
+        [sA, sB].forEach(function (sl) {
+          if (!sl) return;
+          var vid = sl.querySelector(".photo-fg-video");
+          if (vid) {
+            try { vid.pause(); } catch (e) {}
+          }
+        });
+      } else if (photoQueue.length) {
+        if (!firstPhotoApplied || photoCursor < 0) {
+          advanceMedia();
+          return;
+        }
+        var activeSlide = showingA ? document.getElementById("fgSlideA") : document.getElementById("fgSlideB");
+        var activeVid = activeSlide ? activeSlide.querySelector(".photo-fg-video") : null;
+        if (activeSlide && activeSlide.classList.contains("is-video") && activeVid && activeVid.getAttribute("src")) {
+          var curItem = (photoCursor >= 0 && photoCursor < photoQueue.length) ? photoMap[photoQueue[photoCursor]] : null;
+          if (activeVid.ended || !curItem) {
+            advanceMedia();
+          } else {
+            try {
+              var p = activeVid.play();
+              if (p && typeof p.catch === "function") p.catch(function () { advanceMedia(); });
+            } catch (e2) {
+              advanceMedia();
+            }
+            if (photoQueue.length > 1) {
+              var remainSec = (activeVid.duration && isFinite(activeVid.duration))
+                ? Math.max(2, Math.min(videoMaxMs / 1000, activeVid.duration - activeVid.currentTime))
+                : (videoMaxMs / 1000);
+              clearMediaTimers();
+              videoMaxTimer = setTimeout(function () { advanceMedia(); }, Math.round(remainSec * 1000));
+            }
+          }
+        } else {
+          scheduleNextImageAdvance();
+        }
+      }
     }
 
     function renderFrame(data) {
@@ -4288,18 +4647,30 @@
       } else if (PROFILE === "frame") {
         renderFrame(data);
         var hasFrameUrgent = (data.events || []).some(function (e) { return e.takeover !== "none"; });
+        frameUrgentActive = hasFrameUrgent;
+        syncFrameMediaPause();
         var ph = data.photos || {};
         if (ph.items && ph.items.length) {
-          var prevSig = photos.map(function (p) { return p.id; }).sort().join(",");
-          var nextSig = ph.items.map(function (p) { return p.id; }).sort().join(",");
-          var changed = !photos.length || prevSig !== nextSig;
-          photos = ph.items;
-          var newMs = Math.max(15, ph.interval_sec || 60) * 1000;
-          if (changed || newMs !== photoIntervalMs) {
-            photoIntervalMs = newMs;
-            if (changed) { photoIdx = -1; nextPhoto(); }
-            if (photoTimer) clearInterval(photoTimer);
-            photoTimer = photos.length > 1 ? setInterval(function () { nextPhoto(); }, photoIntervalMs) : null;
+          var nextIntervalMs = Math.max(15, ph.interval_sec || 60) * 1000;
+          var nextVideoMaxMs = Math.max(5, ph.video_max_seconds || 30) * 1000;
+          var nextPortraitPct = Math.max(42, Math.min(100, ph.portrait_width_pct || 65));
+          var timerChanged = (nextIntervalMs !== photoIntervalMs);
+          photoIntervalMs = nextIntervalMs;
+          videoMaxMs = nextVideoMaxMs;
+          if (nextPortraitPct !== portraitWidthPct) {
+            portraitWidthPct = nextPortraitPct;
+            applyPortraitVars();
+            var activeSlideEl = showingA ? document.getElementById("fgSlideA") : document.getElementById("fgSlideB");
+            if (activeSlideEl && activeSlideEl.classList.contains("portrait")) {
+              activeSlideEl.classList.toggle("full-bleed", portraitWidthPct >= 98);
+            }
+          }
+          syncPhotoQueue(ph.items);
+          if (timerChanged && !frameMediaPaused) {
+            var curSlide = showingA ? document.getElementById("fgSlideA") : document.getElementById("fgSlideB");
+            if (curSlide && !curSlide.classList.contains("is-video")) {
+              scheduleNextImageAdvance();
+            }
           }
           if (hasFrameUrgent) {
             bootPhotoReady = true;
@@ -4444,6 +4815,7 @@
     setInterval(updateClock, 1000);
     setInterval(function () { fetchData(false); }, 10000);
     document.addEventListener("visibilitychange", function () {
+      if (PROFILE === "frame") syncFrameMediaPause();
       if (!document.hidden) {
         updateClock();
         fetchData(true);
