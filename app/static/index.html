@@ -10,12 +10,20 @@
   <link rel="apple-touch-icon" href="/favicon.svg?v=2" />
   <script>
     (function () {
+      window.__bootStartMs = Date.now();
       var q = window.location.search || "";
       var m = /[?&]profile=(web|frame|tv)(?:&|$)/i.exec(q);
       var p = m ? m[1].toLowerCase() : "web";
       var root = document.documentElement;
       root.setAttribute("data-profile", p);
       root.className = "profile-" + p;
+
+      var prevM = /[?&]preview=(day|night|sleep)(?:&|$)/i.exec(q);
+      var prevV = prevM ? prevM[1].toLowerCase() : "";
+      var h0 = new Date().getHours();
+      if (prevV === "sleep" || (!prevV && (h0 >= 23 || h0 < 7))) {
+        root.setAttribute("data-boot-sleep", "1");
+      }
 
       // 首屏并行预取看板数据（与后续 HTML/CSS 解析同步进行，消除串行等待）
       var simM = /[?&]simulate=([a-z0-9_]+)(?:&|$)/i.exec(q);
@@ -1402,9 +1410,159 @@
       .sleep-vitals { font-size: 18px; margin-top: 22px; padding: 9px 20px; }
       .sleep-alert-corner { font-size: 24px; bottom: 22px; }
     }
+
+    /* ==========================================================================
+       全端统一开机帷幕（画屏铭牌徽标 + 居中大时钟 + 自适应助眠压暗 | Chrome 78 兼容）
+       ========================================================================== */
+    .boot-overlay {
+      position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1500;
+      background-color: #0a0a0a;
+      background-image: radial-gradient(circle at 50% 42%, rgba(207, 160, 104, 0.065) 0%, rgba(10, 10, 10, 0) 62%);
+      color: #ece6da;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 28px 24px;
+      opacity: 1;
+      transform: scale(1);
+      transition: opacity 0.55s ease, transform 0.55s ease;
+      user-select: none;
+    }
+    .boot-overlay.is-leaving {
+      opacity: 0;
+      transform: scale(1.016);
+      pointer-events: none;
+    }
+    .boot-overlay.is-gone {
+      display: none !important;
+    }
+    .boot-inner {
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+      max-width: 960px; width: 100%;
+      opacity: 0;
+      transform: translateY(10px);
+      animation: bootFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .boot-emblem {
+      width: 68px; height: 68px; flex-shrink: 0;
+      animation: bootBreath 2.8s ease-in-out infinite;
+    }
+    .boot-brand {
+      margin-top: 14px;
+      font-family: "Songti SC", "STSong", "Noto Serif SC", serif;
+      font-size: 17px; font-weight: 500; letter-spacing: 0.34em; text-indent: 0.34em;
+      color: #cfc6b8;
+    }
+    .boot-clock {
+      margin-top: 26px;
+      display: inline-flex; align-items: center;
+      font-family: "PingFang SC", "SF Pro Display", -apple-system, "PingFang SC Web", "Roboto", sans-serif;
+      font-size: 152px; font-weight: 300; line-height: 0.94; letter-spacing: 0;
+      color: #f0eadf; font-variant-numeric: tabular-nums;
+    }
+    .boot-date {
+      margin-top: 16px;
+      font-size: 22px; font-weight: 400; letter-spacing: 2px;
+      color: #8f877b;
+    }
+    .boot-progress-track {
+      margin-top: 34px; width: 220px; height: 2px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.11); overflow: hidden; position: relative;
+    }
+    .boot-progress-bar {
+      position: absolute; top: 0; left: 0; height: 100%; width: 42%; border-radius: 999px;
+      background: linear-gradient(90deg, rgba(207, 160, 104, 0) 0%, #cfa068 50%, #ede5d6 100%);
+      transform: translateX(-110%);
+      animation: bootSweep 1.55s ease-in-out infinite;
+    }
+    .boot-overlay.is-ready .boot-progress-bar {
+      animation: none;
+      width: 100%;
+      transform: translateX(0);
+      background: #cfa068;
+      opacity: 0.92;
+      transition: opacity 0.14s ease;
+    }
+    .boot-status {
+      margin-top: 14px;
+      font-size: 14px; font-weight: 400; letter-spacing: 1.5px;
+      color: #7d7569;
+      transition: color 0.3s ease;
+    }
+    .boot-status.is-warn {
+      color: #c88d48;
+    }
+    [data-boot-sleep="1"] .boot-overlay {
+      background-color: #000000;
+      background-image: none;
+      color: #b5ada0;
+    }
+    [data-boot-sleep="1"] .boot-emblem { opacity: 0.48; }
+    [data-boot-sleep="1"] .boot-brand { color: #7d766b; }
+    [data-boot-sleep="1"] .boot-clock { color: #b5ada0; }
+    [data-boot-sleep="1"] .boot-date { color: #6b645a; }
+    [data-boot-sleep="1"] .boot-progress-track { background: rgba(255, 255, 255, 0.06); }
+    [data-boot-sleep="1"] .boot-progress-bar { opacity: 0.42; }
+    [data-boot-sleep="1"] .boot-status { color: #6b645a; }
+    [data-boot-sleep="1"] .boot-status.is-warn { color: #9c7443; }
+
+    @keyframes bootFadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes bootBreath {
+      0%, 100% { opacity: 0.86; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.03); }
+    }
+    @keyframes bootSweep {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(260%); }
+    }
+    @media (max-width: 1400px), (max-height: 860px) {
+      .boot-emblem { width: 54px; height: 54px; }
+      .boot-brand { margin-top: 11px; font-size: 14px; }
+      .boot-clock { margin-top: 20px; font-size: 112px; }
+      .boot-date { margin-top: 12px; font-size: 17px; }
+      .boot-progress-track { margin-top: 24px; width: 180px; }
+      .boot-status { margin-top: 11px; font-size: 13px; }
+    }
+    @media (max-width: 680px) {
+      .boot-emblem { width: 48px; height: 48px; }
+      .boot-brand { margin-top: 10px; font-size: 13px; }
+      .boot-clock { margin-top: 18px; font-size: 80px; }
+      .boot-date { margin-top: 10px; font-size: 14.5px; letter-spacing: 1.4px; }
+      .boot-progress-track { margin-top: 22px; width: 150px; }
+      .boot-status { margin-top: 10px; font-size: 12.5px; }
+    }
   </style>
 </head>
 <body>
+  <section class="boot-overlay" id="bootOverlay" aria-label="系统启动中">
+    <div class="boot-inner">
+      <svg class="boot-emblem" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="2" y="12" width="60" height="40" rx="2" fill="#CFA068"/>
+        <rect x="6.5" y="16.5" width="51" height="31" rx="0.8" fill="#DDE0E4"/>
+        <rect x="10.5" y="20" width="43" height="21.5" fill="#151517"/>
+        <rect x="11" y="43" width="1.3" height="3" rx="0.3" fill="#232326"/>
+        <circle cx="14.8" cy="44.5" r="1.45" fill="none" stroke="#232326" stroke-width="1.15"/>
+      </svg>
+      <div class="boot-brand">家庭信息看板</div>
+      <div class="boot-clock" id="bootClock"></div>
+      <div class="boot-date" id="bootDate"></div>
+      <div class="boot-progress-track"><div class="boot-progress-bar"></div></div>
+      <div class="boot-status" id="bootStatus">正在唤醒家庭中枢…</div>
+    </div>
+  </section>
+  <script>
+    (function () {
+      var now = new Date();
+      var hh = String(now.getHours()); if (hh.length < 2) hh = "0" + hh;
+      var mm = String(now.getMinutes()); if (mm.length < 2) mm = "0" + mm;
+      var wd = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][now.getDay()];
+      var cEl = document.getElementById("bootClock");
+      var dEl = document.getElementById("bootDate");
+      if (cEl) cEl.innerHTML = '<span class="clk-dig">' + hh + '</span><span class="clk-colon" aria-hidden="true"><i></i><i></i></span><span class="clk-dig">' + mm + '</span>';
+      if (dEl) dEl.textContent = (now.getMonth() + 1) + "月" + now.getDate() + "日 · " + wd;
+    })();
+  </script>
   <section class="sleep-overlay" id="sleepOverlay">
     <div class="sleep-inner" id="sleepInner">
       <div class="sleep-clock" id="sleepClock">23:00</div>
@@ -1623,6 +1781,13 @@
     var photos = [], photoIdx = -1, showingA = true, photoTimer = null, photoIntervalMs = 60000;
     var quotePool = [], quoteIdx = -1, quoteTimer = null;
     var dkFilter = "all";
+    var BOOT_MIN_MS = 850;
+    var bootStartMs = window.__bootStartMs || Date.now();
+    var bootDataReady = false, bootPhotoReady = false, bootDismissed = false, firstPhotoApplied = false;
+    var bootDismissTimer = null, bootPhotoFallbackTimer = null, bootRetryTimer = null;
+    var bootSlowTimer = setTimeout(function () {
+      if (!bootDataReady && !bootDismissed) setBootStatus("等待服务响应，自动重试中…", true);
+    }, 6000);
     var uiConfig = {
       day_start: "07:00", night_start: "20:00", sleep_start: "23:00",
       sleep_title: "夜深了，该准备休息了", sleep_title_late: "已经很晚了，早点睡吧"
@@ -1684,11 +1849,61 @@
       if (cur >= nMin) return "night";
       return "day";
     }
+    function setBootStatus(text, isWarn) {
+      var stEl = document.getElementById("bootStatus");
+      if (!stEl) return;
+      stEl.textContent = text;
+      stEl.classList.toggle("is-warn", !!isWarn);
+    }
+
+    function tryDismissBoot() {
+      if (bootDismissed || !bootDataReady || !bootPhotoReady) return;
+      if (bootDismissTimer) return;
+      var elapsed = Date.now() - bootStartMs;
+      var remain = Math.max(0, BOOT_MIN_MS - elapsed);
+      bootDismissTimer = setTimeout(function () {
+        if (bootDismissed) return;
+        bootDismissed = true;
+        var overlay = document.getElementById("bootOverlay");
+        if (!overlay) return;
+        overlay.classList.add("is-ready");
+        setBootStatus("准备就绪", false);
+        setTimeout(function () {
+          overlay.classList.add("is-leaving");
+          setTimeout(function () {
+            overlay.classList.add("is-gone");
+          }, 580);
+        }, 140);
+      }, remain);
+    }
+
+    function markBootPhotoReady() {
+      if (bootPhotoReady) return;
+      bootPhotoReady = true;
+      if (bootPhotoFallbackTimer) {
+        clearTimeout(bootPhotoFallbackTimer);
+        bootPhotoFallbackTimer = null;
+      }
+      tryDismissBoot();
+    }
+
+    function scheduleBootRetry() {
+      if (bootDataReady || bootDismissed || bootRetryTimer) return;
+      bootRetryTimer = setTimeout(function () {
+        bootRetryTimer = null;
+        if (!bootDataReady && !bootDismissed) fetchData(true);
+      }, 3000);
+    }
+
     function applyVisualMode(mode, now) {
       var root = document.documentElement;
       var effectiveMode = (PROFILE === "web" && mode === "sleep") ? "night" : mode;
       root.setAttribute("data-mode", effectiveMode);
       root.setAttribute("data-theme", effectiveMode === "day" ? "paper-day" : "night-oled");
+      if (!bootDismissed) {
+        var isSleepBoot = (effectiveMode === "sleep") || (PROFILE === "web" && !PREVIEW_MODE && (now.getHours() >= 23 || now.getHours() < 7));
+        root.setAttribute("data-boot-sleep", isSleepBoot ? "1" : "0");
+      }
       if (effectiveMode === "sleep") {
         var cur = now.getHours() * 60 + now.getMinutes();
         var late = cur >= 23 * 60 + 30 || cur < 5 * 60;
@@ -1729,6 +1944,12 @@
       if (elFuClock) elFuClock.textContent = hm + " · " + dateStr;
       var elSleepDate = document.getElementById("sleepDate");
       if (elSleepDate) elSleepDate.textContent = dateWithLunar;
+      if (!bootDismissed) {
+        var elBootClock = document.getElementById("bootClock");
+        var elBootDate = document.getElementById("bootDate");
+        if (elBootClock) elBootClock.innerHTML = hmHtml;
+        if (elBootDate) elBootDate.textContent = dateWithLunar;
+      }
 
       if (now.getHours() === 4 && now.getMinutes() === 0 && now.getSeconds() < 3) window.location.reload();
       applyVisualMode(resolveAutoMode(now), now);
@@ -3829,17 +4050,22 @@
     /* ==========================================================================
        IMMICH 照片轮播 & FRAME 端（不筛选横竖图：横图全幅满屏 + 竖图柔光模糊衬底居中完整呈现）
        ========================================================================== */
+    function applyPhotoToSlide(slideEl, item, isLandscape) {
+      if (!slideEl) return;
+      slideEl.classList.toggle("landscape", isLandscape);
+      slideEl.classList.toggle("portrait", !isLandscape);
+      slideEl.querySelector(".photo-fg-img").src = item.url;
+      var blurEl = slideEl.querySelector(".photo-bg-blur");
+      if (blurEl) {
+        blurEl.style.backgroundImage = isLandscape ? "none" : ('url("' + String(item.url || "").replace(/"/g, '\\"') + '")');
+      }
+    }
+
     function applySlidePair(slideAId, slideBId, item, isLandscape) {
       var sA = document.getElementById(slideAId), sB = document.getElementById(slideBId);
       if (!sA || !sB) return;
       var nextS = showingA ? sB : sA, currS = showingA ? sA : sB;
-      nextS.classList.toggle("landscape", isLandscape);
-      nextS.classList.toggle("portrait", !isLandscape);
-      nextS.querySelector(".photo-fg-img").src = item.url;
-      var blurEl = nextS.querySelector(".photo-bg-blur");
-      if (blurEl) {
-        blurEl.style.backgroundImage = isLandscape ? "none" : ('url("' + String(item.url || "").replace(/"/g, '\\"') + '")');
-      }
+      applyPhotoToSlide(nextS, item, isLandscape);
       nextS.classList.add("active"); currS.classList.remove("active");
     }
 
@@ -3849,11 +4075,26 @@
       var item = photos[photoIdx], img = new Image();
       img.onload = function () {
         var isLand = img.naturalWidth >= img.naturalHeight * 1.02;
-        applySlidePair("fgSlideA", "fgSlideB", item, isLand);
-        showingA = !showingA;
+        if (!firstPhotoApplied) {
+          var sA = document.getElementById("fgSlideA");
+          var sB = document.getElementById("fgSlideB");
+          applyPhotoToSlide(sA, item, isLand);
+          if (sA) sA.classList.add("active");
+          if (sB) sB.classList.remove("active");
+          showingA = true;
+          firstPhotoApplied = true;
+        } else {
+          applySlidePair("fgSlideA", "fgSlideB", item, isLand);
+          showingA = !showingA;
+        }
         document.getElementById("fgPhotoMeta").textContent = item.meta || "精选照片";
         var ctr = document.getElementById("fgPhotoCounter");
         if (photos.length > 1) { ctr.style.display = "inline-flex"; ctr.textContent = (photoIdx + 1) + " / " + photos.length; }
+        markBootPhotoReady();
+      };
+      img.onerror = function () {
+        firstPhotoApplied = true;
+        markBootPhotoReady();
       };
       img.src = item.url;
     }
@@ -4029,9 +4270,12 @@
 
       updateClock();
 
-      if (PROFILE === "web" || PROFILE === "tv") renderWeb(data);
-      else if (PROFILE === "frame") {
+      if (PROFILE === "web" || PROFILE === "tv") {
+        renderWeb(data);
+        bootPhotoReady = true;
+      } else if (PROFILE === "frame") {
         renderFrame(data);
+        var hasFrameUrgent = (data.events || []).some(function (e) { return e.takeover !== "none"; });
         var ph = data.photos || {};
         if (ph.items && ph.items.length) {
           var prevSig = photos.map(function (p) { return p.id; }).sort().join(",");
@@ -4045,8 +4289,28 @@
             if (photoTimer) clearInterval(photoTimer);
             photoTimer = photos.length > 1 ? setInterval(function () { nextPhoto(); }, photoIntervalMs) : null;
           }
+          if (hasFrameUrgent) {
+            bootPhotoReady = true;
+          } else if (!bootPhotoReady && !bootPhotoFallbackTimer) {
+            setBootStatus("正在同步精选影像…", false);
+            bootPhotoFallbackTimer = setTimeout(function () {
+              firstPhotoApplied = true;
+              markBootPhotoReady();
+            }, 3500);
+          }
+        } else {
+          bootPhotoReady = true;
         }
+      } else {
+        bootPhotoReady = true;
       }
+
+      if (!bootDataReady) {
+        bootDataReady = true;
+        if (bootSlowTimer) { clearTimeout(bootSlowTimer); bootSlowTimer = null; }
+        if (bootRetryTimer) { clearTimeout(bootRetryTimer); bootRetryTimer = null; }
+      }
+      tryDismissBoot();
     }
 
     function buildDashboardUrl(isLite) {
@@ -4077,8 +4341,13 @@
           if (!force && sig && sig === lastRenderSig && lastData) return;
           lastRenderSig = sig;
           renderAll(payload);
+        } else if (!bootDataReady) {
+          scheduleBootRetry();
         }
-      } catch (e) { console.warn("拉取看板数据失败:", e); }
+      } catch (e) {
+        console.warn("拉取看板数据失败:", e);
+        if (!bootDataReady) scheduleBootRetry();
+      }
     }
 
     var burnOffset = [0, 0];
