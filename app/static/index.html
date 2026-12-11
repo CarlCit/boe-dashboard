@@ -1800,12 +1800,19 @@
   <script>
     var PROFILE = window.__PROFILE || "web";
     var SIMULATE = window.__SIMULATE || "";
+    var SOUND_PARAM = (function () {
+      var m = /[?&]sound=(0|1|true|false)(?:&|$)/i.exec(window.location.search || "");
+      if (!m) return null;
+      var v = m[1].toLowerCase();
+      return v === "1" || v === "true";
+    })();
     var PREVIEW_MODE = (function () {
       var m = /[?&]preview=(day|night|sleep)(?:&|$)/i.exec(window.location.search || "");
       return m ? m[1].toLowerCase() : "";
     })();
 
     var lastData = null, lastRenderSig = "";
+    var laundryChimeAudio = null, lastLaundryDoneActive = false, lastLaundryDoneSeq = 0, hasInitLaundrySound = false, pendingChimeRetry = false;
     var photoMap = {}, photoQueue = [], photoCursor = -1, showingA = true;
     var photoIntervalMs = 60000, videoMaxMs = 30000, portraitWidthPct = 65;
     var mediaAdvanceTimer = null, videoMaxTimer = null, videoLoadTimer = null;
@@ -1823,7 +1830,8 @@
     }, 6000);
     var uiConfig = {
       day_start: "07:00", night_start: "20:00", sleep_start: "23:00",
-      sleep_title: "夜深了，该准备休息了", sleep_title_late: "已经很晚了，早点睡吧"
+      sleep_title: "夜深了，该准备休息了", sleep_title_late: "已经很晚了，早点睡吧",
+      sound_enabled: true, sound_volume: 0.85, sound_quiet_start: "23:00", sound_quiet_end: "07:00"
     };
 
     var FALLBACK_BG = "data:image/svg+xml;utf8," + encodeURIComponent(
@@ -4620,9 +4628,107 @@
       el.innerHTML = parts.join("");
     }
 
+    function isSoundTerminalAllowed() {
+      if (SOUND_PARAM !== null) return SOUND_PARAM;
+      return PROFILE === "frame";
+    }
+
+    function isSoundQuietNow(now) {
+      if (SIMULATE) return false;
+      var cur = now.getHours() * 60 + now.getMinutes();
+      var qStart = parseHHMM(uiConfig.sound_quiet_start, "23:00");
+      var qEnd = parseHHMM(uiConfig.sound_quiet_end, "07:00");
+      if (qStart === qEnd) return false;
+      if (qStart > qEnd) return cur >= qStart || cur < qEnd;
+      return cur >= qStart && cur < qEnd;
+    }
+
+    function playLaundryChime() {
+      if (!laundryChimeAudio) {
+        laundryChimeAudio = new Audio("/static/audio/laundry_chime.wav");
+        laundryChimeAudio.preload = "auto";
+      }
+      var rawVol = uiConfig.sound_volume;
+      var vol = (rawVol == null || rawVol === "") ? 0.85 : Number(rawVol);
+      if (isNaN(vol)) vol = 0.85;
+      laundryChimeAudio.volume = Math.max(0, Math.min(1, vol));
+      try {
+        laundryChimeAudio.currentTime = 0;
+      } catch (err) {}
+      var playPromise = laundryChimeAudio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(function (err) {
+          console.warn("洗烘提示音自动播放被拦截:", err);
+          if (SOUND_PARAM === true) pendingChimeRetry = true;
+        });
+      }
+    }
+
+    function checkLaundryChime(data) {
+      var events = data.events || [];
+      var doneEv = null;
+      for (var i = 0; i < events.length; i++) {
+        if (events[i] && events[i].id === "laundry_done") {
+          doneEv = events[i];
+          break;
+        }
+      }
+      var active = !!doneEv;
+      var seq = doneEv ? Number(doneEv.done_seq || 0) : 0;
+      var doneAt = doneEv ? Number(doneEv.done_at || 0) : 0;
+      var isInitial = !hasInitLaundrySound;
+      hasInitLaundrySound = true;
+
+      if (!active) {
+        lastLaundryDoneActive = false;
+        return;
+      }
+
+      var shouldTrigger = false;
+      if (isInitial) {
+        if (SIMULATE) {
+          shouldTrigger = true;
+        } else if (doneAt > 0 && (Date.now() / 1000 - doneAt) <= 60) {
+          // 若页面在刚完工 60 秒内完成冷启动，允许补播一次，同时防同一 seq 重复刷新重播
+          var playedKey = "boe_laundry_chime_seq";
+          var storedSeq = "";
+          try { storedSeq = sessionStorage.getItem(playedKey) || ""; } catch (e) {}
+          if (String(seq) !== storedSeq) {
+            shouldTrigger = true;
+          }
+        }
+      } else if (!lastLaundryDoneActive || (seq > 0 && seq !== lastLaundryDoneSeq)) {
+        shouldTrigger = true;
+      }
+
+      lastLaundryDoneActive = true;
+      if (seq > 0) lastLaundryDoneSeq = seq;
+
+      if (!shouldTrigger) return;
+      if (uiConfig.sound_enabled === false && SOUND_PARAM !== true) return;
+      if (!isSoundTerminalAllowed()) return;
+      if (isSoundQuietNow(new Date())) return;
+
+      try {
+        if (seq > 0) sessionStorage.setItem("boe_laundry_chime_seq", String(seq));
+      } catch (e) {}
+      playLaundryChime();
+    }
+
+    if (SOUND_PARAM === true) {
+      var _unlockChimeOnce = function () {
+        if (!pendingChimeRetry) return;
+        pendingChimeRetry = false;
+        playLaundryChime();
+      };
+      document.addEventListener("click", _unlockChimeOnce, false);
+      document.addEventListener("keydown", _unlockChimeOnce, false);
+    }
+
     function renderAll(data) {
       lastData = data;
       if (data.ui) uiConfig = Object.assign({}, uiConfig, data.ui);
+      checkLaundryChime(data);
       var w = data.weather || {}, tm = w.tomorrow || {};
 
       document.getElementById("sleepTomorrowLabel").textContent = "明日天气 · " + (w.city || "武汉");
@@ -4719,7 +4825,7 @@
           if (r.ok) payload = await r.json();
         }
         if (payload) {
-          var evSig = (payload.events || []).map(function (e) { return e.id + ":" + e.headline; }).join(",");
+          var evSig = (payload.events || []).map(function (e) { return e.id + ":" + e.headline + ":" + (e.done_seq || 0); }).join(",");
           var sig = String(payload.updated_at || "") + "|" + evSig + "|" + SIMULATE;
           if (!force && sig && sig === lastRenderSig && lastData) return;
           lastRenderSig = sig;

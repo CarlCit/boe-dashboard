@@ -574,11 +574,13 @@ class DashboardState:
         self.ep_midnight_baseline: dict[str, float] = {}
         self.beszel_traffic_cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self.beszel_monthly_cache: dict[str, tuple[float, dict[str, Any]]] = {}
-        # 洗衣机 / 烘干机运行与完工 30 分钟提醒状态机
+        # 洗衣机 / 烘干机运行与完工提醒状态机
         self.washer_running: bool = False
         self.washer_done_ts: float = 0.0
         self.dryer_running: bool = False
         self.dryer_done_ts: float = 0.0
+        self.laundry_done_seq: int = 0
+        self.laundry_done_at: float = 0.0
         # 情境事件回差防抖状态
         self.hysteresis: dict[str, bool] = {}
         self.high_power_streak: int = 0
@@ -2635,7 +2637,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 )
                 continue
 
-            # 3) 阳台洗烘智能提醒状态机（双机独立状态点，支持同时运行与各自 30 分钟完工提醒）
+            # 3) 阳台洗烘智能提醒状态机（双机独立状态点，支持同时运行与各自完工提醒）
             if kind == "laundry":
                 w_ent_id = str(dc.get("washer_entity", "")).strip()
                 d_ent_id = str(dc.get("dryer_entity", "")).strip()
@@ -2647,7 +2649,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     get_state(d_ent_id),
                     get_state(d_temp_ent_id),
                 )
-                remind_sec = int(dc.get("done_remind_minutes", 30)) * 60
+                remind_sec = int(dc.get("done_remind_minutes", 10)) * 60
                 w_idle_states = ("off", "idle", "standby", "unavailable", "unknown", "end", "finish", "finished", "")
                 w_raw_s = str(w_st_raw.get("state", "")).strip().lower() if w_st_raw else ""
                 w_state = w_raw_s if _valid(w_st_raw) else "idle"
@@ -2661,6 +2663,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 elif state.washer_running:
                     state.washer_running = False
                     state.washer_done_ts = now_ts
+                    state.laundry_done_seq += 1
+                    state.laundry_done_at = now_ts
 
                 d_active_now = False
                 d_temp_val: float | None = None
@@ -2688,6 +2692,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 elif state.dryer_running:
                     state.dryer_running = False
                     state.dryer_done_ts = now_ts
+                    state.laundry_done_seq += 1
+                    state.laundry_done_at = now_ts
 
                 w_done_left = int((state.washer_done_ts + remind_sec - now_ts) // 60) if state.washer_done_ts else -1
                 d_done_left = int((state.dryer_done_ts + remind_sec - now_ts) // 60) if state.dryer_done_ts else -1
@@ -2695,6 +2701,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     state.washer_done_ts = 0.0
                 if d_done_left < 0:
                     state.dryer_done_ts = 0.0
+                if state.washer_done_ts == 0.0 and state.dryer_done_ts == 0.0:
+                    state.laundry_done_at = 0.0
 
                 w_rem_txt = ""
                 w_rem_min: int | None = None
@@ -2826,6 +2834,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "dryer_temp_c": int(round(d_temp_val)) if d_temp_val is not None else None,
                         "done_target": done_target,
                         "done_left_min": done_left_min,
+                        "done_seq": state.laundry_done_seq,
+                        "done_at": state.laundry_done_at,
                         "active": w_active_now or d_active_now,
                         "warn": alert_kind == "done",
                     }
@@ -5849,7 +5859,7 @@ def build_events_and_summary(
             ak = d.get("alert_kind")
             if ak == "done":
                 done_tgt = d.get("done_target")
-                left_m = int(d.get("done_left_min") or 30)
+                left_m = int(d.get("done_left_min") or 10)
                 if done_tgt == "both":
                     done_headline = "洗烘均已完工 · 请及时晾取"
                 elif done_tgt == "dryer":
@@ -5866,6 +5876,8 @@ def build_events_and_summary(
                         "headline": done_headline,
                         "detail": str(d.get("sub") or f"请及时处理（提示剩 {left_m} 分钟）"),
                         "badge": f"P1 · 剩 {left_m} 分",
+                        "done_seq": int(d.get("done_seq") or 0),
+                        "done_at": float(d.get("done_at") or 0.0),
                     }
                 )
             elif ak == "running":
@@ -6090,14 +6102,16 @@ def _apply_simulation(payload: dict[str, Any], simulate: str) -> dict[str, Any]:
                 d.update(
                     {
                         "main": "洗衣完成 · 请晾衣",
-                        "sub": "请及时前往阳台晾晒（提示剩 26 分钟）",
+                        "sub": "请及时前往阳台晾晒（提示剩 8 分钟）",
                         "dots": [
-                            {"name": "洗衣机", "state": "warn", "status_text": "洗衣完成待晾（提示剩 26 分钟）"},
+                            {"name": "洗衣机", "state": "warn", "status_text": "洗衣完成待晾（提示剩 8 分钟）"},
                             {"name": "干衣机", "state": "standby", "status_text": "待机"},
                         ],
                         "alert_kind": "done",
                         "done_target": "washer",
-                        "done_left_min": 26,
+                        "done_left_min": 8,
+                        "done_seq": 1,
+                        "done_at": time.time(),
                         "active": False,
                         "warn": True,
                     }
@@ -6108,14 +6122,16 @@ def _apply_simulation(payload: dict[str, Any], simulate: str) -> dict[str, Any]:
                 d.update(
                     {
                         "main": "洗衣完成 · 请晾衣",
-                        "sub": "请及时前往阳台晾晒（提示剩 18 分钟）",
+                        "sub": "请及时前往阳台晾晒（提示剩 6 分钟）",
                         "dots": [
-                            {"name": "洗衣机", "state": "warn", "status_text": "洗衣完成待晾（提示剩 18 分钟）"},
+                            {"name": "洗衣机", "state": "warn", "status_text": "洗衣完成待晾（提示剩 6 分钟）"},
                             {"name": "干衣机", "state": "standby", "status_text": "待机"},
                         ],
                         "alert_kind": "done",
                         "done_target": "washer",
-                        "done_left_min": 18,
+                        "done_left_min": 6,
+                        "done_seq": 1,
+                        "done_at": time.time(),
                         "active": False,
                         "warn": True,
                     }
@@ -6190,6 +6206,10 @@ async def get_dashboard(
         "sleep_start": "23:00",
         "sleep_title": "夜深了，该准备休息了",
         "sleep_title_late": "已经很晚了，早点睡吧",
+        "sound_enabled": True,
+        "sound_volume": 0.85,
+        "sound_quiet_start": "23:00",
+        "sound_quiet_end": "07:00",
     }
     ui_merged = {**ui_defaults, **(state.config.get("ui") or {})}
     prof = profile.strip().lower()

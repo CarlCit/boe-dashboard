@@ -7,6 +7,10 @@ ui:
   sleep_start: "23:00"                     # 切换纯黑极简助眠休息屏时间
   sleep_title: "夜深了，该准备休息了"
   sleep_title_late: "已经很晚了，早点睡吧"   # 23:30 后自动切换
+  sound_enabled: true                      # 洗烘完工是否启用三连铃声提示（默认仅画屏端播放）
+  sound_volume: 0.85                       # 提示音音量 (0.0 ~ 1.0)
+  sound_quiet_start: "23:00"               # 夜间免打扰开始时间（默认跟随助眠屏）
+  sound_quiet_end: "07:00"                 # 夜间免打扰结束时间
 
 # 情境接管告警阈值（用于 TV / Frame 大字自动提醒）
 alerts:
@@ -143,7 +147,7 @@ home_assistant:
       dryer_temp_entity: "sensor.dryer_temperature"
       dryer_active_above: 35
       dryer_cool_below: 28
-      done_remind_minutes: 30
+      done_remind_minutes: 10
       static_sub: "洗衣 / 烘干"
     - name: "全屋空调"
       type: "climates"
