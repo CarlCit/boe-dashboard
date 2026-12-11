@@ -2517,7 +2517,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             kind = str(dc.get("type", "standard")).strip().lower()
             name = str(dc.get("name", "设备"))
 
-            # 1) 多房间温湿度精密卡片（如客厅 + 网络柜，支持隐藏低电量预警）
+            # 1) 多房间温湿度精密卡片（如主卧 + 网络柜，支持隐藏低电量预警）
             if kind == "rooms":
                 rooms_cfg = (dc.get("rooms", []) or [])[:2]
                 room_rows: list[dict[str, Any]] = []
@@ -2629,20 +2629,25 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 )
                 continue
 
-            # 3) 阳台洗烘智能提醒状态机（工作中高亮提醒，完工 30 分钟内强提醒晾衣/取衣）
+            # 3) 阳台洗烘智能提醒状态机（双机独立状态点，支持同时运行与各自 30 分钟完工提醒）
             if kind == "laundry":
+                w_ent_id = str(dc.get("washer_entity", "")).strip()
+                d_ent_id = str(dc.get("dryer_entity", "")).strip()
+                d_temp_ent_id = str(dc.get("dryer_temp_entity", "")).strip()
                 w_st_raw, w_prog_raw, w_rem_raw, d_st_raw, d_temp_raw = await asyncio.gather(
-                    get_state(str(dc.get("washer_entity", "")).strip()),
+                    get_state(w_ent_id),
                     get_state(str(dc.get("washer_progress_entity", "")).strip()),
                     get_state(str(dc.get("washer_remaining_entity", "")).strip()),
-                    get_state(str(dc.get("dryer_entity", "")).strip()),
-                    get_state(str(dc.get("dryer_temp_entity", "")).strip()),
+                    get_state(d_ent_id),
+                    get_state(d_temp_ent_id),
                 )
                 remind_sec = int(dc.get("done_remind_minutes", 30)) * 60
-                w_state = str(w_st_raw.get("state", "")).lower() if _valid(w_st_raw) else "idle"
-                w_prog = str(w_prog_raw.get("state", "")).lower() if _valid(w_prog_raw) else ""
                 w_idle_states = ("off", "idle", "standby", "unavailable", "unknown", "end", "finish", "finished", "")
+                w_raw_s = str(w_st_raw.get("state", "")).strip().lower() if w_st_raw else ""
+                w_state = w_raw_s if _valid(w_st_raw) else "idle"
+                w_prog = str(w_prog_raw.get("state", "")).strip().lower() if _valid(w_prog_raw) else ""
                 w_active_now = w_state not in w_idle_states
+                w_offline_now = bool(w_ent_id) and w_raw_s in ("", "unavailable", "unknown")
 
                 if w_active_now:
                     state.washer_running = True
@@ -2653,9 +2658,10 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
 
                 d_active_now = False
                 d_temp_val: float | None = None
+                d_raw_s = str(d_st_raw.get("state", "")).strip().lower() if d_st_raw else ""
+                d_state = d_raw_s if _valid(d_st_raw) else "idle"
                 if _valid(d_st_raw):
-                    ds = str(d_st_raw["state"]).lower()
-                    d_active_now = ds not in w_idle_states
+                    d_active_now = d_state not in w_idle_states
                 if _valid(d_temp_raw):
                     try:
                         d_temp_val = float(d_temp_raw["state"])
@@ -2665,6 +2671,10 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             d_active_now = True
                     except ValueError:
                         pass
+                d_offline_now = bool(d_ent_id or d_temp_ent_id) and (
+                    (not d_ent_id or d_raw_s in ("", "unavailable", "unknown"))
+                    and d_temp_val is None
+                )
 
                 if d_active_now:
                     state.dryer_running = True
@@ -2703,37 +2713,97 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     "dry": "洗烘一体烘干中",
                     "drying": "洗烘一体烘干中",
                 }
+                d_stage_map = {
+                    "drying": "烘干机工作中",
+                    "running": "烘干机工作中",
+                    "cooling": "烘干冷却中",
+                    "anti_crease": "防皱抖散中",
+                    "pause": "烘干已暂停",
+                }
                 w_label = w_stage_map.get(w_prog) or w_stage_map.get(w_state) or "洗衣机工作中"
+                d_label = d_stage_map.get(d_state) or "烘干机工作中"
+
+                # 独立计算左右两颗圆点状态（左=洗衣机，右=干衣机）
+                if w_active_now:
+                    w_dot = "on"
+                    w_dot_txt = f"{w_label}（{w_rem_txt}）" if w_rem_txt else w_label
+                elif w_done_left >= 0:
+                    w_dot = "warn"
+                    w_dot_txt = f"洗衣完成待晾（提示剩 {max(1, w_done_left)} 分钟）"
+                elif w_offline_now:
+                    w_dot = "offline"
+                    w_dot_txt = "离线"
+                else:
+                    w_dot = "standby"
+                    w_dot_txt = "待机"
+
+                if d_active_now:
+                    d_dot = "on"
+                    d_dot_txt = (
+                        f"{d_label}（筒内 {int(round(d_temp_val))}°C）"
+                        if (d_temp_val is not None and d_temp_val > 0)
+                        else d_label
+                    )
+                elif d_done_left >= 0:
+                    d_dot = "warn"
+                    d_dot_txt = f"烘干完成待取（提示剩 {max(1, d_done_left)} 分钟）"
+                elif d_offline_now:
+                    d_dot = "offline"
+                    d_dot_txt = "离线"
+                else:
+                    d_dot = "standby"
+                    d_dot_txt = "待机"
+
+                laundry_dots = [
+                    {"name": "洗衣机", "state": w_dot, "status_text": w_dot_txt},
+                    {"name": "干衣机", "state": d_dot, "status_text": d_dot_txt},
+                ]
 
                 alert_kind = "idle"
                 done_target = ""
                 done_left_min = 0
-                if w_active_now and d_active_now:
+                d_temp_sub = f"烘干 {int(round(d_temp_val))}°C" if (d_temp_val is not None and d_temp_val > 0) else ""
+                if w_done_left >= 0 and d_done_left >= 0:
+                    alert_kind = "done"
+                    done_target = "both"
+                    done_left_min = max(1, min(w_done_left, d_done_left))
+                    main_text = "洗烘均已完工"
+                    sub_text = f"请及时晾取衣物（提示剩 {done_left_min} 分钟）"
+                elif d_done_left >= 0:
+                    alert_kind = "done"
+                    done_target = "dryer"
+                    done_left_min = max(1, d_done_left)
+                    main_text = "烘干完成 · 请取衣"
+                    sub_text = (
+                        f"洗衣机运行中 · 提示剩 {done_left_min} 分钟"
+                        if w_active_now
+                        else f"请及时取出防皱（提示剩 {done_left_min} 分钟）"
+                    )
+                elif w_done_left >= 0:
+                    alert_kind = "done"
+                    done_target = "washer"
+                    done_left_min = max(1, w_done_left)
+                    main_text = "洗衣完成 · 请晾衣"
+                    sub_text = (
+                        f"烘干机运行中 · 提示剩 {done_left_min} 分钟"
+                        if d_active_now
+                        else f"请及时前往阳台晾晒（提示剩 {done_left_min} 分钟）"
+                    )
+                elif w_active_now and d_active_now:
                     alert_kind = "running"
                     main_text = "洗烘同时工作中"
-                    sub_text = " · ".join(
-                        x for x in (w_rem_txt, f"烘干 {int(round(d_temp_val))}°C" if d_temp_val else "") if x
-                    ) or "阳台设备运行中"
+                    sub_text = " · ".join(x for x in (w_rem_txt, d_temp_sub) if x) or "阳台设备运行中"
                 elif w_active_now:
                     alert_kind = "running"
                     main_text = w_label
                     sub_text = w_rem_txt or "洗涤程序进行中"
                 elif d_active_now:
                     alert_kind = "running"
-                    main_text = "烘干机工作中"
-                    sub_text = f"筒内 {int(round(d_temp_val))}°C" if d_temp_val else "烘干程序进行中"
-                elif d_done_left >= 0:
-                    alert_kind = "done"
-                    done_target = "dryer"
-                    done_left_min = max(1, d_done_left)
-                    main_text = "烘干完成 · 请取衣"
-                    sub_text = f"请及时取出防皱（提示剩 {done_left_min} 分钟）"
-                elif w_done_left >= 0:
-                    alert_kind = "done"
-                    done_target = "washer"
-                    done_left_min = max(1, w_done_left)
-                    main_text = "洗衣完成 · 请晾衣"
-                    sub_text = f"请及时前往阳台晾晒（提示剩 {done_left_min} 分钟）"
+                    main_text = d_label
+                    sub_text = f"筒内 {int(round(d_temp_val))}°C" if (d_temp_val is not None and d_temp_val > 0) else "烘干程序进行中"
+                elif w_offline_now and d_offline_now:
+                    main_text = "双机离线"
+                    sub_text = str(dc.get("static_sub", "洗衣 / 烘干"))
                 else:
                     main_text = "待机"
                     sub_text = str(dc.get("static_sub", "洗衣 / 烘干"))
@@ -2744,12 +2814,13 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "name": name,
                         "main": main_text,
                         "sub": sub_text,
+                        "dots": laundry_dots,
                         "alert_kind": alert_kind,
                         "washer_remaining_min": w_rem_min,
                         "dryer_temp_c": int(round(d_temp_val)) if d_temp_val is not None else None,
                         "done_target": done_target,
                         "done_left_min": done_left_min,
-                        "active": alert_kind == "running",
+                        "active": w_active_now or d_active_now,
                         "warn": alert_kind == "done",
                     }
                 )
@@ -5689,8 +5760,14 @@ def build_events_and_summary(
         if dtype == "laundry":
             ak = d.get("alert_kind")
             if ak == "done":
-                is_dryer = d.get("done_target") == "dryer"
+                done_tgt = d.get("done_target")
                 left_m = int(d.get("done_left_min") or 30)
+                if done_tgt == "both":
+                    done_headline = "洗烘均已完工 · 请及时晾取"
+                elif done_tgt == "dryer":
+                    done_headline = "烘干完成 · 请及时取衣"
+                else:
+                    done_headline = "洗衣完成 · 请去阳台晾衣"
                 events.append(
                     {
                         "id": "laundry_done",
@@ -5698,7 +5775,7 @@ def build_events_and_summary(
                         "level": "warn",
                         "takeover": "full",
                         "title": "阳台洗烘",
-                        "headline": "烘干完成 · 请及时取衣" if is_dryer else "洗衣完成 · 请去阳台晾衣",
+                        "headline": done_headline,
                         "detail": str(d.get("sub") or f"请及时处理（提示剩 {left_m} 分钟）"),
                         "badge": f"P1 · 剩 {left_m} 分",
                     }
@@ -5881,7 +5958,19 @@ def _apply_simulation(payload: dict[str, Any], simulate: str) -> dict[str, Any]:
     if sim == "calm":
         for d in devs:
             if d.get("type") == "laundry":
-                d.update({"main": "待机", "sub": "洗衣 / 烘干", "alert_kind": "idle", "active": False, "warn": False})
+                d.update(
+                    {
+                        "main": "待机",
+                        "sub": "洗衣 / 烘干",
+                        "dots": [
+                            {"name": "洗衣机", "state": "standby", "status_text": "待机"},
+                            {"name": "干衣机", "state": "standby", "status_text": "待机"},
+                        ],
+                        "alert_kind": "idle",
+                        "active": False,
+                        "warn": False,
+                    }
+                )
             if d.get("name") == "室内空气" and d.get("sub_items"):
                 for si in d["sub_items"]:
                     if "co2" in str(si.get("label", "")).lower():
@@ -5897,6 +5986,10 @@ def _apply_simulation(payload: dict[str, Any], simulate: str) -> dict[str, Any]:
                     {
                         "main": "洗衣脱水中",
                         "sub": "剩余 9 分钟",
+                        "dots": [
+                            {"name": "洗衣机", "state": "on", "status_text": "洗衣脱水中（剩余 9 分钟）"},
+                            {"name": "干衣机", "state": "standby", "status_text": "待机"},
+                        ],
                         "alert_kind": "running",
                         "washer_remaining_min": 9,
                         "active": True,
@@ -5910,6 +6003,10 @@ def _apply_simulation(payload: dict[str, Any], simulate: str) -> dict[str, Any]:
                     {
                         "main": "洗衣完成 · 请晾衣",
                         "sub": "请及时前往阳台晾晒（提示剩 26 分钟）",
+                        "dots": [
+                            {"name": "洗衣机", "state": "warn", "status_text": "洗衣完成待晾（提示剩 26 分钟）"},
+                            {"name": "干衣机", "state": "standby", "status_text": "待机"},
+                        ],
                         "alert_kind": "done",
                         "done_target": "washer",
                         "done_left_min": 26,
@@ -5924,6 +6021,10 @@ def _apply_simulation(payload: dict[str, Any], simulate: str) -> dict[str, Any]:
                     {
                         "main": "洗衣完成 · 请晾衣",
                         "sub": "请及时前往阳台晾晒（提示剩 18 分钟）",
+                        "dots": [
+                            {"name": "洗衣机", "state": "warn", "status_text": "洗衣完成待晾（提示剩 18 分钟）"},
+                            {"name": "干衣机", "state": "standby", "status_text": "待机"},
+                        ],
                         "alert_kind": "done",
                         "done_target": "washer",
                         "done_left_min": 18,

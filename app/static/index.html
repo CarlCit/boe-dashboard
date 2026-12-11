@@ -403,10 +403,10 @@
     .filter-fill { height: 100%; border-radius: 999px; background: var(--status-ok-soft); }
     .filter-col.warn .filter-head, .filter-col.warn .filter-head span { color: var(--status-warn); }
     .filter-col.warn .filter-fill { background: var(--status-warn); }
-    .dev-status-dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
-    .dev-status-dot.ok { background: var(--status-ok); }
-    .dev-status-dot.warn { background: var(--status-warn); }
-    .dev-status-dot.err { background: var(--status-err); }
+    .dev-status-dot { width: 4.5px; height: 4.5px; border-radius: 50%; background: var(--text-muted); opacity: 0.45; flex-shrink: 0; }
+    .dev-status-dot.ok { background: var(--status-ok); opacity: 1; }
+    .dev-status-dot.warn { background: var(--status-warn); opacity: 1; }
+    .dev-status-dot.err { background: var(--status-err); opacity: 1; }
     .rooms-split {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
       grid-column-gap: 6px; column-gap: 6px;
@@ -3145,18 +3145,24 @@
         });
       }
       if (Array.isArray(d.dots)) {
-        d.dots.forEach(function (c) {
-          var stTxt = "待机";
-          if (c.on) {
-            stTxt = "运行中" + (c.mode ? " · " + c.mode : "") + (c.target_temp != null ? " " + c.target_temp + "°C" : "");
-            if (c.current_temp != null) stTxt += "（室温 " + c.current_temp + "°C）";
-          } else if (c.offline || c.state === "offline") {
-            stTxt = "离线" + (c.offline_age ? "（已断联 " + c.offline_age + "）" : "");
-          } else if (c.current_temp != null) {
-            stTxt = "待机（室温 " + c.current_temp + "°C）";
-          }
-          rows.push([c.name + "空调", stTxt]);
-        });
+        if (d.type === "laundry") {
+          d.dots.forEach(function (it) {
+            rows.push([it.name || "洗烘设备", it.status_text || (it.state === "on" ? "运行中" : (it.state === "warn" ? "完工待取晾" : (it.state === "offline" ? "离线" : "待机")))]);
+          });
+        } else {
+          d.dots.forEach(function (c) {
+            var stTxt = "待机";
+            if (c.on) {
+              stTxt = "运行中" + (c.mode ? " · " + c.mode : "") + (c.target_temp != null ? " " + c.target_temp + "°C" : "");
+              if (c.current_temp != null) stTxt += "（室温 " + c.current_temp + "°C）";
+            } else if (c.offline || c.state === "offline") {
+              stTxt = "离线" + (c.offline_age ? "（已断联 " + c.offline_age + "）" : "");
+            } else if (c.current_temp != null) {
+              stTxt = "待机（室温 " + c.current_temp + "°C）";
+            }
+            rows.push([c.name + "空调", stTxt]);
+          });
+        }
       }
       if (Array.isArray(d.filters)) d.filters.forEach(function (f) {
         rows.push([f.label + "滤芯寿命", f.pct + "%" + (f.days_left != null ? " (剩余 " + f.days_left + " 天)" : "")]);
@@ -3424,17 +3430,25 @@
           '<div class="ha-uni-foot">' + esc(d.sub) + '</div></div>';
       }
       if (d.type === "laundry") {
-        var lCls = d.alert_kind === "running" ? "running" : (d.alert_kind === "done" ? "done" : "");
-        var dotC = d.alert_kind === "running" ? "ok" : (d.alert_kind === "done" ? "warn" : "");
+        var lCls = d.alert_kind === "done" ? "done" : (d.alert_kind === "running" ? "running" : "");
+        var fallbackDot = d.alert_kind === "running" ? "on" : (d.alert_kind === "done" ? "warn" : "");
+        var lDots = (Array.isArray(d.dots) && d.dots.length)
+          ? d.dots.map(function (it) {
+              var s = it.state || "";
+              var cls = s === "on" ? "on" : (s === "warn" ? "warn" : (s === "err" ? "err" : (s === "offline" ? "offline" : "")));
+              var tip = esc((it.name || "") + (it.status_text ? "：" + it.status_text : ""));
+              return '<span class="c-dot ' + cls + '" title="' + tip + '"></span>';
+            }).join("")
+          : ('<span class="c-dot ' + fallbackDot + '"></span><span class="c-dot ' + fallbackDot + '"></span>');
         return '<div class="ha-uni-card ' + lCls + '" onclick="openDeviceModal(' + idx + ')">' +
-          '<div class="ha-uni-head"><span>' + esc(d.name) + '</span><span class="dev-status-dot ' + dotC + '"></span></div>' +
+          '<div class="ha-uni-head"><span>' + esc(d.name) + '</span><span class="climate-dots">' + lDots + '</span></div>' +
           '<div class="ha-uni-main ' + (d.alert_kind === "idle" ? "is-idle" : "") + '">' + esc(d.main) + '</div>' +
           '<div class="ha-uni-foot">' + esc(d.sub) + '</div></div>';
       }
       if (d.type === "plugs") {
         var pItems = Array.isArray(d.items) ? d.items.slice(0, 6) : [];
         var pDots = pItems.map(function (it) {
-          var cls = (it.configured === false) ? "" : (it.warn ? "warn" : (it.active ? "on" : ""));
+          var cls = (it.configured === false) ? "" : (it.warn ? "warn" : (it.active ? "on" : ((it.offline || it.stale) ? "offline" : "")));
           return '<span class="c-dot ' + cls + '"></span>';
         }).join("");
         var cols = pItems.map(function (it) {
@@ -3858,7 +3872,7 @@
       var co2Si = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("co2") >= 0; });
       var row1 = '<div class="fg-v-row">' +
         '<span class="fg-v-item"><span class="fg-v-k">室内</span><span class="fg-v-v">' + esc(airDev.main || "--") + (airDev.air_grade ? " " + esc(airDev.air_grade) : "") + (co2Si ? " · CO₂ " + esc(co2Si.raw) : "") + '</span></span>' +
-        (livingRoom ? '<span class="fg-v-item"><span class="fg-v-k">客厅</span><span class="fg-v-v">' + esc(livingRoom.temp) + ' / ' + esc(livingRoom.humidity) + '</span></span>' : '') +
+        (livingRoom ? '<span class="fg-v-item"><span class="fg-v-k">' + esc(livingRoom.name || "主卧") + '</span><span class="fg-v-v">' + esc(livingRoom.temp) + ' / ' + esc(livingRoom.humidity) + '</span></span>' : '') +
         (rackRoom ? '<span class="fg-v-item"><span class="fg-v-k">网络柜</span><span class="fg-v-v">' + esc(rackRoom.temp) + '</span></span>' : '') +
         (tdsDev ? '<span class="fg-v-item"><span class="fg-v-k">净水</span><span class="fg-v-v">' + esc(tdsDev.main) + '</span></span>' : '') + '</div>';
 
@@ -3962,7 +3976,7 @@
         }
 
         document.getElementById("fuBottom").innerHTML =
-          '<span>室内 ' + esc(airDev.main || "--") + ' (' + esc(airDev.air_grade || "监测中") + ') · 客厅 ' + esc(livingRoom ? livingRoom.temp : "--") + ' · 净水 ' + esc(tdsDev ? tdsDev.main : "--") + '</span>' +
+          '<span>室内 ' + esc(airDev.main || "--") + ' (' + esc(airDev.air_grade || "监测中") + ') · ' + esc(livingRoom ? (livingRoom.name || "主卧") : "主卧") + ' ' + esc(livingRoom ? livingRoom.temp : "--") + ' · 净水 ' + esc(tdsDev ? tdsDev.main : "--") + '</span>' +
           '<span>全屋 ' + esc(ha.power_w || "--") + ' W · ' + esc(ha.account_balance || "") + ' · 服务 ' + (sum.services_up || 0) + '/' + (sum.services_total || 0) + '</span>';
       } else {
         shell.setAttribute("data-fstate", "gallery");
@@ -3981,7 +3995,7 @@
       var lr = roomsDev && roomsDev.rooms && roomsDev.rooms[0];
       var co2Si = (airDev.sub_items || []).find(function (x) { return String(x.label || "").toLowerCase().indexOf("co2") >= 0; });
       var parts = [];
-      if (lr && lr.temp) parts.push('<span>客厅 ' + esc(lr.temp) + (lr.humidity ? ' · ' + esc(lr.humidity) : '') + '</span>');
+      if (lr && lr.temp) parts.push('<span>' + esc(lr.name || "主卧") + ' ' + esc(lr.temp) + (lr.humidity ? ' · ' + esc(lr.humidity) : '') + '</span>');
       if (airDev.main) {
         parts.push('<span>空气 ' + esc(airDev.main) + (airDev.air_grade ? ' ' + esc(airDev.air_grade) : '') + (co2Si ? ' · CO₂ ' + esc(co2Si.raw) : '') + '</span>');
       }
