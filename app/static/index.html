@@ -986,15 +986,15 @@
     .fu-top-badge.badge-ok .fu-dot { animation-duration: 3.0s; }
     .fu-top-clock { font-family: "PingFang SC", "SF Pro Display", -apple-system, "PingFang SC Web", "Roboto", sans-serif; font-size: 40px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 
-    .fu-cards { display: grid; gap: 22px; flex: 1; margin: 20px 0; min-height: 0; }
-    .fu-cards.cnt-1 { grid-template-columns: 1fr; }
-    .fu-cards.cnt-2 { grid-template-columns: 1fr; grid-template-rows: 1.55fr 1fr; }
-    .fu-cards.cnt-3 { grid-template-columns: 1fr 1fr; grid-template-rows: 1.5fr 1fr; }
+    .fu-cards { display: grid; gap: 20px; flex: 1; margin: 16px 0; min-height: 0; }
+    .fu-cards.cnt-1 { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+    .fu-cards.cnt-2 { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.35fr) minmax(0, 1fr); }
+    .fu-cards.cnt-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1.32fr) minmax(0, 1fr); }
     .fu-cards.cnt-3 .fu-card:first-child { grid-column: 1 / -1; }
 
     .fu-card {
-      position: relative; overflow: hidden;
-      padding: 48px 64px; border-radius: 28px; background: var(--bg-card);
+      position: relative; overflow: hidden; min-height: 0;
+      padding: 36px 52px; border-radius: 28px; background: var(--bg-card);
       border: 5px solid var(--status-warn);
       display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
     }
@@ -1025,7 +1025,7 @@
       border-color: #2DD4BF;
     }
 
-    .fu-card-k { display: inline-flex; align-items: center; font-size: 34px; font-weight: 700; margin-bottom: 24px; letter-spacing: 0.5px; }
+    .fu-card-k { display: inline-flex; align-items: center; font-size: 32px; font-weight: 700; margin-bottom: 18px; letter-spacing: 0.5px; max-width: 100%; }
     .fu-card.lv-err .fu-card-k { color: #B42318; }
     .fu-card.lv-warn .fu-card-k { color: #9A4A03; }
     .fu-card.lv-ok .fu-card-k { color: #0F6A62; }
@@ -1046,20 +1046,30 @@
     [data-theme="night-oled"] .fu-card.lv-warn .fu-card-h { color: #FFF7E0; }
     [data-theme="night-oled"] .fu-card.lv-ok .fu-card-h { color: #E6FFFA; }
 
+    .fu-cards.cnt-1 .fu-card.is-long .fu-card-h { font-size: 80px; }
+    .fu-cards.cnt-1 .fu-card.is-xlong .fu-card-h { font-size: 62px; line-height: 1.18; }
     .fu-cards.cnt-2 .fu-card:first-child .fu-card-h,
-    .fu-cards.cnt-3 .fu-card:first-child .fu-card-h { font-size: 84px; }
+    .fu-cards.cnt-3 .fu-card:first-child .fu-card-h { font-size: 82px; }
+    .fu-cards.cnt-2 .fu-card:first-child.is-long .fu-card-h,
+    .fu-cards.cnt-3 .fu-card:first-child.is-long .fu-card-h { font-size: 62px; line-height: 1.16; }
+    .fu-cards.cnt-2 .fu-card:first-child.is-xlong .fu-card-h,
+    .fu-cards.cnt-3 .fu-card:first-child.is-xlong .fu-card-h { font-size: 48px; line-height: 1.2; }
     .fu-cards.cnt-2 .fu-card:not(:first-child),
-    .fu-cards.cnt-3 .fu-card:not(:first-child) { padding: 26px 38px; border-width: 4px; }
+    .fu-cards.cnt-3 .fu-card:not(:first-child) { padding: 18px 28px; border-width: 4px; }
     .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-k,
-    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-k { font-size: 26px; margin-bottom: 12px; }
+    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-k { font-size: 24px; margin-bottom: 10px; }
     .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-pill,
-    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-pill { font-size: 19px; padding: 4px 13px; }
+    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-pill { font-size: 18px; padding: 4px 13px; margin-right: 12px; }
     .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-h,
-    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-h { font-size: 56px; }
+    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-h { font-size: 48px; line-height: 1.16; max-width: 98%; }
+    .fu-cards.cnt-2 .fu-card:not(:first-child).is-long .fu-card-h { font-size: 40px; line-height: 1.18; }
+    .fu-cards.cnt-2 .fu-card:not(:first-child).is-xlong .fu-card-h { font-size: 32px; line-height: 1.2; }
+    .fu-cards.cnt-3 .fu-card:not(:first-child).is-long .fu-card-h { font-size: 38px; line-height: 1.18; }
+    .fu-cards.cnt-3 .fu-card:not(:first-child).is-xlong .fu-card-h { font-size: 33px; line-height: 1.2; }
     .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-d,
-    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-d { font-size: 26px; margin-top: 12px; }
+    .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-d { font-size: 21px; margin-top: 10px; line-height: 1.35; max-width: 96%; }
 
-    .fu-card-d { font-size: 38px; font-weight: 500; color: var(--text-secondary); margin-top: 26px; line-height: 1.42; max-width: 90%; }
+    .fu-card-d { font-size: 34px; font-weight: 500; color: var(--text-secondary); margin-top: 20px; line-height: 1.38; max-width: 92%; }
     .fu-flow-track { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(13, 148, 136, 0.16); overflow: hidden; }
     .fu-flow-bar { width: 42%; height: 100%; background: linear-gradient(90deg, transparent, #0D9488, #2DD4BF, transparent); animation: frameFlowBar 2.8s ease-in-out infinite; }
     .fu-bottom { display: flex; justify-content: space-between; align-items: center; padding: 16px 28px; border-radius: 16px; background: var(--bg-card); border: 1px solid var(--border-hairline); font-size: 24px; color: var(--text-secondary); font-variant-numeric: tabular-nums; flex-shrink: 0; }
@@ -1228,9 +1238,29 @@
     html.native-720p .fg-v-row > * + * { margin-left: 11px; }
     html.native-720p .fg-v-k { font-size: 12.5px; }
     html.native-720p #frameUrgentView { padding: 14px 18px; }
-    html.native-720p .fu-card { padding: 24px 32px; border-radius: 18px; }
-    html.native-720p .fu-card-h { font-size: 48px; }
-    html.native-720p .fu-card-d { font-size: 20px; }
+    html.native-720p .fu-top { padding: 10px 18px; border-radius: 13px; }
+    html.native-720p .fu-top-badge { font-size: 17px; padding: 5px 15px; }
+    html.native-720p .fu-top-clock { font-size: 28px; }
+    html.native-720p .fu-cards { gap: 12px; margin: 12px 0; }
+    html.native-720p .fu-card { padding: 20px 28px; border-radius: 18px; border-width: 3px; }
+    html.native-720p .fu-card-k { font-size: 20px; margin-bottom: 10px; }
+    html.native-720p .fu-card-pill { font-size: 15px; padding: 3px 11px; margin-right: 10px; }
+    html.native-720p .fu-card-h { font-size: 54px; }
+    html.native-720p .fu-cards.cnt-2 .fu-card:first-child .fu-card-h,
+    html.native-720p .fu-cards.cnt-3 .fu-card:first-child .fu-card-h { font-size: 46px; }
+    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child),
+    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) { padding: 12px 18px; border-width: 3px; }
+    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-k,
+    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-k { font-size: 16px; margin-bottom: 6px; }
+    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-pill,
+    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-pill { font-size: 13px; padding: 2px 9px; margin-right: 8px; }
+    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-h,
+    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-h { font-size: 30px; }
+    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child).is-long .fu-card-h { font-size: 26px; }
+    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child).is-xlong .fu-card-h { font-size: 23px; }
+    html.native-720p .fu-cards.cnt-2 .fu-card:not(:first-child) .fu-card-d,
+    html.native-720p .fu-cards.cnt-3 .fu-card:not(:first-child) .fu-card-d { font-size: 14px; margin-top: 6px; max-width: 96%; }
+    html.native-720p .fu-card-d { font-size: 20px; margin-top: 12px; }
     html.native-720p .fu-bottom { font-size: 15px; padding: 10px 16px; }
 
     /* TV 720P 物理直出紧凑保底（字号 >= 12px 物理像素，不滚动不溢出） */
@@ -3835,24 +3865,84 @@
       if (activeEvs.length > 0) {
         shell.setAttribute("data-fstate", "urgent");
         var topB = document.getElementById("fuTopBadge");
+        var errCnt = activeEvs.filter(function (e) { return e.level === "err"; }).length;
+        var warnCnt = activeEvs.filter(function (e) { return e.level === "warn"; }).length;
         var topTone = hasFrameErr ? "err" : (hasFrameWarn ? "warn" : "ok");
         topB.className = "fu-top-badge badge-" + topTone;
-        var topLabel = hasFrameErr
-          ? ("紧急告警 · " + activeEvs.length + " 项")
-          : (hasFrameWarn ? ("重要提醒 · " + activeEvs.length + " 项") : ("实时动态 · " + activeEvs.length + " 项"));
+        var topLabel = "";
+        if (errCnt > 0 && warnCnt > 0) {
+          topLabel = "紧急 " + errCnt + " · 提醒 " + warnCnt;
+        } else if (errCnt > 0) {
+          topLabel = "紧急告警 · " + errCnt + " 项";
+        } else if (warnCnt > 0) {
+          topLabel = "重要提醒 · " + warnCnt + " 项";
+        } else {
+          topLabel = "实时动态 · " + activeEvs.length + " 项";
+        }
         topB.innerHTML = '<span class="fu-dot"></span><span>' + topLabel + '</span>';
+
+        function calcVisualLen(str) {
+          var s = String(str || ""), w = 0;
+          for (var i = 0; i < s.length; i++) w += s.charCodeAt(i) > 127 ? 2 : 1;
+          return w;
+        }
 
         var showList = activeEvs.slice(0, 3), cardsEl = document.getElementById("fuCards");
         cardsEl.className = "fu-cards cnt-" + showList.length;
-        cardsEl.innerHTML = showList.map(function (e) {
+        cardsEl.innerHTML = showList.map(function (e, cIdx) {
           var lv = (e.level === "err" || e.level === "warn") ? e.level : "ok";
+          var vLen = calcVisualLen(e.headline);
+          var isSub = showList.length > 1 && cIdx > 0;
+          var isNarrowSub = showList.length === 3 && cIdx > 0;
+          var lenCls = "";
+          if (isNarrowSub) {
+            if (vLen > 36) lenCls = " is-xlong";
+            else if (vLen > 22) lenCls = " is-long";
+          } else if (isSub) {
+            if (vLen > 54) lenCls = " is-xlong";
+            else if (vLen > 32) lenCls = " is-long";
+          } else {
+            if (vLen > 56) lenCls = " is-xlong";
+            else if (vLen > 34) lenCls = " is-long";
+          }
           var flowHtml = lv === "ok" ? '<div class="fu-flow-track"><div class="fu-flow-bar"></div></div>' : '';
-          return '<div class="fu-card lv-' + lv + '">' +
+          return '<div class="fu-card lv-' + lv + lenCls + '">' +
             '<div class="fu-card-k"><span class="fu-card-pill">' + esc(e.badge || e.priority || "提醒") + '</span><span>' + esc(e.title) + '</span></div>' +
             '<div class="fu-card-h">' + esc(e.headline) + '</div>' +
             '<div class="fu-card-d">' + esc(e.detail) + '</div>' +
             flowHtml + '</div>';
         }).join("");
+
+        // 运行时二次防溢出保底：确保极端长英文/多行文案绝不顶破上下边框
+        var cardNodes = cardsEl.querySelectorAll(".fu-card");
+        for (var ci = 0; ci < cardNodes.length; ci++) {
+          var cardEl = cardNodes[ci];
+          if (cardEl.clientHeight <= 40) continue;
+          var hEl = cardEl.querySelector(".fu-card-h");
+          var dEl = cardEl.querySelector(".fu-card-d");
+          var guard = 0;
+          while (cardEl.scrollHeight > cardEl.clientHeight + 2 && guard < 18) {
+            guard++;
+            if (hEl) {
+              var curH = parseFloat(window.getComputedStyle(hEl).fontSize) || 32;
+              if (curH > 22) {
+                hEl.style.fontSize = Math.max(22, curH - 3) + "px";
+                hEl.style.lineHeight = "1.18";
+                continue;
+              }
+            }
+            if (dEl) {
+              var curD = parseFloat(window.getComputedStyle(dEl).fontSize) || 20;
+              if (curD > 15) {
+                dEl.style.fontSize = Math.max(15, curD - 2) + "px";
+                dEl.style.marginTop = "6px";
+                continue;
+              }
+            }
+            cardEl.style.paddingTop = "10px";
+            cardEl.style.paddingBottom = "10px";
+          }
+        }
 
         document.getElementById("fuBottom").innerHTML =
           '<span>室内 ' + esc(airDev.main || "--") + ' (' + esc(airDev.air_grade || "监测中") + ') · 客厅 ' + esc(livingRoom ? livingRoom.temp : "--") + ' · 净水 ' + esc(tdsDev ? tdsDev.main : "--") + '</span>' +

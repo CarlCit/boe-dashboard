@@ -552,6 +552,7 @@ class DashboardState:
     def __init__(self) -> None:
         self.config: dict[str, Any] = load_config()
         self.http_client: httpx.AsyncClient | None = None
+        self.started_at: float = time.time()
         self.updated_at: str = ""
         self.service_history: dict[str, deque[int]] = {}
         _init_history_db()
@@ -600,6 +601,8 @@ class DashboardState:
         self.umami_stats_cache: tuple[float, dict[str, Any]] = (0.0, {})
         self.docker_probe_cache: dict[str, dict[str, Any]] = {}
         self.docker_inspect_cache: dict[str, tuple[str, dict[str, Any]]] = {}
+        self.docker_unhealthy_streak: dict[str, int] = {}
+        self.docker_probe_fail_streak: dict[str, int] = {}
         self.qweather_last_error: str = ""
         self.qweather_now_ts: float = 0.0
         self.qweather_daily_ts: float = 0.0
@@ -1464,6 +1467,34 @@ async def _fetch_icloudpd_expiry(dclient: httpx.AsyncClient, cid: str) -> dict[s
     return cached_info
 
 
+def _parse_docker_uptime_seconds(status_txt: str) -> float | None:
+    """从 Docker ps Status 文本（如 'Up 42 seconds (unhealthy)'）粗略解析已运行时长（秒）"""
+    s = str(status_txt or "").strip().lower()
+    if not s.startswith("up "):
+        return None
+    if "less than a second" in s:
+        return 1.0
+    if "about a minute" in s:
+        return 60.0
+    if "about an hour" in s:
+        return 3600.0
+    m = re.search(r"\b(\d+)\s*(second|minute|hour|day|week|month|year)s?\b", s)
+    if not m:
+        return None
+    val = int(m.group(1))
+    unit = m.group(2)
+    mult = {
+        "second": 1.0,
+        "minute": 60.0,
+        "hour": 3600.0,
+        "day": 86400.0,
+        "week": 604800.0,
+        "month": 2592000.0,
+        "year": 31536000.0,
+    }.get(unit, 1.0)
+    return val * mult
+
+
 async def fetch_docker_containers(
     client: httpx.AsyncClient | None = None,
     force_probe: bool = False,
@@ -1495,6 +1526,8 @@ async def fetch_docker_containers(
             running_cnt = 0
             stopped_cnt = 0
             down_cnt = 0
+            now_dk_ts = time.time()
+            dash_uptime = now_dk_ts - state.started_at
 
             for c in raw_list:
                 names = c.get("Names") or []
@@ -1506,14 +1539,33 @@ async def fetch_docker_containers(
                 c_status_txt = str(c.get("Status", ""))
                 is_unhealthy = "(unhealthy)" in c_status_txt.lower()
                 is_ignored = raw_name.lower() in ignore_set
+                up_sec = _parse_docker_uptime_seconds(c_status_txt) if c_state == "running" else None
                 exit_code: int | None = None
                 oom_killed = False
                 state_error = ""
+                in_unhealthy_grace = False
 
                 if c_state == "running" and not is_unhealthy:
+                    state.docker_unhealthy_streak.pop(raw_name, None)
                     level = "ok"
                     running_cnt += 1
-                elif c_state in ("restarting", "dead") or is_unhealthy:
+                elif c_state == "running" and is_unhealthy:
+                    uh_streak = state.docker_unhealthy_streak.get(raw_name, 0) + 1
+                    state.docker_unhealthy_streak[raw_name] = uh_streak
+                    # 容器启动 < 3 分钟、或面板刚重启 < 90s 且连续次数不足时，给予健康检查宽限期防开机风暴
+                    in_unhealthy_grace = (
+                        (up_sec is not None and up_sec < 180.0)
+                        or (dash_uptime < 90.0 and uh_streak < 3)
+                        or uh_streak < 2
+                    )
+                    if in_unhealthy_grace:
+                        level = "ok"
+                        running_cnt += 1
+                    else:
+                        level = "down"
+                        down_cnt += 1
+                elif c_state in ("restarting", "dead"):
+                    state.docker_unhealthy_streak.pop(raw_name, None)
                     level = "down"
                     down_cnt += 1
                 elif c_state in ("exited", "created", "paused"):
@@ -1627,7 +1679,12 @@ async def fetch_docker_containers(
                         "url": c_url,
                         "lan_url": c_lan_url,
                         "port_hint": port_hint,
-                        "state": "unhealthy" if is_unhealthy else c_state,
+                        "state": (
+                            "starting"
+                            if (c_state == "running" and is_unhealthy and in_unhealthy_grace)
+                            else ("unhealthy" if is_unhealthy else c_state)
+                        ),
+                        "uptime_sec": int(up_sec) if up_sec is not None else None,
                         "exit_code": exit_code,
                         "oom_killed": oom_killed,
                         "status_text": c_status_txt,
@@ -1642,21 +1699,30 @@ async def fetch_docker_containers(
                     }
                 )
 
-        # 对带有 Web 入口的运行中容器执行 HTTP 可访问性探活（正常容器默认 60s 刷新一次，异常容器每 15s 快速重试）
+        # 对带有 Web 入口的运行中容器执行 HTTP 可访问性探活（启动不足 2 分钟或健康检查宽限期内暂不探活）
         warn_cnt = 0
         now_probe_ts = time.time()
         probe_interval = max(30, int(d_cfg.get("probe_seconds", 60)))
         probe_targets = [
             it
             for it in items_out
-            if it["level"] == "ok" and (it.get("lan_url") or it.get("url"))
+            if it["level"] == "ok"
+            and (it.get("lan_url") or it.get("url"))
+            and it.get("state") not in ("starting", "unhealthy")
+            and (it.get("uptime_sec") is None or it["uptime_sec"] >= 120)
         ]
-        # 清理已移除容器的探活与 inspect 缓存
+        # 清理已移除容器的探活、inspect 与防抖缓存
         active_names = {it["name"] for it in items_out}
         active_cids = {str(c.get("Id", "")) for c in raw_list if c.get("Id")}
         for k in list(state.docker_probe_cache.keys()):
             if k not in active_names:
                 state.docker_probe_cache.pop(k, None)
+        for k in list(state.docker_unhealthy_streak.keys()):
+            if k not in active_names:
+                state.docker_unhealthy_streak.pop(k, None)
+        for k in list(state.docker_probe_fail_streak.keys()):
+            if k not in active_names:
+                state.docker_probe_fail_streak.pop(k, None)
         for k in list(state.docker_inspect_cache.keys()):
             if k not in active_cids:
                 state.docker_inspect_cache.pop(k, None)
@@ -1700,6 +1766,7 @@ async def fetch_docker_containers(
                             it["http_ok"] = True
                             it["http_ms"] = ms_v
                             it["http_code"] = pr.status_code
+                            state.docker_probe_fail_streak.pop(it["name"], None)
                             state.docker_probe_cache[it["name"]] = {
                                 "ts": time.time(),
                                 "http_ok": True,
@@ -1714,7 +1781,11 @@ async def fetch_docker_containers(
                 it["http_ok"] = False
                 it["http_ms"] = None
                 it["http_code"] = last_code
-                it["level"] = "warn"
+                fail_streak = state.docker_probe_fail_streak.get(it["name"], 0) + 1
+                state.docker_probe_fail_streak[it["name"]] = fail_streak
+                # 面板刚启动 90 秒内或单次瞬时探活失败先观察一轮，连续 >= 2 轮失败再升级为 warn 弹窗
+                if dash_uptime >= 90.0 and fail_streak >= 2:
+                    it["level"] = "warn"
                 state.docker_probe_cache[it["name"]] = {
                     "ts": time.time(),
                     "http_ok": False,
@@ -1728,7 +1799,7 @@ async def fetch_docker_containers(
                 else:
                     async with httpx.AsyncClient(verify=False) as pclient:
                         await asyncio.gather(*[_probe_one(pclient, it) for it in need_probe])
-            warn_cnt = sum(1 for it in probe_targets if it.get("http_ok") is False)
+            warn_cnt = sum(1 for it in probe_targets if it.get("level") == "warn" and it.get("http_ok") is False)
 
         probe_ok_cnt = sum(1 for it in probe_targets if it.get("http_ok") is True)
 
@@ -2055,6 +2126,15 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             get_state(reactive_ent),
             get_state(total_ep_ent),
         )
+
+        ha_reachable = (states_map is not None) or any(
+            st is not None
+            for st in (power_raw, volt_raw, curr_raw, balance_raw, energy_raw)
+        )
+        if not ha_reachable:
+            logger.warning("Home Assistant 当前不可达，保留缓存状态以防下游设备级联误报")
+            state.cache["home_assistant"]["status"] = "error"
+            return
 
         # 启动首次按需回填 HA 最近 1 小时真实功率历史并写入 SQLite，确保重启后即刻拥有准确 1 小时曲线
         if power_ent and not state.power_backfilled:
@@ -2647,7 +2727,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         sub_parts_stale = [stale_age_label]
                         if en_str:
                             sub_parts_stale.append(en_str)
-                        stale_warn_reason = f"{stale_age_label}，请检查供电与连接" if warn_off else ""
+                        stale_warn_reason = "请检查插座供电与网关连接" if warn_off else ""
                         return {
                             "type": "plug",
                             "name": p_name,
@@ -2663,6 +2743,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             "active_above": round(active_above, 1),
                             "active": False,
                             "warn": warn_off,
+                            "warn_short": stale_age_label if warn_off else "",
                             "warn_reason": stale_warn_reason,
                             "stale": True,
                             "offline": True,
@@ -2677,17 +2758,21 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         _record_plug_power_point(plug_ent_id, p_num)
                     is_working = p_num is not None and p_num >= active_above
                     is_plug_warn = False
+                    warn_short = ""
                     warn_reason = ""
                     if warn_above_plug is not None and p_num is not None and p_num >= float(warn_above_plug):
                         is_plug_warn = True
-                        warn_reason = f"实时功率过高 ({p_num:.0f} W ≥ {float(warn_above_plug):.0f} W)"
+                        warn_short = f"功率过高 ({p_num:.0f}W)"
+                        warn_reason = f"实时功率 {p_num:.0f} W 已达阈值 {float(warn_above_plug):.0f} W"
                     if warn_off:
                         if sw_state == "off":
                             is_plug_warn = True
-                            warn_reason = "插座开关已关闭，请检查是否误断电"
+                            warn_short = "开关已关闭"
+                            warn_reason = "插座开关处于关闭状态，请检查是否误断电"
                         elif p_num is None and sw_state in ("", "unavailable", "unknown"):
                             is_plug_warn = True
-                            warn_reason = "插座离线/失联，请检查供电状态"
+                            warn_short = "插座离线"
+                            warn_reason = "未读到功率与开关状态，请检查插座供电或网关连接"
                     if warn_zero_hours > 0 and p_num is not None:
                         if p_num < active_above:
                             zero_since = state.plug_zero_since.setdefault(plug_ent_id, now_ts)
@@ -2695,6 +2780,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             if zero_elapsed >= warn_zero_hours * 3600.0:
                                 is_plug_warn = True
                                 if not warn_reason:
+                                    warn_short = "持续低功率"
                                     warn_reason = f"功率持续低于 {active_above:g} W 已超 {zero_elapsed / 3600.0:.1f} 小时，请检查是否异常停机"
                         else:
                             state.plug_zero_since.pop(plug_ent_id, None)
@@ -2740,6 +2826,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "active_above": round(active_above, 1),
                         "active": is_working,
                         "warn": is_plug_warn,
+                        "warn_short": warn_short,
                         "warn_reason": warn_reason,
                         "stale": False,
                         "offline": is_ha_offline,
@@ -5258,15 +5345,13 @@ def build_events_and_summary(
 
     dk = payload.get("containers") or {}
     dk_items = dk.get("items") or []
-    dk_down_items = [
-        f"{c.get('label') or c.get('name')}"
-        + (f" ({c.get('state')})" if c.get("state") else "")
+    dk_down_raw = [
+        (str(c.get("label") or c.get("name")), str(c.get("state") or "").strip())
         for c in dk_items
         if c.get("level") == "down"
     ]
-    dk_warn_items = [
-        f"{c.get('label') or c.get('name')}"
-        + (f" ({c.get('http_code')})" if c.get("http_code") else "")
+    dk_warn_raw = [
+        (str(c.get("label") or c.get("name")), str(c.get("http_code") or "").strip())
         for c in dk_items
         if c.get("level") == "warn" and c.get("http_ok") is False
     ]
@@ -5294,7 +5379,18 @@ def build_events_and_summary(
                 "badge": f"P0 · {len(svc_down_names)} 项中断",
             }
         )
-    if dk_down_items:
+    if dk_down_raw:
+        down_headline = " · ".join(n for n, _ in dk_down_raw[:3]) + (
+            f" 等 {len(dk_down_raw)} 项" if len(dk_down_raw) > 3 else ""
+        )
+        uniq_states = {s for _, s in dk_down_raw if s}
+        if uniq_states == {"unhealthy"}:
+            down_detail = f"共 {len(dk_down_raw)} 个容器健康检查失败 (unhealthy)，请排查容器日志"
+        else:
+            st_parts = [f"{n}({s})" if s else n for n, s in dk_down_raw[:4]]
+            down_detail = " · ".join(st_parts) + (
+                f" 等 {len(dk_down_raw)} 个容器故障" if len(dk_down_raw) > 4 else "，请检查对应容器状态"
+            )
         events.append(
             {
                 "id": "docker_down",
@@ -5302,12 +5398,30 @@ def build_events_and_summary(
                 "level": "err",
                 "takeover": "full",
                 "title": "NAS 容器异常退出",
-                "headline": " · ".join(dk_down_items[:4]),
-                "detail": f"共有 {len(dk_down_items)} 个 Docker 容器非正常停机或健康检查失败",
-                "badge": f"P0 · {len(dk_down_items)} 容器故障",
+                "headline": down_headline,
+                "detail": down_detail,
+                "badge": f"P0 · {len(dk_down_raw)} 容器故障",
             }
         )
-    if dk_warn_items:
+    if dk_warn_raw:
+        def _fmt_probe_code(c_raw: str) -> str:
+            low = c_raw.lower()
+            if low == "timeout":
+                return "超时"
+            if low == "err":
+                return "无响应"
+            return c_raw
+
+        warn_headline = " · ".join(n for n, _ in dk_warn_raw[:3]) + (
+            f" 等 {len(dk_warn_raw)} 项" if len(dk_warn_raw) > 3 else ""
+        )
+        warn_parts = [
+            f"{n}({_fmt_probe_code(code)})" if code else n
+            for n, code in dk_warn_raw[:4]
+        ]
+        warn_detail = "HTTP 探活异常：" + " · ".join(warn_parts) + (
+            f" 等 {len(dk_warn_raw)} 个" if len(dk_warn_raw) > 4 else ""
+        )
         events.append(
             {
                 "id": "docker_http_warn",
@@ -5315,9 +5429,9 @@ def build_events_and_summary(
                 "level": "warn",
                 "takeover": "focus",
                 "title": "容器 Web 访问异常",
-                "headline": " · ".join(dk_warn_items[:4]),
-                "detail": f"{len(dk_warn_items)} 个容器进程运行中但 HTTP 探活无响应/5xx",
-                "badge": f"P1 · {len(dk_warn_items)} 探活异常",
+                "headline": warn_headline,
+                "detail": warn_detail,
+                "badge": f"P1 · {len(dk_warn_raw)} 探活异常",
             }
         )
     if icloud_expired:
@@ -5360,8 +5474,9 @@ def build_events_and_summary(
 
     ha = payload.get("home_assistant") or {}
     ha_devs = ha.get("devices") or []
+    ha_status_ok = str(ha.get("status", "ok")).lower() == "ok"
     low_batt_rooms: list[str] = []
-    plug_warns: list[tuple[str, str]] = []
+    plug_warns: list[tuple[str, str, str]] = []
     for d in ha_devs:
         if d.get("type") == "rooms":
             for r in d.get("rooms") or []:
@@ -5477,14 +5592,22 @@ def build_events_and_summary(
                     }
                 )
 
-        elif dtype == "plug":
-            if d.get("warn") and d.get("warn_reason"):
-                plug_warns.append((d.get("name", "插座"), d["warn_reason"]))
-
-        elif dtype == "plugs":
-            for it in d.get("items") or []:
-                if it.get("warn") and it.get("warn_reason"):
-                    plug_warns.append((it.get("name", "插座"), it["warn_reason"]))
+        elif dtype in ("plug", "plugs"):
+            plug_list = (d.get("items") or []) if dtype == "plugs" else [d]
+            for it in plug_list:
+                if not (it.get("warn") and it.get("warn_reason")):
+                    continue
+                # HA 整体不可用时，不将“离线/失联”级联误报为单台插座断电
+                if not ha_status_ok and (it.get("offline") or it.get("stale")):
+                    continue
+                p_nm = str(it.get("name", "插座"))
+                sr = str(it.get("warn_short") or "").strip() or str(it["warn_reason"]).split("，")[0]
+                dr = str(it["warn_reason"])
+                last_rep = str(it.get("last_reported_str") or "").strip()
+                last_age = str(it.get("last_reported_age") or "").strip()
+                if (it.get("offline") or it.get("stale")) and last_rep:
+                    dr += f"（上次上报 {last_rep}" + (f"，{last_age}" if last_age else "") + "）"
+                plug_warns.append((p_nm, sr, dr))
 
         elif dtype == "standard" and d.get("sub_items"):
             co2_v: float | None = None
@@ -5532,6 +5655,13 @@ def build_events_and_summary(
         )
 
     if plug_warns:
+        if len(plug_warns) == 1:
+            p_nm, p_sr, p_dr = plug_warns[0]
+            plug_headline = f"{p_nm} · {p_sr}"
+            plug_detail = p_dr
+        else:
+            plug_headline = " · ".join(f"{n}({sr})" for n, sr, _ in plug_warns[:3])
+            plug_detail = "；".join(f"{n}：{dr}" for n, _, dr in plug_warns[:3])
         events.append(
             {
                 "id": "plug_power_warn",
@@ -5539,8 +5669,8 @@ def build_events_and_summary(
                 "level": "warn",
                 "takeover": "focus",
                 "title": "关键插座供电异常",
-                "headline": " · ".join(f"{n}({r.split('，')[0]})" for n, r in plug_warns[:3]),
-                "detail": "；".join(f"{n}：{r}" for n, r in plug_warns[:3]),
+                "headline": plug_headline,
+                "detail": plug_detail,
                 "badge": "P1 · 供电异常",
             }
         )
