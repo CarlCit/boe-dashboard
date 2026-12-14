@@ -1710,8 +1710,8 @@
               <div class="wan-stats">
                 <div class="wan-head"><span>WAN 1h · <strong id="webWanPeak"></strong></span></div>
                 <div class="wan-rates">
-                  <span class="wan-rx-val" id="webWanRx">↓ 0 Kbps</span>
-                  <span class="wan-tx-val" id="webWanTx">↑ 0 Kbps</span>
+                  <span class="wan-rx-val" id="webWanRx">↓ 0 KB/s</span>
+                  <span class="wan-tx-val" id="webWanTx">↑ 0 KB/s</span>
                 </div>
               </div>
               <div class="wan-chart-box" id="webWanChartBox">
@@ -1844,11 +1844,19 @@
     }
     function fmtMetricLabel(label) { return esc(label).replace(/CO2/gi, "CO₂"); }
     function fmtPing(ms) { return ms == null ? "在线" : (ms >= 1000 ? (ms / 1000).toFixed(1) + "s" : ms + "ms"); }
-    function fmtMbpsPeak(mbps) {
-      if (!mbps || mbps <= 0) return "";
-      if (mbps >= 1000) return "峰值 " + (mbps / 1000).toFixed(2) + " Gbps";
-      if (mbps >= 1) return "峰值 " + (mbps < 100 ? mbps.toFixed(1) : Math.round(mbps)) + " Mbps";
-      return "峰值 " + Math.max(1, Math.round(mbps * 1000)) + " Kbps";
+    function fmtSpeedBytes(bps) {
+      if (!bps || bps <= 0) return "0 KB/s";
+      var v = Number(bps);
+      if (v >= 1024 * 1024 * 1024) return (v / (1024 * 1024 * 1024)).toFixed(2) + " GB/s";
+      if (v >= 1024 * 1024) {
+        var mb = v / (1024 * 1024);
+        return (mb < 100 ? mb.toFixed(1) : Math.round(mb)) + " MB/s";
+      }
+      if (v >= 1024) {
+        var kb = v / 1024;
+        return (kb < 100 ? kb.toFixed(1) : Math.round(kb)) + " KB/s";
+      }
+      return Math.round(v) + " B/s";
     }
     function isLanHost() {
       var h = window.location.hostname || "";
@@ -2053,7 +2061,7 @@
       var rx = Array.isArray(rxArr) && rxArr.length >= 2 ? rxArr : [0, 0];
       var tx = Array.isArray(txArr) && txArr.length >= 2 ? txArr : [0, 0];
       var scale = function (v) { return Math.sqrt(Math.max(0, v)); };
-      var maxS = Math.max(0.28, Math.max.apply(null, rx.concat(tx).map(scale))) * 1.06;
+      var maxS = Math.max(Math.sqrt(10 * 1024), Math.max.apply(null, rx.concat(tx).map(scale))) * 1.06;
       var usableW = width - padX * 2, usableH = baseY - padTop;
       var toCoords = function (arr) {
         var step = usableW / Math.max(1, arr.length - 1);
@@ -3169,9 +3177,10 @@
       }
       var pt = series[idx];
       if (activeWanData.mode === "rate") {
-        el.textContent = pt.label + " · ↓" + pt.rx + " Mbps · ↑" + pt.tx + " Mbps";
+        var uLbl = activeWanData.unit || "MB/s";
+        el.textContent = pt.label + " · ↓" + (pt.rx_fmt || (pt.rx + " " + uLbl)) + " · ↑" + (pt.tx_fmt || (pt.tx + " " + uLbl));
       } else {
-        var spd = pt.rx_mbps != null ? (" · 均速 ↓" + pt.rx_mbps + " / ↑" + pt.tx_mbps + " Mbps") : "";
+        var spd = pt.rx_spd_fmt ? (" · 均速 ↓" + pt.rx_spd_fmt + " / ↑" + pt.tx_spd_fmt) : "";
         el.textContent = pt.label + " · ↓" + (pt.rx_fmt || "--") + " · ↑" + (pt.tx_fmt || "--") + " (共 " + (pt.total_fmt || "--") + ")" + spd;
       }
       var c = activeWanCoords[idx];
@@ -3190,15 +3199,15 @@
       if (!series.length) {
         return '<div class="empty-hint" style="padding:36px 0;text-align:center;">该时段暂无 WAN 流量记录</div>';
       }
-      var W = 600, H = 168, pL = 48, pR = 12, pT = 14, pB = 12;
+      var W = 600, H = 168, pL = 58, pR = 12, pT = 14, pB = 12;
       var plotW = W - pL - pR, plotH = H - pT - pB;
       var maxV = 0.0;
       for (var i = 0; i < series.length; i++) {
         maxV = Math.max(maxV, Number(series[i].rx) || 0, Number(series[i].tx) || 0);
       }
-      var yHigh = maxV <= 0 ? 1 : (maxV <= 0.2 ? 0.2 : (maxV <= 0.5 ? 0.5 : (maxV <= 2 ? Math.ceil(maxV * 2) / 2 : (maxV <= 10 ? Math.ceil(maxV * 1.15) : Math.ceil(maxV * 1.12 / 5) * 5))));
+      var yHigh = maxV <= 0 ? 1 : (maxV <= 0.2 ? 0.2 : (maxV <= 0.5 ? 0.5 : (maxV <= 2 ? Math.ceil(maxV * 2) / 2 : (maxV <= 10 ? Math.ceil(maxV * 1.15) : (maxV <= 100 ? Math.ceil(maxV * 1.12 / 5) * 5 : Math.ceil(maxV * 1.12 / 20) * 20)))));
       if (yHigh <= 0) yHigh = 1;
-      var unitLbl = d.unit || "Mbps";
+      var unitLbl = d.unit || "MB/s";
       function yOf(v) {
         return pT + plotH - (Math.min(yHigh, Math.max(0, v)) / yHigh) * plotH;
       }
@@ -3267,7 +3276,7 @@
       var m = meta || {};
       var rows = [
         ["WAN 口地址 / 上级网关", [m.wan_ip || "--", m.gateway ? ("网关 " + m.gateway) : ""].filter(Boolean).join(" · ")],
-        ["实时速率 / 延迟", "↓" + (m.wan_rx || "0 Kbps") + " · ↑" + (m.wan_tx || "0 Kbps") + (m.wan_latency_ms != null ? (" · " + m.wan_latency_ms + " ms") : "")],
+        ["实时速率 / 延迟", "↓" + (m.wan_rx || "0 KB/s") + " · ↑" + (m.wan_tx || "0 KB/s") + (m.wan_latency_ms != null ? (" · " + m.wan_latency_ms + " ms") : "")],
         ["网关开机累计流量", (m.gw_rx_fmt || m.gw_tx_fmt) ? ("↓" + (m.gw_rx_fmt || "--") + " · ↑" + (m.gw_tx_fmt || "--")) : "--"],
         ["链路连续在线 / 掉包", [m.uptime_str || "--", m.drops != null ? ("掉包 " + m.drops + " 次") : ""].filter(Boolean).join(" · ")],
         ["全屋在线终端", (m.total_clients || 0) + " 台 (无线 " + (m.wifi_clients || 0) + " · 有线 " + (m.lan_clients || 0) + ")"]
@@ -3582,7 +3591,7 @@
         var rect = box.getBoundingClientRect();
         var idx = Math.round(Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width))) * (rx.length - 1));
         tip.style.display = "block";
-        tip.textContent = (ts[idx] || "--:--") + " · ↓" + rx[idx] + "M ↑" + (tx[idx] || 0) + "M";
+        tip.textContent = (ts[idx] || "--:--") + " · ↓" + fmtSpeedBytes(rx[idx]) + " ↑" + fmtSpeedBytes(tx[idx] || 0);
       });
       box.addEventListener("mouseleave", function () { tip.style.display = "none"; });
     }
@@ -3945,10 +3954,11 @@
       var wanBar = document.getElementById("webWanBar");
       if (net.status === "ok") {
         wanBar.style.display = "flex";
-        document.getElementById("webWanRx").textContent = "↓ " + (net.wan_rx || "0 Kbps");
-        document.getElementById("webWanTx").textContent = "↑ " + (net.wan_tx || "0 Kbps");
+        document.getElementById("webWanRx").textContent = "↓ " + (net.wan_rx || "0 KB/s");
+        document.getElementById("webWanTx").textContent = "↑ " + (net.wan_tx || "0 KB/s");
         var rxArr = net.wan_rx_history || [], txArr = net.wan_tx_history || [], tsArr = net.wan_ts_history || [];
-        var pkS = fmtMbpsPeak(Math.max.apply(null, [0].concat(rxArr, txArr)));
+        var maxPeakBps = Math.max.apply(null, [0].concat(rxArr, txArr));
+        var pkS = maxPeakBps > 0 ? ("峰值 " + fmtSpeedBytes(maxPeakBps)) : "";
         document.getElementById("webWanPeak").textContent = [net.wan_latency_ms != null ? net.wan_latency_ms + "ms" : "", pkS].filter(Boolean).join(" · ");
         document.getElementById("webWanSvg").innerHTML = buildDualWaveSVG(rxArr, txArr, wanH);
         document.getElementById("webWanAxis").innerHTML = buildWanAxisLabels(tsArr).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join("");

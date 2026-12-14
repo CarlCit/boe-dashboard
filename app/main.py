@@ -808,11 +808,12 @@ def _purge_plug_power_after(entity_id: str, cutoff_ts: int) -> None:
             logger.info("已回溯清理插座 %s 离线后的 %d 条僵尸采样点 (cutoff=%d)", ent, deleted, cutoff_i)
 
 
-def _record_wan_rate(rx_mbps: float, tx_mbps: float) -> tuple[list[float], list[float], list[str]]:
+def _record_wan_rate(rx_bps: float, tx_bps: float) -> tuple[list[float], list[float], list[str]]:
+    """记录 WAN 瞬时速率（Bytes/s），每 30 秒追加一点，最多保留近 1 小时（120 点）"""
     now = time.time()
     ts_str = datetime.now(TZ_CN).strftime("%H:%M")
-    rx_v = round(max(0.0, rx_mbps), 2)
-    tx_v = round(max(0.0, tx_mbps), 2)
+    rx_v = round(max(0.0, rx_bps), 1)
+    tx_v = round(max(0.0, tx_bps), 1)
     if len(state.wan_rx_history) < 16 or (now - state.wan_hist_ts) >= 30:
         state.wan_rx_history.append(rx_v)
         state.wan_tx_history.append(tx_v)
@@ -4651,23 +4652,6 @@ def _classify_unifi_error(attempts: list[dict[str, Any]]) -> tuple[str, str]:
     return "auth_error", f"UniFi 鉴权失败（{msgs[:90] or '请访问 /api/discover/unifi 排查'}）"
 
 
-def _format_rate_bps(bytes_per_sec: float | int | None) -> str:
-    if bytes_per_sec is None:
-        return ""
-    try:
-        bps = float(bytes_per_sec) * 8.0
-    except (TypeError, ValueError):
-        return ""
-    if bps <= 0:
-        return "0 Kbps"
-    if bps >= 1_000_000_000:
-        return f"{bps / 1_000_000_000:.2f} Gbps"
-    if bps >= 1_000_000:
-        mbps = bps / 1_000_000.0
-        return f"{mbps:.1f} Mbps" if mbps < 100 else f"{int(round(mbps))} Mbps"
-    return f"{max(1, int(round(bps / 1000.0)))} Kbps"
-
-
 def _extract_unifi_temp(dev: dict[str, Any]) -> int | None:
     """提取 UniFi 设备有效温度（°C），兼容 general_temperature 与 temperatures 数组"""
     raw = dev.get("general_temperature")
@@ -4755,10 +4739,10 @@ async def fetch_unifi() -> None:
                                     for row in rep_rows:
                                         ts_ms = int(row.get("time") or 0)
                                         hm = datetime.fromtimestamp(ts_ms / 1000.0, TZ_CN).strftime("%H:%M") if ts_ms else "--:--"
-                                        rx_mbps = round(max(0.0, float(row.get("wan-rx_bytes") or 0) * 8.0 / 300.0 / 1_000_000.0), 3)
-                                        tx_mbps = round(max(0.0, float(row.get("wan-tx_bytes") or 0) * 8.0 / 300.0 / 1_000_000.0), 3)
-                                        state.wan_rx_history.append(rx_mbps)
-                                        state.wan_tx_history.append(tx_mbps)
+                                        rx_bps = round(max(0.0, float(row.get("wan-rx_bytes") or 0) / 300.0), 1)
+                                        tx_bps = round(max(0.0, float(row.get("wan-tx_bytes") or 0) / 300.0), 1)
+                                        state.wan_rx_history.append(rx_bps)
+                                        state.wan_tx_history.append(tx_bps)
                                         state.wan_ts_history.append(hm)
                             except Exception as exc:
                                 logger.debug("UniFi 5分钟历史回填跳过: %s", exc)
@@ -4791,10 +4775,10 @@ async def fetch_unifi() -> None:
                 if sub_name == "wan":
                     if sub_item.get("rx_bytes-r") is not None:
                         wan_rx_bytes = float(sub_item.get("rx_bytes-r") or 0)
-                        wan_rx = _format_rate_bps(wan_rx_bytes)
+                        wan_rx = _format_speed_bytes(wan_rx_bytes)
                     if sub_item.get("tx_bytes-r") is not None:
                         wan_tx_bytes = float(sub_item.get("tx_bytes-r") or 0)
-                        wan_tx = _format_rate_bps(wan_tx_bytes)
+                        wan_tx = _format_speed_bytes(wan_tx_bytes)
                     if sub_item.get("wan_ip"):
                         wan_ip = str(sub_item.get("wan_ip")).strip()
                     gws = sub_item.get("gateways") or []
@@ -4824,10 +4808,10 @@ async def fetch_unifi() -> None:
                             pass
                     if not wan_rx and sub_item.get("rx_bytes-r") is not None:
                         wan_rx_bytes = float(sub_item.get("rx_bytes-r") or 0)
-                        wan_rx = _format_rate_bps(wan_rx_bytes)
+                        wan_rx = _format_speed_bytes(wan_rx_bytes)
                     if not wan_tx and sub_item.get("tx_bytes-r") is not None:
                         wan_tx_bytes = float(sub_item.get("tx_bytes-r") or 0)
-                        wan_tx = _format_rate_bps(wan_tx_bytes)
+                        wan_tx = _format_speed_bytes(wan_tx_bytes)
                 elif sub_name == "wlan":
                     wifi_clients = int(sub_item.get("num_user", 0) or 0)
                 elif sub_name == "lan":
@@ -4871,10 +4855,10 @@ async def fetch_unifi() -> None:
                 wan1 = d.get("wan1") or {}
                 if wan1.get("rx_bytes-r") is not None:
                     wan_rx_bytes = float(wan1.get("rx_bytes-r") or 0)
-                    wan_rx = _format_rate_bps(wan_rx_bytes)
+                    wan_rx = _format_speed_bytes(wan_rx_bytes)
                 if wan1.get("tx_bytes-r") is not None:
                     wan_tx_bytes = float(wan1.get("tx_bytes-r") or 0)
-                    wan_tx = _format_rate_bps(wan_tx_bytes)
+                    wan_tx = _format_speed_bytes(wan_tx_bytes)
 
             # 计算交换机 PoE 实时总供电瓦数与活跃端口数
             dev_poe = 0.0
@@ -4996,10 +4980,7 @@ async def fetch_unifi() -> None:
             wifi_clients = uap_clients_sum
         total_clients = wifi_clients + lan_clients if (wifi_clients or lan_clients) else uap_clients_sum
 
-        rx_hist, tx_hist, ts_hist = _record_wan_rate(
-            wan_rx_bytes * 8.0 / 1_000_000.0,
-            wan_tx_bytes * 8.0 / 1_000_000.0,
-        )
+        rx_hist, tx_hist, ts_hist = _record_wan_rate(wan_rx_bytes, wan_tx_bytes)
 
         devices_out.sort(key=lambda x: (x["order"], x["ip"]))
         clean_devices = [
@@ -5014,8 +4995,8 @@ async def fetch_unifi() -> None:
             "total_clients": total_clients,
             "wifi_clients": wifi_clients,
             "lan_clients": lan_clients,
-            "wan_rx": wan_rx or "0 Kbps",
-            "wan_tx": wan_tx or "0 Kbps",
+            "wan_rx": wan_rx or "0 KB/s",
+            "wan_tx": wan_tx or "0 KB/s",
             "wan_rx_history": rx_hist,
             "wan_tx_history": tx_hist,
             "wan_ts_history": ts_hist,
@@ -7373,17 +7354,6 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
     )
 
 
-def _format_mbps_str(mbps: float | None) -> str:
-    """将 Mbps 浮点速率格式化为 Kbps/Mbps 可读字符串"""
-    if mbps is None or mbps < 0:
-        return "--"
-    if mbps >= 100.0:
-        return f"{int(round(mbps))} Mbps"
-    if mbps >= 1.0:
-        return f"{mbps:.2f} Mbps" if mbps < 10.0 else f"{mbps:.1f} Mbps"
-    return f"{int(round(mbps * 1000.0))} Kbps"
-
-
 async def _post_unifi_report(
     uclient: httpx.AsyncClient,
     base_url: str,
@@ -7462,8 +7432,8 @@ async def get_wan_history(range_param: str = Query("1h", alias="range")) -> dict
 
     net = state.cache.get("network") or {}
     wan_meta = dict(net.get("wan_meta") or {})
-    wan_meta["wan_rx"] = net.get("wan_rx", "0 Kbps")
-    wan_meta["wan_tx"] = net.get("wan_tx", "0 Kbps")
+    wan_meta["wan_rx"] = net.get("wan_rx", "0 KB/s")
+    wan_meta["wan_tx"] = net.get("wan_tx", "0 KB/s")
     wan_meta["wan_latency_ms"] = net.get("wan_latency_ms")
     wan_meta["total_clients"] = net.get("total_clients", 0)
     wan_meta["wifi_clients"] = net.get("wifi_clients", 0)
@@ -7482,29 +7452,39 @@ async def get_wan_history(range_param: str = Query("1h", alias="range")) -> dict
         tx_arr = list(net.get("wan_tx_history") or state.wan_tx_history or [])
         ts_arr = list(net.get("wan_ts_history") or state.wan_ts_history or [])
         n = min(len(rx_arr), len(tx_arr), len(ts_arr))
-        series: list[dict[str, Any]] = [
-            {
-                "label": str(ts_arr[i]),
-                "rx": round(float(rx_arr[i]), 2),
-                "tx": round(float(tx_arr[i]), 2),
-            }
+        raw_pts: list[tuple[str, float, float]] = [
+            (str(ts_arr[i]), max(0.0, float(rx_arr[i])), max(0.0, float(tx_arr[i])))
             for i in range(n)
         ]
-        if series:
-            pk_rx = max(series, key=lambda x: x["rx"])
-            pk_tx = max(series, key=lambda x: x["tx"])
-            avg_rx = sum(x["rx"] for x in series) / len(series)
-            avg_tx = sum(x["tx"] for x in series) / len(series)
+        max_bps = max([max(rx_b, tx_b) for _, rx_b, tx_b in raw_pts] or [0.0])
+        use_mb = max_bps >= 1024.0 * 1024.0
+        divisor = (1024.0 * 1024.0) if use_mb else 1024.0
+        unit_lbl = "MB/s" if use_mb else "KB/s"
+        series: list[dict[str, Any]] = [
+            {
+                "label": lbl,
+                "rx": round(rx_b / divisor, 2),
+                "tx": round(tx_b / divisor, 2),
+                "rx_fmt": _format_speed_bytes(rx_b),
+                "tx_fmt": _format_speed_bytes(tx_b),
+            }
+            for lbl, rx_b, tx_b in raw_pts
+        ]
+        if raw_pts:
+            pk_rx = max(raw_pts, key=lambda x: x[1])
+            pk_tx = max(raw_pts, key=lambda x: x[2])
+            avg_rx = sum(x[1] for x in raw_pts) / len(raw_pts)
+            avg_tx = sum(x[2] for x in raw_pts) / len(raw_pts)
             lat_txt = f"延迟 {wan_meta['wan_latency_ms']} ms" if wan_meta.get("wan_latency_ms") is not None else "实时采样"
             cards = [
-                {"k": "当前速率", "v": f"↓{net.get('wan_rx', '0 Kbps')}", "s": f"↑{net.get('wan_tx', '0 Kbps')} · {lat_txt}"},
-                {"k": "1h 下载峰值", "v": _format_mbps_str(pk_rx["rx"]), "s": f"出现于 {pk_rx['label']}"},
-                {"k": "1h 上传峰值", "v": _format_mbps_str(pk_tx["tx"]), "s": f"出现于 {pk_tx['label']}"},
-                {"k": "1h 平均速率", "v": f"↓{_format_mbps_str(avg_rx)}", "s": f"↑{_format_mbps_str(avg_tx)} · {len(series)} 点"},
+                {"k": "当前速率", "v": f"↓{net.get('wan_rx', '0 KB/s')}", "s": f"↑{net.get('wan_tx', '0 KB/s')} · {lat_txt}"},
+                {"k": "1h 下载峰值", "v": _format_speed_bytes(pk_rx[1]), "s": f"出现于 {pk_rx[0]}"},
+                {"k": "1h 上传峰值", "v": _format_speed_bytes(pk_tx[2]), "s": f"出现于 {pk_tx[0]}"},
+                {"k": "1h 平均速率", "v": f"↓{_format_speed_bytes(avg_rx)}", "s": f"↑{_format_speed_bytes(avg_tx)} · {len(series)} 点"},
             ]
         else:
             cards = [
-                {"k": "当前速率", "v": f"↓{net.get('wan_rx', '0 Kbps')}", "s": f"↑{net.get('wan_tx', '0 Kbps')}"},
+                {"k": "当前速率", "v": f"↓{net.get('wan_rx', '0 KB/s')}", "s": f"↑{net.get('wan_tx', '0 KB/s')}"},
                 {"k": "1h 下载峰值", "v": "--", "s": "暂无样本"},
                 {"k": "1h 上传峰值", "v": "--", "s": "暂无样本"},
                 {"k": "1h 平均速率", "v": "--", "s": "等待采集中"},
@@ -7512,7 +7492,7 @@ async def get_wan_history(range_param: str = Query("1h", alias="range")) -> dict
         return {
             "range": rng,
             "mode": "rate",
-            "unit": "Mbps",
+            "unit": unit_lbl,
             "subtitle": "实时速率采样 (10秒/次 · 内存保留近 1 小时)",
             "summary_cards": cards,
             "series": series,
@@ -7556,8 +7536,8 @@ async def get_wan_history(range_param: str = Query("1h", alias="range")) -> dict
             "total_fmt": _format_bytes_compact(rx_b + tx_b, with_space=True) or "0 MB",
         }
         if rng == "24h":
-            item["rx_mbps"] = round(rx_b * 8.0 / 3600.0 / 1_000_000.0, 2)
-            item["tx_mbps"] = round(tx_b * 8.0 / 3600.0 / 1_000_000.0, 2)
+            item["rx_spd_fmt"] = _format_speed_bytes(rx_b / 3600.0)
+            item["tx_spd_fmt"] = _format_speed_bytes(tx_b / 3600.0)
         series_vol.append(item)
 
     sum_rx = sum(x[1] for x in raw_items)
@@ -7569,11 +7549,11 @@ async def get_wan_history(range_param: str = Query("1h", alias="range")) -> dict
         pk_lbl = pk_dt.strftime("%m-%d %H:00") if rng == "24h" else pk_dt.strftime("%m-%d")
         cnt = len(raw_items)
         if rng == "24h":
-            avg_rx_mbps = _format_mbps_str(sum_rx * 8.0 / (cnt * 3600.0) / 1_000_000.0)
-            avg_tx_mbps = _format_mbps_str(sum_tx * 8.0 / (cnt * 3600.0) / 1_000_000.0)
+            avg_rx_spd = _format_speed_bytes(sum_rx / (cnt * 3600.0))
+            avg_tx_spd = _format_speed_bytes(sum_tx / (cnt * 3600.0))
             cards = [
-                {"k": "24h 总下载", "v": _format_bytes_compact(sum_rx, True) or "0 MB", "s": f"均速 {avg_rx_mbps}"},
-                {"k": "24h 总上传", "v": _format_bytes_compact(sum_tx, True) or "0 MB", "s": f"均速 {avg_tx_mbps}"},
+                {"k": "24h 总下载", "v": _format_bytes_compact(sum_rx, True) or "0 MB", "s": f"均速 {avg_rx_spd}"},
+                {"k": "24h 总上传", "v": _format_bytes_compact(sum_tx, True) or "0 MB", "s": f"均速 {avg_tx_spd}"},
                 {"k": "峰值时段流量", "v": _format_bytes_compact(pk_item[1] + pk_item[2], True) or "0 MB", "s": f"{pk_lbl} (↓{_format_bytes_compact(pk_item[1])})"},
                 {"k": "24h 总吞吐", "v": _format_bytes_compact(sum_all, True) or "0 MB", "s": f"共 {cnt} 小时数据"},
             ]
