@@ -2689,9 +2689,27 @@
       if (ha.freq_hz) rows.push(["电网频率", ha.freq_hz]);
       if (ha.apparent_va || ha.reactive_var) rows.push(["视在 / 无功功率", [ha.apparent_va, ha.reactive_var].filter(Boolean).join(" · ")]);
       if (ha.total_ep_kwh) rows.push(["智能电表总读数", ha.total_ep_kwh]);
-      return rows.map(function (r) {
+      var html = rows.map(function (r) {
         return '<div class="modal-row"><span class="modal-rk">' + esc(r[0]) + '</span><span class="modal-rv">' + esc(r[1]) + '</span></div>';
       }).join("");
+      var espSegs = [];
+      if (ha.meter_chip_temp) {
+        var tc = ha.meter_chip_temp_level === "danger"
+          ? "color:var(--status-err);font-weight:700;"
+          : (ha.meter_chip_temp_level === "warn" ? "color:var(--status-warn);" : "");
+        espSegs.push('<span' + (tc ? ' style="' + tc + '"' : '') + '>芯片 ' + esc(ha.meter_chip_temp) + '</span>');
+      }
+      if (ha.meter_wifi_signal) {
+        var wc = ha.meter_wifi_level === "warn" ? "color:var(--status-warn);" : "";
+        espSegs.push('<span' + (wc ? ' style="' + wc + '"' : '') + '>WiFi ' + esc(ha.meter_wifi_signal) + '</span>');
+      }
+      if (ha.meter_uptime) {
+        espSegs.push('<span>' + esc(ha.meter_uptime) + '</span>');
+      }
+      if (espSegs.length) {
+        html += '<div class="modal-row"><span class="modal-rk">电表采集模块 (ESP32-C3)</span><span class="modal-rv">' + espSegs.join(' <span style="opacity:.45;">·</span> ') + '</span></div>';
+      }
+      return html;
     }
 
     function renderPowerModalBody(d) {

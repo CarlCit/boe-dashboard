@@ -92,6 +92,9 @@ home_assistant:
   apparent_power_entity: ""                       # 可选：视在功率 (VA)
   reactive_power_entity: ""                       # 可选：无功功率 (var)
   total_ep_entity: ""                             # 可选：电表总读数 (kWh)
+  meter_chip_temp_entity: ""                      # 可选：ESP32 电表模块芯片温度 (°C)
+  meter_wifi_entity: ""                           # 可选：ESP32 电表模块 WiFi 信号 (dBm)
+  meter_uptime_entity: ""                         # 可选：ESP32 电表模块运行时长 (s/min/h/d)
   weather_entity: ""                              # 留空则自动使用 Open-Meteo（含体感+紫外线+未来3天）
   devices:
     - name: "室内空气"

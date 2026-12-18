@@ -667,6 +667,13 @@ class DashboardState:
                 "energy_today_kwh": "--",
                 "month_short": "",
                 "year_charge_short": "",
+                "meter_chip_temp": "",
+                "meter_chip_temp_c": None,
+                "meter_chip_temp_level": "normal",
+                "meter_wifi_signal": "",
+                "meter_wifi_dbm": None,
+                "meter_wifi_level": "normal",
+                "meter_uptime": "",
                 "devices": [],
             },
             "servers": {"status": "pending", "items": []},
@@ -2156,6 +2163,45 @@ def _apply_qnap_ha_to_servers() -> None:
             srv["qts_drive_temps"] = qm["drive_temps"]
 
 
+def _format_meter_uptime(st: dict[str, Any] | None) -> str:
+    """将 HA 电表采集模块 uptime 实体（兼容 s/min/h/d 及 timestamp）格式化为易读运行时长"""
+    if not isinstance(st, dict):
+        return ""
+    raw_state = st.get("state")
+    if raw_state in (None, "", "unavailable", "unknown"):
+        return ""
+    attrs = st.get("attributes") or {}
+    unit = str(attrs.get("unit_of_measurement") or "s").strip().lower()
+    sec: float | None = None
+
+    if attrs.get("device_class") == "timestamp":
+        boot_ts = _parse_iso_ts(raw_state)
+        if boot_ts is not None:
+            sec = max(0.0, time.time() - boot_ts)
+    else:
+        try:
+            val = float(raw_state)
+        except (TypeError, ValueError):
+            return ""
+        if unit in ("d", "day", "days"):
+            sec = val * 86400.0
+        elif unit in ("h", "hr", "hrs", "hour", "hours"):
+            sec = val * 3600.0
+        elif unit in ("min", "mins", "minute", "minutes"):
+            sec = val * 60.0
+        else:
+            sec = val
+
+    if sec is None or sec < 0:
+        return ""
+    sec_i = int(round(sec))
+    if sec_i >= 86400:
+        return f"运行 {sec_i // 86400} 天"
+    if sec_i >= 3600:
+        return f"运行 {sec_i // 3600} 小时"
+    return f"运行 {max(1, sec_i // 60)} 分钟"
+
+
 async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
     ha_cfg = state.config.get("home_assistant", {}) or {}
     base_url = str(ha_cfg.get("url", "")).rstrip("/")
@@ -2248,7 +2294,30 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         apparent_ent = str(ha_cfg.get("apparent_power_entity", "")).strip()
         reactive_ent = str(ha_cfg.get("reactive_power_entity", "")).strip()
         total_ep_ent = str(ha_cfg.get("total_ep_entity", "")).strip()
+        meter_chip_temp_ent = str(ha_cfg.get("meter_chip_temp_entity", "")).strip()
+        meter_wifi_ent = str(ha_cfg.get("meter_wifi_entity", "")).strip()
+        meter_uptime_ent = str(ha_cfg.get("meter_uptime_entity", "")).strip()
         energy_label = str(ha_cfg.get("energy_label", "昨日用电")).strip() or "昨日用电"
+
+        async def _resolve_meter_diag_state(
+            explicit_id: str,
+            fallback_ids: tuple[str, ...],
+            suffix: str,
+        ) -> dict[str, Any] | None:
+            if explicit_id:
+                return await get_state(explicit_id)
+            if states_map is not None:
+                for fid in fallback_ids:
+                    if fid in states_map:
+                        return states_map[fid]
+                for eid, st_obj in states_map.items():
+                    if (
+                        eid.startswith("sensor.")
+                        and eid.endswith(suffix)
+                        and ("dian_biao" in eid or "esp32" in eid)
+                    ):
+                        return st_obj
+            return None
 
         (
             power_raw,
@@ -2267,6 +2336,9 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             apparent_raw,
             reactive_raw,
             total_ep_raw,
+            meter_chip_temp_raw,
+            meter_wifi_raw,
+            meter_uptime_raw,
         ) = await asyncio.gather(
             get_state(power_ent),
             get_state(voltage_ent),
@@ -2284,6 +2356,21 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             get_state(apparent_ent),
             get_state(reactive_ent),
             get_state(total_ep_ent),
+            _resolve_meter_diag_state(
+                meter_chip_temp_ent,
+                ("sensor.ke_ting_zhi_neng_dian_biao_chip_temperature", "sensor.esp32_c3_chip_temperature"),
+                "_chip_temperature",
+            ),
+            _resolve_meter_diag_state(
+                meter_wifi_ent,
+                ("sensor.ke_ting_zhi_neng_dian_biao_wifi_signal", "sensor.esp32_c3_wifi_signal"),
+                "_wifi_signal",
+            ),
+            _resolve_meter_diag_state(
+                meter_uptime_ent,
+                ("sensor.ke_ting_zhi_neng_dian_biao_uptime", "sensor.esp32_c3_uptime"),
+                "_uptime",
+            ),
         )
 
         ha_reachable = (states_map is not None) or any(
@@ -2435,6 +2522,34 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         apparent_va = _fmt_num_unit(apparent_raw, ".0f", " VA")
         reactive_var = _fmt_num_unit(reactive_raw, ".0f", " var")
         total_ep_kwh = _fmt_num_unit(total_ep_raw, ".1f", " kWh")
+
+        meter_chip_temp = ""
+        meter_chip_temp_c: float | None = None
+        meter_chip_temp_level = "normal"
+        if _valid(meter_chip_temp_raw):
+            try:
+                meter_chip_temp_c = round(float(meter_chip_temp_raw["state"]), 1)
+                meter_chip_temp = f"{meter_chip_temp_c:.1f}°C"
+                if meter_chip_temp_c >= 75:
+                    meter_chip_temp_level = "danger"
+                elif meter_chip_temp_c >= 65:
+                    meter_chip_temp_level = "warn"
+            except (TypeError, ValueError):
+                pass
+
+        meter_wifi_signal = ""
+        meter_wifi_dbm: int | None = None
+        meter_wifi_level = "normal"
+        if _valid(meter_wifi_raw):
+            try:
+                meter_wifi_dbm = int(round(float(meter_wifi_raw["state"])))
+                meter_wifi_signal = f"{meter_wifi_dbm} dBm"
+                if meter_wifi_dbm <= -80:
+                    meter_wifi_level = "warn"
+            except (TypeError, ValueError):
+                pass
+
+        meter_uptime = _format_meter_uptime(meter_uptime_raw) if _valid(meter_uptime_raw) else ""
 
         # 计算「真·今日实时用电」与「真·昨日用电」：基于 total_ep_entity 每日 00:00 HA 历史基准
         today_live_kwh = ""
@@ -3379,6 +3494,13 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "apparent_va": apparent_va,
             "reactive_var": reactive_var,
             "total_ep_kwh": total_ep_kwh,
+            "meter_chip_temp": meter_chip_temp,
+            "meter_chip_temp_c": meter_chip_temp_c,
+            "meter_chip_temp_level": meter_chip_temp_level,
+            "meter_wifi_signal": meter_wifi_signal,
+            "meter_wifi_dbm": meter_wifi_dbm,
+            "meter_wifi_level": meter_wifi_level,
+            "meter_uptime": meter_uptime,
             "devices": devices_out,
         }
 
