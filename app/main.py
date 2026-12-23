@@ -94,30 +94,6 @@ def _init_history_db() -> None:
             )
             conn.execute(
                 """
-                CREATE TABLE IF NOT EXISTS power_samples (
-                    ts INTEGER PRIMARY KEY,
-                    watts INTEGER NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS plug_power_samples (
-                    entity TEXT NOT NULL,
-                    ts INTEGER NOT NULL,
-                    watts REAL NOT NULL,
-                    PRIMARY KEY (entity, ts)
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_plug_power_ent_ts
-                    ON plug_power_samples (entity, ts)
-                """
-            )
-            conn.execute(
-                """
                 CREATE TABLE IF NOT EXISTS plug_energy_daily (
                     entity TEXT NOT NULL,
                     day TEXT NOT NULL,
@@ -137,62 +113,142 @@ def _init_history_db() -> None:
                 )
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS home_monthly_bills (
+                    ym TEXT PRIMARY KEY,
+                    kwh REAL NOT NULL,
+                    cost REAL,
+                    source TEXT NOT NULL DEFAULT 'state_grid',
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                )
+                """
+            )
     except Exception as exc:
         logger.warning("初始化监控历史库失败: %s: %s", type(exc).__name__, exc)
 
 
-def _record_power_samples_db(rows: list[tuple[int, int]]) -> None:
-    if not rows:
-        return
-    try:
-        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
-            conn.executemany(
-                "INSERT OR REPLACE INTO power_samples (ts, watts) VALUES (?, ?)",
-                rows,
-            )
-    except Exception as exc:
-        logger.warning("写入功率历史库失败: %s: %s", type(exc).__name__, exc)
-
-
-def _record_plug_power_samples_db(rows: list[tuple[str, int, float]]) -> None:
-    if not rows:
-        return
-    try:
-        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
-            conn.executemany(
-                "INSERT OR REPLACE INTO plug_power_samples (entity, ts, watts) VALUES (?, ?, ?)",
-                rows,
-            )
-    except Exception as exc:
-        logger.warning("写入插座功率历史库失败: %s: %s", type(exc).__name__, exc)
-
-
-def _purge_plug_power_after_db(entity_id: str, cutoff_ts: int) -> int | None:
-    """回溯清理指定插座在最后一次真实上报时间之后写入的僵尸采样点；异常时返回 None 以便后续重试"""
-    ent = str(entity_id or "").strip()
-    if not ent or cutoff_ts <= 0:
-        return 0
-    try:
-        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
-            cur = conn.execute(
-                "DELETE FROM plug_power_samples WHERE entity = ? AND ts > ?",
-                (ent, int(cutoff_ts)),
-            )
-            return int(cur.rowcount or 0)
-    except Exception as exc:
-        logger.warning("回溯清理插座僵尸采样点失败: %s: %s", type(exc).__name__, exc)
+def _normalize_ym_str(raw: Any) -> str | None:
+    """将各种国网月份格式（2026-11 / 202611 / 2026/11 / 2026年11月 / 2026-11-01）统一转为 YYYY-MM"""
+    if raw is None:
         return None
+    s = str(raw).strip()
+    if not s:
+        return None
+    m_cn = re.search(r"(20\d{2})\s*年\s*(\d{1,2})\s*月", s)
+    if m_cn:
+        y, mo = int(m_cn.group(1)), int(m_cn.group(2))
+        if 1 <= mo <= 12:
+            return f"{y:04d}-{mo:02d}"
+    m_sep = re.match(r"^(20\d{2})[-/.](\d{1,2})(?:[-/.]\d{1,2})?", s)
+    if m_sep:
+        y, mo = int(m_sep.group(1)), int(m_sep.group(2))
+        if 1 <= mo <= 12:
+            return f"{y:04d}-{mo:02d}"
+    m_compact = re.match(r"^(20\d{2})(\d{2})(?:\d{2})?$", s)
+    if m_compact:
+        y, mo = int(m_compact.group(1)), int(m_compact.group(2))
+        if 1 <= mo <= 12:
+            return f"{y:04d}-{mo:02d}"
+    return None
 
 
-def _prune_old_power_samples(keep_days: int = 7) -> None:
-    # 注意：plug_energy_daily 与 plug_energy_meta 为永久按日归档表，绝不在此清理
-    cutoff = int(time.time()) - keep_days * 86400
+def _extract_state_grid_bills_from_attrs(
+    st_obj: dict[str, Any] | None,
+) -> dict[str, tuple[float, float | None]]:
+    """从国网 HA 实体 attributes 中尽力提取历史月账单 {ym: (kwh, cost)}"""
+    out: dict[str, tuple[float, float | None]] = {}
+    if not isinstance(st_obj, dict):
+        return out
+    attrs = st_obj.get("attributes")
+    if not isinstance(attrs, dict):
+        return out
+
+    list_keys = ("month_list", "monthly_bills", "bills", "history", "data", "months")
+    ym_keys = ("month", "bill_month", "ym", "date", "month_date", "end_date", "label")
+    kwh_keys = ("usage", "kwh", "ele_num", "pq", "value", "month_ele_num", "total_usage")
+    cost_keys = ("charge", "cost", "fee", "amount", "money", "month_ele_cost", "total_charge")
+
+    for lk in list_keys:
+        raw_list = attrs.get(lk)
+        if not isinstance(raw_list, list):
+            continue
+        for item in raw_list:
+            if not isinstance(item, dict):
+                continue
+            ym: str | None = None
+            for yk in ym_keys:
+                ym = _normalize_ym_str(item.get(yk))
+                if ym:
+                    break
+            if not ym:
+                continue
+            kwh_val: float | None = None
+            for kk in kwh_keys:
+                if item.get(kk) not in (None, "", "unavailable", "unknown"):
+                    try:
+                        v = float(item[kk])
+                        if 0 <= v <= 100000:
+                            kwh_val = round(v, 2)
+                            break
+                    except (TypeError, ValueError):
+                        pass
+            if kwh_val is None:
+                continue
+            cost_val: float | None = None
+            for ck in cost_keys:
+                if item.get(ck) not in (None, "", "unavailable", "unknown"):
+                    try:
+                        cv = float(item[ck])
+                        if 0 <= cv <= 100000:
+                            cost_val = round(cv, 2)
+                            break
+                    except (TypeError, ValueError):
+                        pass
+            prev = out.get(ym)
+            if prev is None or (prev[1] is None and cost_val is not None):
+                out[ym] = (kwh_val, cost_val)
+    return out
+
+
+def _record_state_grid_monthly_bills(bills: dict[str, tuple[float, float | None]]) -> None:
+    if not bills:
+        return
+    now_i = int(time.time())
+    rows = [(ym, round(float(kwh), 2), round(float(cost), 2) if cost is not None else None, now_i) for ym, (kwh, cost) in bills.items()]
     try:
         with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
-            conn.execute("DELETE FROM power_samples WHERE ts < ?", (cutoff,))
-            conn.execute("DELETE FROM plug_power_samples WHERE ts < ?", (cutoff,))
-    except Exception:
-        pass
+            conn.executemany(
+                """
+                INSERT INTO home_monthly_bills (ym, kwh, cost, source, updated_at)
+                VALUES (?, ?, ?, 'state_grid', ?)
+                ON CONFLICT(ym) DO UPDATE SET
+                    kwh = excluded.kwh,
+                    cost = COALESCE(excluded.cost, home_monthly_bills.cost),
+                    updated_at = excluded.updated_at
+                """,
+                rows,
+            )
+    except Exception as exc:
+        logger.warning("写入国网月账单失败: %s: %s", type(exc).__name__, exc)
+
+
+def _load_home_monthly_bills() -> dict[str, tuple[float, float | None]]:
+    out: dict[str, tuple[float, float | None]] = {}
+    if not HISTORY_DB_PATH.is_file():
+        return out
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            for r_ym, r_kwh, r_cost in conn.execute(
+                "SELECT ym, kwh, cost FROM home_monthly_bills ORDER BY ym ASC"
+            ).fetchall():
+                out[str(r_ym)] = (
+                    max(0.0, float(r_kwh or 0.0)),
+                    round(float(r_cost), 2) if r_cost is not None else None,
+                )
+    except Exception as exc:
+        logger.warning("读取国网月账单失败: %s: %s", type(exc).__name__, exc)
+    return out
 
 
 def _to_cn_dt(now_dt: datetime | None = None) -> datetime:
@@ -338,25 +394,8 @@ def _record_plug_energy_reading(
 
 
 def _hydrate_power_history() -> tuple[deque[tuple[int, int]], float]:
-    """启动时从 SQLite 恢复最近 1 小时精确功率采样点（10s 精度最多 ~360 点）"""
-    q: deque[tuple[int, int]] = deque(maxlen=420)
-    last_ts = 0.0
-    try:
-        if not HISTORY_DB_PATH.is_file():
-            return q, last_ts
-        cutoff = int(time.time()) - 3600
-        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
-            rows = conn.execute(
-                "SELECT ts, watts FROM power_samples WHERE ts >= ? ORDER BY ts ASC",
-                (cutoff,),
-            ).fetchall()
-        for ts_v, w_v in rows[-420:]:
-            q.append((int(ts_v), int(w_v)))
-        if q:
-            last_ts = float(q[-1][0])
-    except Exception as exc:
-        logger.warning("恢复功率历史失败: %s: %s", type(exc).__name__, exc)
-    return q, last_ts
+    """已移除本地 power_samples 双写表；启动后由 HA /api/history/period 自动预热近 1 小时内存曲线"""
+    return deque(maxlen=420), 0.0
 
 
 def _record_probe_samples(rows: list[tuple[str, str, int, int, int, str]]) -> None:
@@ -574,10 +613,13 @@ class DashboardState:
         self.plug_zero_since: dict[str, float] = {}
         self.plug_stale_purged: dict[str, int] = {}
         self.plug_backfilled: set[tuple[str, str]] = set()
+        self.ha_power_history_cache: dict[str, tuple[float, list[tuple[int, int]]]] = {}
+        self.ha_plug_history_cache: dict[tuple[str, str], tuple[float, list[tuple[int, float]]]] = {}
         self.plug_energy_backfilled: set[str] = set()
         self.plug_energy_backfill_retry_after: dict[str, float] = {}
         self.plug_energy_backfill_locks: dict[str, asyncio.Lock] = {}
         self.plug_energy_summary_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self.home_bills_sig: tuple[tuple[str, float, float | None], ...] = ()
         self.plug_energy_startup_task_started: bool = False
         self.climate_unavail_since: dict[str, float] = {}
         self.wan_rx_history: deque[float] = deque(maxlen=120)
@@ -796,11 +838,10 @@ def _build_power_spark_points(
 def _record_power_point(val: int) -> list[int]:
     now = time.time()
     now_i = int(now)
-    # 10 秒精度写入 SQLite（保留 7 天）并维持内存近 1 小时精确窗口
+    # 仅维持内存近 75 分钟精确窗口（不再双写 SQLite；长窗曲线直读 HA recorder + 60s 缓存）
     if not state.power_history or (now - state.power_hist_ts) >= 9.0:
         state.power_history.append((now_i, val))
         state.power_hist_ts = now
-        _record_power_samples_db([(now_i, val)])
     else:
         last_ts = state.power_history[-1][0]
         state.power_history[-1] = (last_ts, val)
@@ -826,7 +867,6 @@ def _record_plug_power_point(entity_id: str, val: float) -> None:
     if not q or (now - last_ts) >= 9.0:
         q.append((now_i, w_val))
         state.plug_power_hist_ts[ent] = now
-        _record_plug_power_samples_db([(ent, now_i, w_val)])
     else:
         q[-1] = (q[-1][0], w_val)
     mem_cutoff = now_i - 4500
@@ -835,14 +875,13 @@ def _record_plug_power_point(entity_id: str, val: float) -> None:
 
 
 def _purge_plug_power_after(entity_id: str, cutoff_ts: int) -> None:
-    """插座判定离线后，按 cutoff_ts 一次性回溯清理 SQLite 与内存中的僵尸采样点"""
+    """插座判定离线后，按 cutoff_ts 清理内存中的僵尸采样点（不再双写 SQLite）"""
     ent = str(entity_id or "").strip()
     if not ent or cutoff_ts <= 0:
         return
     cutoff_i = int(cutoff_ts)
     if state.plug_stale_purged.get(ent) == cutoff_i:
         return
-    deleted = _purge_plug_power_after_db(ent, cutoff_i)
     q = state.plug_power_history.get(ent)
     if q is not None:
         cleaned = [(t, w) for t, w in q if t <= cutoff_i]
@@ -851,10 +890,7 @@ def _purge_plug_power_after(entity_id: str, cutoff_ts: int) -> None:
             state.plug_power_hist_ts[ent] = float(cleaned[-1][0])
         else:
             state.plug_power_hist_ts.pop(ent, None)
-    if deleted is not None:
-        state.plug_stale_purged[ent] = cutoff_i
-        if deleted > 0:
-            logger.info("已回溯清理插座 %s 离线后的 %d 条僵尸采样点 (cutoff=%d)", ent, deleted, cutoff_i)
+    state.plug_stale_purged[ent] = cutoff_i
 
 
 def _record_wan_rate(rx_bps: float, tx_bps: float) -> tuple[list[float], list[float], list[str]]:
@@ -1128,7 +1164,6 @@ async def fetch_services(client: httpx.AsyncClient) -> None:
         _record_probe_samples(db_rows_to_save)
     if time.time() - state.history_last_prune > 3600:
         _prune_old_probe_samples(35)
-        _prune_old_power_samples(7)
         state.history_last_prune = time.time()
 
     if items:
@@ -2466,7 +2501,6 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             merged: dict[int, int] = {t: w for t, w in state.power_history}
                             for t, w in bf_rows:
                                 merged.setdefault(t, w)
-                            _record_power_samples_db(bf_rows)
                             ordered = sorted(merged.items(), key=lambda x: x[0])[-420:]
                             state.power_history = deque(ordered, maxlen=420)
                             if ordered:
@@ -2571,6 +2605,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         month_usage_num = _parse_valid_float(month_u_raw)
         prev_month_usage_num = _parse_valid_float(prev_month_u_raw)
         year_usage_num = _parse_valid_float(year_u_raw)
+        month_charge_num = _parse_valid_float(month_raw)
+        year_charge_num = _parse_valid_float(year_c_raw)
         pf_val = _fmt_num_unit(pf_raw, ".3f", "")
         freq_hz = _fmt_num_unit(freq_raw, ".2f", " Hz")
         apparent_va = _fmt_num_unit(apparent_raw, ".0f", " VA")
@@ -2608,6 +2644,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         # 计算「真·今日实时用电」与「真·昨日用电」：基于 total_ep_entity 每日 00:00 HA 历史基准
         today_live_kwh = ""
         today_live_cost = ""
+        today_live_kwh_num: float | None = None
         yesterday_live_kwh = ""
         yesterday_live_cost = ""
         unit_price = 0.60
@@ -2628,6 +2665,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         if total_ep_ent and _valid(total_ep_raw):
             try:
                 cur_ep = float(total_ep_raw["state"])
+                _record_plug_energy_reading(total_ep_ent, cur_ep)
                 now_cn = datetime.now(TZ_CN)
                 today_key = now_cn.strftime("%Y-%m-%d")
                 yesterday_key = (now_cn - timedelta(days=1)).strftime("%Y-%m-%d")
@@ -2674,6 +2712,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
 
                 base_ep = state.ep_midnight_baseline.get(today_key, cur_ep)
                 diff_kwh = max(0.0, cur_ep - base_ep)
+                today_live_kwh_num = round(diff_kwh, 2)
                 today_live_kwh = f"{diff_kwh:.2f} 度"
                 today_live_cost = f"¥{diff_kwh * unit_price:.2f}"
 
@@ -3540,6 +3579,36 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                 }
             )
 
+        # 尽力提取国网月账单历史属性 + 当期上结算月，签名变化时才写入 SQLite
+        try:
+            sg_bills_batch: dict[str, tuple[float, float | None]] = {}
+            for sg_st in (prev_month_u_raw, month_raw, month_u_raw, year_u_raw):
+                extracted = _extract_state_grid_bills_from_attrs(sg_st)
+                for b_ym, b_pair in extracted.items():
+                    prev_b = sg_bills_batch.get(b_ym)
+                    if prev_b is None or (prev_b[1] is None and b_pair[1] is not None):
+                        sg_bills_batch[b_ym] = b_pair
+            if prev_month_usage_num is not None and prev_month_usage_num > 0:
+                settled_ym: str | None = None
+                for st_cand in (prev_month_u_raw, month_raw):
+                    attrs_cand = (st_cand or {}).get("attributes") or {}
+                    for m_key in ("latest_month", "bill_month", "month", "date", "month_date"):
+                        settled_ym = _normalize_ym_str(attrs_cand.get(m_key))
+                        if settled_ym:
+                            break
+                    if settled_ym:
+                        break
+                if not settled_ym:
+                    settled_ym = _prev_month_ym(datetime.now(TZ_CN))
+                sg_bills_batch[settled_ym] = (round(prev_month_usage_num, 2), round(month_charge_num, 2) if month_charge_num is not None else None)
+            if sg_bills_batch:
+                sig = tuple(sorted((ym, round(k, 2), round(c, 2) if c is not None else None) for ym, (k, c) in sg_bills_batch.items()))
+                if sig != state.home_bills_sig:
+                    _record_state_grid_monthly_bills(sg_bills_batch)
+                    state.home_bills_sig = sig
+        except Exception as exc:
+            logger.debug("提取国网月账单失败: %s", exc)
+
         state.cache["home_assistant"] = {
             "status": "ok",
             "power_w": power_val,
@@ -3548,6 +3617,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "current_a": current_a,
             "today_cost": today_cost,
             "today_live_kwh": today_live_kwh,
+            "today_live_kwh_num": today_live_kwh_num,
             "today_live_cost": today_live_cost,
             "yesterday_live_kwh": yesterday_live_kwh,
             "yesterday_live_cost": yesterday_live_cost,
@@ -3566,6 +3636,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "month_usage_num": month_usage_num,
             "prev_month_usage_num": prev_month_usage_num,
             "year_usage_num": year_usage_num,
+            "month_charge_num": month_charge_num,
+            "year_charge_num": year_charge_num,
             "month_short": month_short,
             "year_charge_short": year_charge_short,
             "pf": pf_val,
@@ -7309,21 +7381,63 @@ async def get_power_history(range: str = "1h") -> dict[str, Any]:
 
     raw_rows: list[tuple[int, int]] = []
     earliest_ts = 0
-    try:
-        if HISTORY_DB_PATH.is_file():
-            with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
-                raw_rows = [
-                    (int(r[0]), int(r[1]))
-                    for r in conn.execute(
-                        "SELECT ts, watts FROM power_samples WHERE ts >= ? ORDER BY ts ASC",
-                        (since_ts,),
-                    ).fetchall()
-                ]
-                er = conn.execute("SELECT MIN(ts) FROM power_samples").fetchone()
-                if er and er[0]:
-                    earliest_ts = int(er[0])
-    except Exception as exc:
-        logger.warning("读取功率历史库失败: %s", exc)
+    ha_cfg = state.config.get("home_assistant", {}) or {}
+    power_ent = str(ha_cfg.get("power_entity", "")).strip()
+    now_mono = time.monotonic()
+    cached_entry = state.ha_power_history_cache.get(rng)
+    if cached_entry and (now_mono - cached_entry[0]) < 60.0:
+        raw_rows = [(t, w) for t, w in cached_entry[1] if t >= since_ts]
+        if raw_rows:
+            earliest_ts = raw_rows[0][0]
+    elif power_ent:
+        base_url = str(ha_cfg.get("url", "")).rstrip("/")
+        token = str(ha_cfg.get("token", "")).strip()
+        if base_url and token:
+            start_iso = datetime.fromtimestamp(since_ts, tz=TZ_CN).isoformat(timespec="seconds")
+            client = state.http_client
+            close_after = False
+            if client is None:
+                client = httpx.AsyncClient(timeout=8.0)
+                close_after = True
+            try:
+                resp = await client.get(
+                    f"{base_url}/api/history/period/{start_iso}",
+                    params={
+                        "filter_entity_id": power_ent,
+                        "minimal_responses": "1",
+                        "no_attributes": "1",
+                    },
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                    timeout=8.0,
+                )
+                if resp.status_code == 200:
+                    arr = resp.json() or []
+                    if arr and isinstance(arr[0], list):
+                        parsed_rows: list[tuple[int, int]] = []
+                        for pt in arr[0]:
+                            if not isinstance(pt, dict):
+                                continue
+                            st_s = pt.get("state")
+                            lu_s = pt.get("last_updated") or pt.get("last_changed")
+                            if st_s in (None, "", "unavailable", "unknown") or not lu_s:
+                                continue
+                            try:
+                                w_i = int(round(float(st_s)))
+                                ts_i = int(datetime.fromisoformat(str(lu_s).replace("Z", "+00:00")).timestamp())
+                                if since_ts - 600 <= ts_i <= now_i + 60:
+                                    parsed_rows.append((ts_i, w_i))
+                            except (TypeError, ValueError):
+                                continue
+                        parsed_rows.sort(key=lambda x: x[0])
+                        state.ha_power_history_cache[rng] = (now_mono, parsed_rows)
+                        raw_rows = [(t, w) for t, w in parsed_rows if t >= since_ts]
+                        if raw_rows:
+                            earliest_ts = raw_rows[0][0]
+            except Exception as exc:
+                logger.warning("读取 HA 功率历史失败(%s): %s", rng, exc)
+            finally:
+                if close_after:
+                    await client.aclose()
 
     if not raw_rows and state.power_history:
         raw_rows = [(t, w) for t, w in state.power_history if t >= since_ts]
@@ -7996,13 +8110,16 @@ async def _ensure_plug_energy_backfilled(energy_entity: str) -> None:
 
 
 async def _startup_backfill_all_plug_energy() -> None:
-    """后台顺序回填所有已配置 energy_entity 的插座，绝不阻塞首屏启动与 10s 主循环"""
+    """后台顺序回填所有已配置 energy_entity 的插座与全屋 ESP32 总电表，绝不阻塞首屏启动与 10s 主循环"""
     try:
         configs = _list_plug_energy_configs()
         for _, _, energy_ent in configs:
             await _ensure_plug_energy_backfilled(energy_ent)
+        total_ep_ent = str((state.config.get("home_assistant") or {}).get("total_ep_entity", "")).strip()
+        if total_ep_ent:
+            await _ensure_plug_energy_backfilled(total_ep_ent)
     except Exception as exc:
-        logger.warning("启动回填插座电量任务异常: %s", exc)
+        logger.warning("启动回填电量历史任务异常: %s", exc)
 
 
 async def _backfill_plug_power_from_ha(
@@ -8069,8 +8186,7 @@ async def _backfill_plug_power_from_ha(
                     except (TypeError, ValueError):
                         continue
         if bf_rows:
-            _record_plug_power_samples_db(bf_rows)
-            # 若回填包含近 1 小时数据，同步补充内存缓存
+            # 仅更新近 1 小时内存缓存（不再双写 SQLite plug_power_samples）
             mem_cutoff = now_i - 4500
             recent = [(t, w) for t, w in out_pairs if t >= mem_cutoff]
             if recent:
@@ -8232,29 +8348,6 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
     now_i = int(time.time())
     since_ts = now_i - range_sec
 
-    def _load_db_rows() -> tuple[list[tuple[int, float]], int]:
-        rows_out: list[tuple[int, float]] = []
-        min_ts = 0
-        try:
-            if HISTORY_DB_PATH.is_file():
-                with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
-                    rows_out = [
-                        (int(r[0]), float(r[1]))
-                        for r in conn.execute(
-                            "SELECT ts, watts FROM plug_power_samples WHERE entity = ? AND ts >= ? ORDER BY ts ASC",
-                            (entity_id, since_ts),
-                        ).fetchall()
-                    ]
-                    er = conn.execute(
-                        "SELECT MIN(ts) FROM plug_power_samples WHERE entity = ?",
-                        (entity_id,),
-                    ).fetchone()
-                    if er and er[0]:
-                        min_ts = int(er[0])
-        except Exception as exc:
-            logger.warning("读取插座功率历史库失败: %s", exc)
-        return rows_out, min_ts
-
     # 先获取当前实时功率与离线态（来自最新 HA 缓存，兼容 type=plug 及 type=plugs 子项）
     cur_w: float | None = None
     is_offline = False
@@ -8286,40 +8379,31 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
                 break
 
     max_valid_ts = (last_reported_ts + 60) if (is_offline and last_reported_ts) else None
-    raw_rows, earliest_ts = _load_db_rows()
-    if max_valid_ts is not None:
-        raw_rows = [(t, w) for t, w in raw_rows if t <= max_valid_ts]
-
-    # 若本地数据在目标时间窗内覆盖不足且尚未回填过该区间，尝试从 HA recorder 回填真实历史
-    # 若插座已确认离线且最后真实上报早于本时间窗起点，则跳过回填以防 HA 结转初始状态伪造假点
-    bf_key = (entity_id, rng)
-    can_backfill_window = max_valid_ts is None or max_valid_ts >= since_ts
-    need_backfill = (
-        can_backfill_window
-        and bf_key not in state.plug_backfilled
-        and (
-            len(raw_rows) < 8
-            or (raw_rows and raw_rows[0][0] > since_ts + int(range_sec * 0.25))
-        )
-    )
-    if need_backfill:
-        state.plug_backfilled.add(bf_key)
+    raw_rows: list[tuple[int, float]] = []
+    earliest_ts = 0
+    cache_key = (entity_id, rng)
+    now_mono = time.monotonic()
+    can_query_ha = max_valid_ts is None or max_valid_ts >= since_ts
+    cached_plug = state.ha_plug_history_cache.get(cache_key)
+    if cached_plug and (now_mono - cached_plug[0]) < 60.0:
+        raw_rows = [
+            (t, w)
+            for t, w in cached_plug[1]
+            if t >= since_ts and (max_valid_ts is None or t <= max_valid_ts)
+        ]
+        if raw_rows:
+            earliest_ts = raw_rows[0][0]
+    elif can_query_ha:
         bf_pairs = await _backfill_plug_power_from_ha(entity_id, range_sec, max_ts=max_valid_ts)
-        if bf_pairs:
-            raw_rows, earliest_ts = _load_db_rows()
-            if max_valid_ts is not None:
-                raw_rows = [(t, w) for t, w in raw_rows if t <= max_valid_ts]
-            if not raw_rows:
-                raw_rows = sorted(
-                    [
-                        (t, w)
-                        for t, w in bf_pairs
-                        if t >= since_ts and (max_valid_ts is None or t <= max_valid_ts)
-                    ],
-                    key=lambda x: x[0],
-                )
-                if raw_rows:
-                    earliest_ts = raw_rows[0][0]
+        bf_pairs_sorted = sorted(bf_pairs, key=lambda x: x[0])
+        state.ha_plug_history_cache[cache_key] = (now_mono, bf_pairs_sorted)
+        raw_rows = [
+            (t, w)
+            for t, w in bf_pairs_sorted
+            if t >= since_ts and (max_valid_ts is None or t <= max_valid_ts)
+        ]
+        if raw_rows:
+            earliest_ts = raw_rows[0][0]
 
     mem_q = state.plug_power_history.get(entity_id)
     if not raw_rows and mem_q:
@@ -8466,6 +8550,246 @@ async def get_plug_energy_history(
         "range_summary": {
             "total_kwh": total_kwh,
             "total_cost": round(total_kwh * unit_price, 2),
+            "active_buckets": len(active_items),
+        },
+        "series": series,
+    }
+
+
+@app.get("/api/power_energy_history")
+async def get_power_energy_history(
+    range_key: str = Query("30d", alias="range"),
+) -> dict[str, Any]:
+    """查询全屋按日（近 30 天 ESP32）/ 按月（近 12 月 ESP32 + 国网官方账单双轨融合）用电量历史"""
+    rng = str(range_key or "30d").strip().lower()
+    if rng not in ("30d", "12m"):
+        rng = "30d"
+
+    total_ep_ent = str((state.config.get("home_assistant") or {}).get("total_ep_entity", "")).strip()
+    if total_ep_ent and total_ep_ent not in state.plug_energy_backfilled:
+        await _ensure_plug_energy_backfilled(total_ep_ent)
+
+    day_rows = _load_plug_energy_daily_rows(total_ep_ent) if total_ep_ent else {}
+    sg_bills = _load_home_monthly_bills()
+    backfill_source = ""
+    if total_ep_ent and HISTORY_DB_PATH.is_file():
+        try:
+            with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+                mr = conn.execute(
+                    "SELECT backfill_source FROM plug_energy_meta WHERE entity = ?",
+                    (total_ep_ent,),
+                ).fetchone()
+                if mr and mr[0]:
+                    backfill_source = str(mr[0])
+        except Exception:
+            pass
+
+    ha_cache = state.cache.get("home_assistant") or {}
+    unit_price = _parse_float(ha_cache.get("unit_price_num")) or 0.60
+    today_live_kwh_num = _parse_float(ha_cache.get("today_live_kwh_num"))
+    month_usage_num = _parse_float(ha_cache.get("month_usage_num"))
+    prev_month_usage_num = _parse_float(ha_cache.get("prev_month_usage_num"))
+    month_charge_num = _parse_float(ha_cache.get("month_charge_num"))
+    year_usage_num = _parse_float(ha_cache.get("year_usage_num"))
+    year_charge_num = _parse_float(ha_cache.get("year_charge_num"))
+
+    now_cn = datetime.now(TZ_CN)
+    today_date = now_cn.date()
+    today_str = now_cn.strftime("%Y-%m-%d")
+    cur_ym = now_cn.strftime("%Y-%m")
+    prev_ym = _prev_month_ym(now_cn)
+    cur_year = now_cn.strftime("%Y")
+
+    # ESP32 按月汇总
+    esp_months: dict[str, tuple[float, int]] = {}
+    esp_year_kwh = 0.0
+    for d_key, k_v in day_rows.items():
+        ym = d_key[:7]
+        prev_s, prev_c = esp_months.get(ym, (0.0, 0))
+        esp_months[ym] = (prev_s + k_v, prev_c + 1)
+        if d_key.startswith(cur_year + "-"):
+            esp_year_kwh += k_v
+
+    # 智能双轨汇总（顶部 4 格卡）
+    if today_live_kwh_num is not None:
+        today_kwh = round(today_live_kwh_num, 2)
+    else:
+        today_kwh = round(day_rows.get(today_str, 0.0), 2)
+    today_cost = round(today_kwh * unit_price, 2)
+
+    esp_cur_month_kwh, esp_cur_month_days = esp_months.get(cur_ym, (0.0, 0))
+    sg_cur_month = month_usage_num or 0.0
+    month_kwh = round(max(esp_cur_month_kwh, sg_cur_month), 2)
+    month_cost = round(month_kwh * unit_price, 2)
+    month_source = "esp32" if (esp_cur_month_kwh >= sg_cur_month and esp_cur_month_kwh > 0) else "state_grid"
+
+    prev_month_kwh: float | None = None
+    prev_month_cost: float | None = None
+    prev_month_cost_is_real = False
+    prev_month_source = ""
+    if prev_ym in sg_bills:
+        sg_pk, sg_pc = sg_bills[prev_ym]
+        prev_month_kwh = round(sg_pk, 2)
+        if sg_pc is not None:
+            prev_month_cost = round(sg_pc, 2)
+            prev_month_cost_is_real = True
+        else:
+            prev_month_cost = round(prev_month_kwh * unit_price, 2)
+        prev_month_source = "state_grid"
+    elif prev_month_usage_num is not None and prev_month_usage_num > 0:
+        prev_month_kwh = round(prev_month_usage_num, 2)
+        if month_charge_num is not None:
+            prev_month_cost = round(month_charge_num, 2)
+            prev_month_cost_is_real = True
+        else:
+            prev_month_cost = round(prev_month_kwh * unit_price, 2)
+        prev_month_source = "state_grid"
+    elif prev_ym in esp_months:
+        prev_month_kwh = round(esp_months[prev_ym][0], 2)
+        prev_month_cost = round(prev_month_kwh * unit_price, 2)
+        prev_month_source = "esp32"
+
+    year_kwh: float | None = None
+    year_cost: float | None = None
+    year_cost_is_real = False
+    year_source = ""
+    if year_usage_num is not None and year_usage_num > 0:
+        year_kwh = round(year_usage_num, 2)
+        if year_charge_num is not None:
+            year_cost = round(year_charge_num, 2)
+            year_cost_is_real = True
+        else:
+            year_cost = round(year_kwh * unit_price, 2)
+        year_source = "state_grid"
+    elif esp_year_kwh > 0 or day_rows:
+        year_kwh = round(esp_year_kwh, 2)
+        year_cost = round(year_kwh * unit_price, 2)
+        year_source = "esp32"
+
+    summary = {
+        "today_kwh": today_kwh,
+        "today_cost": today_cost,
+        "month_kwh": month_kwh,
+        "month_cost": month_cost,
+        "month_source": month_source,
+        "prev_month_kwh": prev_month_kwh,
+        "prev_month_cost": prev_month_cost,
+        "prev_month_cost_is_real": prev_month_cost_is_real,
+        "prev_month_source": prev_month_source,
+        "year_kwh": year_kwh,
+        "year_cost": year_cost,
+        "year_cost_is_real": year_cost_is_real,
+        "year_source": year_source,
+        "unit_price": round(unit_price, 4),
+        "tracked_days": len(day_rows),
+    }
+
+    weekdays_cn = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    series: list[dict[str, Any]] = []
+    if rng == "30d":
+        for offset in range(29, -1, -1):
+            d_obj = today_date - timedelta(days=offset)
+            d_key = d_obj.strftime("%Y-%m-%d")
+            has_data = d_key in day_rows
+            kwh_v = round(day_rows[d_key], 2) if has_data else 0.0
+            series.append(
+                {
+                    "key": d_key,
+                    "label": d_obj.strftime("%m/%d"),
+                    "full_label": f"{d_key} ({weekdays_cn[d_obj.weekday()]})",
+                    "kwh": kwh_v,
+                    "cost": round(kwh_v * unit_price, 2),
+                    "has_data": has_data,
+                    "source": "esp32",
+                    "cost_is_real": False,
+                }
+            )
+    else:
+        base_idx = today_date.year * 12 + (today_date.month - 1)
+        for i in range(11, -1, -1):
+            idx_m = base_idx - i
+            y_v = idx_m // 12
+            m_v = (idx_m % 12) + 1
+            ym_key = f"{y_v:04d}-{m_v:02d}"
+            short_lbl = f"{str(y_v)[2:]}/{m_v}" if (m_v == 1 or i == 11) else f"{m_v}月"
+            full_lbl = f"{y_v}年{m_v}月"
+            if ym_key == cur_ym:
+                has_data = month_kwh > 0 or esp_cur_month_days > 0
+                series.append(
+                    {
+                        "key": ym_key,
+                        "label": short_lbl,
+                        "full_label": full_lbl,
+                        "kwh": month_kwh if has_data else 0.0,
+                        "cost": month_cost if has_data else 0.0,
+                        "days": esp_cur_month_days,
+                        "has_data": has_data,
+                        "source": month_source,
+                        "cost_is_real": False,
+                    }
+                )
+            elif ym_key in sg_bills:
+                sg_k, sg_c = sg_bills[ym_key]
+                kwh_sum = round(sg_k, 2)
+                cost_is_real = sg_c is not None
+                cost_v = round(sg_c, 2) if sg_c is not None else round(kwh_sum * unit_price, 2)
+                series.append(
+                    {
+                        "key": ym_key,
+                        "label": short_lbl,
+                        "full_label": full_lbl,
+                        "kwh": kwh_sum,
+                        "cost": cost_v,
+                        "has_data": True,
+                        "source": "state_grid",
+                        "cost_is_real": cost_is_real,
+                    }
+                )
+            elif ym_key in esp_months:
+                e_k, e_d = esp_months[ym_key]
+                kwh_sum = round(e_k, 2)
+                series.append(
+                    {
+                        "key": ym_key,
+                        "label": short_lbl,
+                        "full_label": full_lbl,
+                        "kwh": kwh_sum,
+                        "cost": round(kwh_sum * unit_price, 2),
+                        "days": e_d,
+                        "has_data": True,
+                        "source": "esp32",
+                        "cost_is_real": False,
+                    }
+                )
+            else:
+                series.append(
+                    {
+                        "key": ym_key,
+                        "label": short_lbl,
+                        "full_label": full_lbl,
+                        "kwh": 0.0,
+                        "cost": 0.0,
+                        "has_data": False,
+                        "source": "",
+                        "cost_is_real": False,
+                    }
+                )
+
+    active_items = [it for it in series if it["has_data"]]
+    total_kwh = round(sum(it["kwh"] for it in active_items), 2)
+    total_cost = round(sum(it["cost"] for it in active_items), 2)
+
+    return {
+        "range": rng,
+        "persisted": DATA_DIR_PERSISTED,
+        "data_dir": str(DATA_DIR),
+        "backfill_source": backfill_source,
+        "sg_bill_months": len(sg_bills),
+        "unit_price": round(unit_price, 4),
+        "summary": summary,
+        "range_summary": {
+            "total_kwh": total_kwh,
+            "total_cost": total_cost,
             "active_buckets": len(active_items),
         },
         "series": series,

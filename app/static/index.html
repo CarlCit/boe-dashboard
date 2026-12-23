@@ -2776,14 +2776,7 @@
         ? ("已累计 " + (d.accumulated_hours / 24).toFixed(1) + " 天")
         : ("已累计 " + (d.accumulated_hours || 0) + " 小时");
 
-      var tabsHtml = [
-        ["1h", "近 1 小时"],
-        ["24h", "近 24 小时"],
-        ["7d", "近 7 天"]
-      ].map(function (pair) {
-        var act = pair[0] === rng ? " active" : "";
-        return '<button class="sh-tab' + act + '" onclick="switchPowerRange(\'' + pair[0] + '\')">' + pair[1] + '</button>';
-      }).join("");
+      var tabsHtml = buildPlugRangeTabsHtml(rng, true);
 
       var statHtml =
         '<div class="ph-stat-strip">' +
@@ -2936,8 +2929,16 @@
         el.textContent = pt.full_label + " · 暂无记录";
         return;
       }
-      var extra = (activePowerModalRange === "12m" && pt.days != null) ? ("（统计 " + pt.days + " 天）") : "";
-      el.textContent = pt.full_label + " · " + fmtEnergyKwh(pt.kwh) + " · 约 " + fmtCny(pt.cost) + extra;
+      var costTxt = pt.cost_is_real ? fmtCny(pt.cost) : ("约 " + fmtCny(pt.cost));
+      var extra = "";
+      if (pt.source === "state_grid") {
+        extra = "（国网账单）";
+      } else if (activePowerModalRange === "12m" && pt.days != null && pt.days > 0) {
+        extra = activePowerModalMode === "home"
+          ? ("（智能电表 · 统计 " + pt.days + " 天）")
+          : ("（统计 " + pt.days + " 天）");
+      }
+      el.textContent = pt.full_label + " · " + fmtEnergyKwh(pt.kwh) + " · " + costTxt + extra;
     }
 
     function buildEnergyBarSvg(series, rng) {
@@ -3266,6 +3267,95 @@
       loadPlugPowerHistory(activePlugIdx, curRange, subIdx);
     }
 
+    function renderHomeEnergyModalBody(hist) {
+      var ha = (lastData && lastData.home_assistant) || {};
+      activeEnergySeries = hist.series || [];
+      var rng = hist.range || "30d";
+      activePowerModalRange = rng;
+      var s = hist.summary || {};
+      var rs = hist.range_summary || {};
+      var tabsHtml = buildPlugRangeTabsHtml(rng, true);
+
+      var trackedTxt = s.tracked_days ? ("已归档 " + s.tracked_days + " 天") : "开始归档中";
+      var priceTxt = s.unit_price ? ("参考电价 ¥" + Number(s.unit_price).toFixed(3) + "/度") : "";
+      var metaParts = ["智能电表 + 国网双轨", trackedTxt];
+      if (priceTxt) metaParts.push(priceTxt);
+
+      var mSrc = s.month_source === "esp32" ? "智能电表实时" : "国网口径";
+      var mSub = [s.month_cost != null ? ("约 " + fmtCny(s.month_cost)) : "", mSrc].filter(Boolean).join(" · ");
+      var pmSub = "暂无上月记录";
+      if (s.prev_month_kwh != null) {
+        var pmCost = s.prev_month_cost != null ? ((s.prev_month_cost_is_real ? "" : "约 ") + fmtCny(s.prev_month_cost)) : "";
+        var pmSrc = s.prev_month_source === "state_grid" ? "国网账单" : "智能电表";
+        pmSub = [pmCost, pmSrc].filter(Boolean).join(" · ");
+      }
+      var ySub = "--";
+      if (s.year_kwh != null) {
+        var yCost = s.year_cost != null ? ((s.year_cost_is_real ? "" : "约 ") + fmtCny(s.year_cost)) : "";
+        var ySrc = s.year_source === "state_grid" ? "国网累计" : "智能电表";
+        ySub = [yCost, ySrc].filter(Boolean).join(" · ");
+      }
+
+      var statHtml =
+        '<div class="ph-stat-strip">' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">今日用电</div><div class="ph-stat-v">' + esc(fmtEnergyKwh(s.today_kwh)) + '</div><div class="ph-stat-s">' + esc(s.today_cost != null ? ("约 " + fmtCny(s.today_cost)) : "--") + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">本月累计</div><div class="ph-stat-v" style="color:var(--spark-power);">' + esc(fmtEnergyKwh(s.month_kwh)) + '</div><div class="ph-stat-s">' + esc(mSub) + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">上结算月</div><div class="ph-stat-v">' + esc(s.prev_month_kwh != null ? fmtEnergyKwh(s.prev_month_kwh) : "--") + '</div><div class="ph-stat-s">' + esc(pmSub) + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">本年累计</div><div class="ph-stat-v">' + esc(s.year_kwh != null ? fmtEnergyKwh(s.year_kwh) : "--") + '</div><div class="ph-stat-s">' + esc(ySub) + '</div></div>' +
+        '</div>';
+
+      var legTitle = rng === "12m" ? "每月用电量 (kWh)" : "每日用电量 (kWh)";
+      var hasAnyReal = activeEnergySeries.some(function (it) { return it && it.cost_is_real; });
+      var legSum = rs.active_buckets > 0
+        ? ("共 " + fmtEnergyKwh(rs.total_kwh) + " · " + (hasAnyReal ? "合计 " : "约 ") + fmtCny(rs.total_cost))
+        : "";
+
+      var bodyHtml =
+        '<div class="sh-bar"><div class="sh-meta">' + esc(metaParts.join(" · ")) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
+        statHtml +
+        '<div class="sh-chart-box">' +
+          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>' + esc(legTitle) + '</span>' + (legSum ? ('<span style="margin-left:8px;color:var(--text-muted);font-weight:400;">' + esc(legSum) + '</span>') : "") + '</span></span>' +
+          '<span class="sh-hover-readout" id="ehHoverReadout">悬停柱条查看日期与用电量</span></div>' +
+          buildEnergyBarSvg(activeEnergySeries, rng) +
+        '</div>' +
+        '<div class="ph-detail-hd">国网账单与电气参数明细</div>' +
+        buildPowerDetailRowsHtml(ha);
+
+      document.getElementById("modalRows").innerHTML = bodyHtml;
+      var actEl = document.getElementById("modalActions");
+      actEl.style.display = "flex";
+      var bfNote = "";
+      if (hist.backfill_source === "ha_stat") bfNote = " · 已从 HA 长期统计回填";
+      else if (hist.backfill_source === "ha_hist") bfNote = " · 已从 HA 近期历史回填";
+      if (hist.sg_bill_months > 0) bfNote += " · 已归档国网账单 " + hist.sg_bill_months + " 个月";
+      var persistNote = hist.persisted
+        ? ('已持久化至 ' + esc(hist.data_dir || "/data") + '（永久归档' + bfNote + '）')
+        : ('当前临时存储（挂载 /data 卷可永久留存' + bfNote + '）');
+      actEl.innerHTML = '<span class="sh-foot-note">' + persistNote + '</span>';
+    }
+
+    function loadHomeEnergyHistory(range) {
+      var reqRange = (range === "12m") ? "12m" : "30d";
+      activePowerModalMode = "home";
+      activePowerModalRange = reqRange;
+      var ha = (lastData && lastData.home_assistant) || {};
+      var rowsEl = document.getElementById("modalRows");
+      rowsEl.innerHTML = '<div class="empty-hint" style="padding:20px 0;text-align:center;">正在加载全屋累计用电量历史…</div>' + buildPowerDetailRowsHtml(ha);
+      fetch("/api/power_energy_history?range=" + encodeURIComponent(reqRange), { cache: "no-store" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        })
+        .then(function (hist) {
+          if (activePowerModalMode !== "home" || activePowerModalRange !== reqRange) return;
+          renderHomeEnergyModalBody(hist);
+        })
+        .catch(function (err) {
+          if (activePowerModalMode !== "home" || activePowerModalRange !== reqRange) return;
+          rowsEl.innerHTML = '<div class="empty-hint" style="padding:14px 0;text-align:center;">全屋用电量历史加载失败：' + esc(err && err.message ? err.message : "网络异常") + '</div>' + buildPowerDetailRowsHtml(ha);
+        });
+    }
+
     function switchPowerRange(range) {
       if (activePowerModalMode === "plug") {
         if (range === "30d" || range === "12m") {
@@ -3274,7 +3364,11 @@
           loadPlugPowerHistory(activePlugIdx, range, activePlugSubIdx);
         }
       } else {
-        loadPowerHistory(range);
+        if (range === "30d" || range === "12m") {
+          loadHomeEnergyHistory(range);
+        } else {
+          loadPowerHistory(range);
+        }
       }
     }
 
