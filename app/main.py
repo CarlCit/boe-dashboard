@@ -676,6 +676,34 @@ class DashboardState:
                 "meter_uptime": "",
                 "devices": [],
             },
+            "scooter": {
+                "status": "unconfigured",
+                "name": "九号 V30C",
+                "battery_spec": "60V 22Ah 铅酸",
+                "battery_pct": None,
+                "voltage_v": None,
+                "batt_temp_c": None,
+                "charging": False,
+                "locked": None,
+                "acc": "",
+                "status_text": "未接入",
+                "status_level": "muted",
+                "safe_range_km": None,
+                "safe_reserve_pct": 25,
+                "today_mileage_km": None,
+                "today_ride_count": None,
+                "yesterday_mileage_km": None,
+                "yesterday_ride_count": None,
+                "month_mileage_km": None,
+                "month_ride_count": None,
+                "last_ride": {},
+                "advice": "",
+                "image_url": "",
+                "has_image": False,
+                "updated_age": "",
+                "url": "http://192.168.2.20:8100",
+                "lan_url": "http://192.168.2.20:8100",
+            },
             "servers": {"status": "pending", "items": []},
             "network": {
                 "status": "unconfigured",
@@ -3510,6 +3538,11 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             state.nas_ha_metrics = qnap_metrics
             _apply_qnap_ha_to_servers()
 
+        # 复用已拉取的 HA states_map 自动提取九号 V30C 电动车实时数据（零额外 HTTP 请求）
+        scooter_data = _extract_scooter_ha_metrics(states_map, ha_cfg.get("scooter") or {})
+        if scooter_data:
+            state.cache["scooter"] = scooter_data
+
         weather_ent = str(ha_cfg.get("weather_entity", "")).strip()
         if weather_ent:
             w_data = await get_state(weather_ent)
@@ -3530,6 +3563,180 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
     except Exception as exc:
         logger.warning("Home Assistant 聚合失败: %s", exc)
         state.cache["home_assistant"]["status"] = "error"
+
+
+# =============================================================================
+# 2.5 九号 V30C 电动车实时状态（复用 HA states_map，零额外请求）
+# =============================================================================
+_SCOOTER_IMG_CACHE: dict[str, Any] = {"ts": 0.0, "bytes": b"", "ctype": "image/png", "url": ""}
+
+
+def _extract_scooter_ha_metrics(
+    states_map: dict[str, dict[str, Any]] | None,
+    sc_cfg: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    if not states_map:
+        return None
+    cfg = sc_cfg or {}
+    if cfg.get("enabled") is False:
+        return None
+
+    prefix = str(cfg.get("entity_prefix", "")).strip()
+    if not prefix:
+        for eid in states_map:
+            if "ninebot_emoped_v30c" in eid and eid.startswith("sensor.") and eid.endswith("_battery"):
+                prefix = eid[len("sensor."):-len("_battery")]
+                break
+    if not prefix:
+        for eid, st in states_map.items():
+            fn = str((st.get("attributes") or {}).get("friendly_name", ""))
+            if eid.startswith("sensor.") and eid.endswith("_battery") and ("V30C" in fn.upper() or "遛弯专用" in fn):
+                prefix = eid[len("sensor."):-len("_battery")]
+                break
+    if not prefix:
+        return None
+
+    def _get(domain: str, suffix: str) -> dict[str, Any] | None:
+        return states_map.get(f"{domain}.{prefix}_{suffix}")
+
+    def _num(st: dict[str, Any] | None, ndigits: int | None = None) -> float | None:
+        if not st:
+            return None
+        raw = st.get("state")
+        if raw in (None, "", "unknown", "unavailable"):
+            return None
+        try:
+            v = float(raw)
+            return round(v, ndigits) if ndigits is not None else v
+        except (TypeError, ValueError):
+            return None
+
+    batt_st = _get("sensor", "battery")
+    volt_st = _get("sensor", "bms_voltage")
+    temp_st = _get("sensor", "batt_temp")
+    chg_st = _get("binary_sensor", "charging")
+    lock_st = _get("lock", "vehicle_lock")
+    acc_st = _get("sensor", "acc")
+    trk_st = _get("device_tracker", "location")
+    ride_ev = _get("event", "ride")
+
+    batt_val = _num(batt_st, 0)
+    batt_pct = int(round(batt_val)) if batt_val is not None else None
+    voltage_v = _num(volt_st, 1)
+    batt_temp_c = _num(temp_st, 1)
+    charging = bool(chg_st and chg_st.get("state") == "on")
+    lock_raw = str(lock_st.get("state") or "") if lock_st else ""
+    locked = (lock_raw == "locked") if lock_raw in ("locked", "unlocked") else None
+    acc = str(acc_st.get("state") or "") if acc_st else ""
+
+    safe_reserve = int(cfg.get("safe_reserve_pct", 25))
+    winter_pkm = float(cfg.get("winter_pct_per_km", 2.15))
+    warn_pct = int(cfg.get("battery_warn_pct", 30))
+    safe_range_km = (
+        round(max(0.0, batt_pct - safe_reserve) / winter_pkm, 1)
+        if (batt_pct is not None and winter_pkm > 0)
+        else None
+    )
+
+    if charging:
+        status_text, status_level = "充电中", "charging"
+    elif acc == "on":
+        status_text, status_level = "骑行中", "riding"
+    elif batt_pct is not None and batt_pct <= safe_reserve:
+        status_text, status_level = "急需补电", "warn"
+    elif batt_pct is not None and batt_pct <= warn_pct:
+        status_text, status_level = "低电量", "warn"
+    elif locked is True:
+        status_text, status_level = "已锁车", "ok"
+    elif locked is False:
+        status_text, status_level = "未锁车", "warn"
+    else:
+        status_text, status_level = "在线", "ok"
+
+    if charging:
+        advice = "正在充电中，跳绿灯后建议保持 30–60 分钟浮充均衡。"
+    elif batt_pct is None:
+        advice = "暂未获取到实时电量。"
+    elif batt_pct <= safe_reserve:
+        advice = f"电量已触及 {safe_reserve}% 铅酸保护线，建议尽快补电。"
+    elif batt_pct <= warn_pct:
+        advice = f"接近补电线，至 {safe_reserve}% 稳妥可用约 {safe_range_km} km，今日宜补电。"
+    elif batt_pct >= 95:
+        advice = "电量充沛；充后首趟因铅酸浮电回落常扣电 13%–18%，属正常现象。"
+    else:
+        advice = f"60V 22Ah 冬季实测 {winter_pkm:.2f}%/km，至 {safe_reserve}% 稳妥可用约 {safe_range_km} km。"
+
+    # 最近更新时间
+    ts_list: list[float] = []
+    for s_obj in (batt_st, volt_st, chg_st, lock_st, acc_st):
+        if isinstance(s_obj, dict):
+            for k in ("last_updated", "last_changed"):
+                tsv = _parse_iso_ts(s_obj.get(k))
+                if tsv is not None:
+                    ts_list.append(tsv)
+                    break
+    updated_age = ""
+    if ts_list:
+        age_sec = max(0.0, time.time() - max(ts_list))
+        updated_age = "刚刚" if age_sec < 60 else f"{_format_stale_age(age_sec)}前"
+
+    # 最近一趟行程
+    r_attrs = (ride_ev.get("attributes") or {}) if ride_ev else {}
+    r_st_ts = _parse_iso_ts(r_attrs.get("start_time"))
+    r_ed_ts = _parse_iso_ts(r_attrs.get("end_time"))
+    last_dur_h = _num(_get("sensor", "last_ride_duration"))
+    last_ride = {
+        "date": datetime.fromtimestamp(r_ed_ts, tz=TZ_CN).strftime("%m-%d") if r_ed_ts else "",
+        "time_range": (
+            f"{datetime.fromtimestamp(r_st_ts, tz=TZ_CN).strftime('%H:%M')}–"
+            f"{datetime.fromtimestamp(r_ed_ts, tz=TZ_CN).strftime('%H:%M')}"
+            if (r_st_ts and r_ed_ts)
+            else ""
+        ),
+        "distance_km": _num(_get("sensor", "last_mileage"), 2),
+        "duration_min": int(round(last_dur_h * 60.0)) if last_dur_h is not None else None,
+        "avg_speed_kmh": _num(_get("sensor", "last_ride_average_speed"), 1),
+        "max_speed_kmh": _num(_get("sensor", "last_ride_max_speed"), 1),
+    }
+
+    img_url = str(((trk_st or {}).get("attributes") or {}).get("entity_picture", "")).strip()
+    dash_url = str(cfg.get("dashboard_url") or cfg.get("url") or "http://192.168.2.20:8100").rstrip("/")
+    lan_url = str(cfg.get("lan_url") or dash_url).rstrip("/")
+    display_name = str(cfg.get("name") or "九号 V30C").strip()
+
+    today_cnt = _num(_get("sensor", "today_ride_count"))
+    yest_cnt = _num(_get("sensor", "yesterday_ride_count"))
+    mon_cnt = _num(_get("sensor", "month_ride_count"))
+
+    return {
+        "status": "ok",
+        "name": display_name,
+        "battery_spec": "60V 22Ah 铅酸 (6-DZF-22)",
+        "battery_pct": batt_pct,
+        "voltage_v": voltage_v,
+        "batt_temp_c": batt_temp_c,
+        "charging": charging,
+        "locked": locked,
+        "acc": acc,
+        "status_text": status_text,
+        "status_level": status_level,
+        "safe_range_km": safe_range_km,
+        "safe_reserve_pct": safe_reserve,
+        "winter_pct_per_km": winter_pkm,
+        "today_mileage_km": _num(_get("sensor", "today_mileage"), 1),
+        "today_ride_count": int(round(today_cnt)) if today_cnt is not None else None,
+        "yesterday_mileage_km": _num(_get("sensor", "yesterday_mileage"), 1),
+        "yesterday_ride_count": int(round(yest_cnt)) if yest_cnt is not None else None,
+        "month_mileage_km": _num(_get("sensor", "month_mileage"), 1),
+        "month_ride_count": int(round(mon_cnt)) if mon_cnt is not None else None,
+        "last_ride": last_ride,
+        "advice": advice,
+        "image_url": img_url,
+        "has_image": bool(img_url),
+        "updated_age": updated_age,
+        "url": dash_url,
+        "lan_url": lan_url,
+    }
 
 
 # =============================================================================
@@ -6335,6 +6542,51 @@ async def get_dashboard(
 
 
 _SAFE_ASSET_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+@app.get("/api/scooter/image")
+async def proxy_scooter_image() -> Response:
+    """代理并内存缓存 HA 中九号 V30C 的官方透明车辆图片（24h TTL）"""
+    sc = state.cache.get("scooter") or {}
+    img_url = str(sc.get("image_url") or "").strip()
+    if not img_url:
+        raise HTTPException(status_code=404, detail="V30C 图片未就绪")
+    now_ts = time.time()
+    if (
+        _SCOOTER_IMG_CACHE["bytes"]
+        and _SCOOTER_IMG_CACHE["url"] == img_url
+        and now_ts - float(_SCOOTER_IMG_CACHE["ts"]) < 86400.0
+    ):
+        return Response(
+            content=_SCOOTER_IMG_CACHE["bytes"],
+            media_type=_SCOOTER_IMG_CACHE["ctype"],
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    ha_cfg = state.config.get("home_assistant", {}) or {}
+    headers: dict[str, str] = {"User-Agent": "BOE-Dashboard/3.1"}
+    fetch_url = img_url
+    if img_url.startswith("/"):
+        base_url = str(ha_cfg.get("url", "")).rstrip("/")
+        token = str(ha_cfg.get("token", "")).strip()
+        fetch_url = f"{base_url}{img_url}"
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+    try:
+        async with httpx.AsyncClient(verify=False, timeout=8.0) as client:
+            r = await client.get(fetch_url, headers=headers)
+        if r.status_code != 200 or not r.content:
+            raise HTTPException(status_code=502, detail="拉取车辆图片失败")
+        ctype = r.headers.get("content-type", "image/png")
+        _SCOOTER_IMG_CACHE.update({"ts": now_ts, "bytes": r.content, "ctype": ctype, "url": img_url})
+        return Response(
+            content=r.content,
+            media_type=ctype,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"代理错误: {exc}")
 
 
 @app.get("/api/photo/{asset_id}")

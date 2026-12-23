@@ -715,6 +715,44 @@
     .solar-quote { font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 14px; line-height: 1.38; color: var(--text-primary); }
     .solar-quote-author { font-size: 11px; color: var(--text-muted); text-align: right; margin-top: 2px; letter-spacing: 0.3px; }
     .year-progress-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); margin-bottom: 3px; }
+    /* 右上角九号 V30C 电动车卡片 */
+    .scooter-card {
+      padding: 8px 10px; border-radius: 9px; background: var(--bg-card-subtle);
+      display: flex; align-items: center; gap: 10px; flex: 1; min-height: 0;
+      transition: background 0.15s ease;
+    }
+    html.profile-web .scooter-card { cursor: pointer; }
+    html.profile-web .scooter-card:hover { background: var(--bg-pill); }
+    .scooter-img-wrap {
+      width: 82px; height: 78px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border-hairline);
+      overflow: hidden; padding: 3px;
+    }
+    .scooter-img-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+    .scooter-img-fallback { font-size: 32px; line-height: 1; }
+    .scooter-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 5px; }
+    .scooter-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+    .scooter-soc { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .scooter-soc small { font-size: 12.5px; font-weight: 500; color: var(--text-secondary); margin-left: 1px; }
+    .scooter-range-txt { font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .scooter-track { position: relative; height: 6px; border-radius: 999px; background: var(--bg-pill); overflow: hidden; }
+    .scooter-fill { height: 100%; border-radius: 999px; background: #1d7a5a; transition: width 0.35s ease; }
+    .scooter-fill.charging { background: #16a34a; }
+    .scooter-fill.warn { background: #d97706; }
+    .scooter-meta-grid { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-secondary); gap: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .scooter-meta-grid strong { color: var(--text-primary); font-weight: 600; }
+    .scooter-modal-hero {
+      display: flex; align-items: center; gap: 14px; padding: 10px 12px; margin-bottom: 10px;
+      border-radius: 12px; background: var(--bg-card-subtle); border: 1px solid var(--border-hairline);
+    }
+    .scooter-modal-hero img { width: 86px; height: 74px; object-fit: contain; flex-shrink: 0; }
+    .scooter-modal-title { font-size: 16px; font-weight: 650; }
+    .scooter-modal-sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+    .scooter-modal-advice {
+      margin-top: 8px; font-size: 12px; color: var(--text-secondary); line-height: 1.45;
+      padding: 8px 10px; border-radius: 9px; background: var(--bg-card-subtle); border: 1px solid var(--border-hairline);
+    }
 
     /* Web 只读详情弹窗 */
     .modal-mask {
@@ -1179,6 +1217,9 @@
     html.profile-tv .solar-quote { font-size: 15.5px !important; line-height: 1.36; }
     html.profile-tv .solar-quote-author { font-size: 12px; }
     html.profile-tv .year-progress-meta { font-size: 12.5px; }
+    html.profile-tv .scooter-img-wrap { width: 88px; height: 84px; }
+    html.profile-tv .scooter-soc { font-size: 30px; }
+    html.profile-tv .scooter-range-txt, html.profile-tv .scooter-meta-grid { font-size: 12.5px; }
 
     /* TV Row 2：7 台全屋设备远距放大 */
     html.profile-tv .ha-uni-card { padding: 7px 10px; }
@@ -1319,6 +1360,10 @@
     html.profile-tv.native-720p .solar-top { font-size: 12px; }
     html.profile-tv.native-720p .solar-quote { font-size: 12.5px !important; line-height: 1.25; }
     html.profile-tv.native-720p .year-progress-meta { font-size: 12px; }
+    html.profile-tv.native-720p .scooter-card { padding: 5px 7px; gap: 7px; }
+    html.profile-tv.native-720p .scooter-img-wrap { width: 62px; height: 58px; }
+    html.profile-tv.native-720p .scooter-soc { font-size: 22px; }
+    html.profile-tv.native-720p .scooter-range-txt, html.profile-tv.native-720p .scooter-meta-grid { font-size: 11px; }
     html.profile-tv.native-720p .web-ha-strip { gap: 4px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
     html.profile-tv.native-720p .ha-uni-card { padding: 4px 6px; border-radius: 7px; }
     html.profile-tv.native-720p .ha-uni-head { font-size: 12px; }
@@ -1637,11 +1682,11 @@
         <button class="m-tab-btn" onclick="setWebTab('ha', this)">家居能源</button>
         <button class="m-tab-btn" onclick="setWebTab('infra', this)">主机网络</button>
         <button class="m-tab-btn" onclick="setWebTab('svc', this)">服务容器</button>
-        <button class="m-tab-btn" onclick="setWebTab('rem', this)">气象节气</button>
+        <button class="m-tab-btn" onclick="setWebTab('rem', this)">气象车况</button>
       </div>
 
       <div class="web-grid">
-        <!-- Row 1：电力账单 (8) + 室外气象温差与3日预报 (5) + Mihomo代理 (5) + 节气物候 (6) -->
+        <!-- Row 1：电力账单 (8) + 室外气象温差与3日预报 (5) + Mihomo代理 (5) + 九号 V30C (6) -->
         <article class="card w-span-8" data-wsec="ha">
           <div class="card-header">
             <div class="card-title"><span class="dot-accent"></span>全屋电力与账单</div>
@@ -1682,10 +1727,10 @@
 
         <article class="card w-span-6" data-wsec="rem">
           <div class="card-header">
-            <div class="card-title"><span class="dot-accent"></span>节气物候</div>
-            <div class="header-badges"><span class="badge badge-muted" id="webTodoBadge">顺时安好</span></div>
+            <div class="card-title"><span class="dot-accent"></span>九号 V30C</div>
+            <div class="header-badges"><span class="badge badge-muted" id="webTodoBadge">60V 22Ah</span></div>
           </div>
-          <div id="webTodoArea" style="display:flex;flex-direction:column;flex:1;"></div>
+          <div id="webTodoArea" style="display:flex;flex-direction:column;flex:1;min-height:0;"></div>
         </article>
 
         <!-- Row 2 (12)：7 台全屋智能设备均分横向矩阵，彻底消除纵向空白 -->
@@ -4039,18 +4084,76 @@
           '<div class="mihomo-foot"><span>策略组 · 实时速率 · 连接数</span><span>点击查看</span></div>';
       }
 
-      var dn = data.daily_note || {};
-      syncQuotePool(dn);
-      var curQ = getCurrentQuote(dn);
-      document.getElementById("webTodoBadge").textContent = (dn.term || "今日") + " · 顺时安好";
-      var qAuthorHtml = curQ.author ? '<div class="solar-quote-author">—— ' + esc(curQ.author) + '</div>' : '';
-      var qClickAttr = PROFILE === "web" ? ' onclick="nextQuoteManual()" title="点击切换下一句西方哲学语录（每 10 分钟自动轮换）"' : '';
-      document.getElementById("webTodoArea").innerHTML =
-        '<div class="solar-card" style="flex:1;justify-content:space-between;"><div class="solar-top"><span class="solar-term-pill">' + esc(dn.term || "节气") + ' · 第 ' + (dn.term_day || "--") + ' 天</span>' +
-        '<span style="color:var(--text-secondary);">距 ' + esc(dn.next_term || "下节气") + ' ' + (dn.days_to_next != null ? dn.days_to_next : "--") + ' 天</span></div>' +
-        '<div class="solar-quote-box"' + qClickAttr + '><div class="solar-quote" id="solarQuoteText">“' + esc(curQ.text) + '”</div>' + qAuthorHtml + '</div>' +
-        '<div><div class="year-progress-meta"><span>' + (dn.year || "") + ' 第 ' + (dn.week_of_year || "--") + ' 周' + (dn.lunar ? " · 农历" + dn.lunar : "") + '</span><span>年度 ' + (dn.year_progress || "--") + '%</span></div>' +
-        '<div class="progress-track"><div class="progress-fill fill-year" style="width:' + Math.min(100, dn.year_progress || 0) + '%"></div></div></div></div>';
+      var sc = data.scooter || {};
+      var scBadgeEl = document.getElementById("webTodoBadge");
+      var scAreaEl = document.getElementById("webTodoArea");
+      if (sc.status === "ok" && sc.battery_pct != null) {
+        var bCls = sc.status_level === "charging" ? "badge-ok" : (sc.status_level === "warn" ? "badge-warn" : (sc.status_level === "riding" ? "badge-ok" : "badge-muted"));
+        scBadgeEl.className = "badge " + bCls;
+        scBadgeEl.textContent = sc.status_text || "在线";
+        var fillCls = sc.status_level === "charging" ? "charging" : (sc.status_level === "warn" ? "warn" : "");
+        var imgHtml = sc.has_image
+          ? '<img src="/api/scooter/image" alt="V30C" onerror="this.style.display=\'none\';if(this.nextSibling)this.nextSibling.style.display=\'inline\';" /><span class="scooter-img-fallback" style="display:none;">🛵</span>'
+          : '<span class="scooter-img-fallback">🛵</span>';
+        var vTxt = sc.voltage_v != null ? sc.voltage_v.toFixed(1) + "V" : "--V";
+        var tTxt = sc.batt_temp_c != null ? Math.round(sc.batt_temp_c) + "°C" : "--°C";
+        var kmTxt = sc.today_mileage_km != null ? sc.today_mileage_km.toFixed(1) + " km" : "-- km";
+        var srTxt = sc.safe_range_km != null ? "稳妥 ~" + sc.safe_range_km + " km" : "60V 22Ah";
+        var clickAttr = PROFILE === "web" ? ' onclick="openScooterModal()" title="点击查看 V30C 详细车况并跳转轨迹看板"' : '';
+        scAreaEl.innerHTML =
+          '<div class="scooter-card"' + clickAttr + '>' +
+            '<div class="scooter-img-wrap">' + imgHtml + '</div>' +
+            '<div class="scooter-info">' +
+              '<div class="scooter-top">' +
+                '<div class="scooter-soc">' + sc.battery_pct + '<small>%</small></div>' +
+                '<div class="scooter-range-txt">' + esc(srTxt) + '</div>' +
+              '</div>' +
+              '<div class="scooter-track"><div class="scooter-fill ' + fillCls + '" style="width:' + Math.max(0, Math.min(100, sc.battery_pct)) + '%"></div></div>' +
+              '<div class="scooter-meta-grid"><span>电压 <strong>' + esc(vTxt) + '</strong> · <strong>' + esc(tTxt) + '</strong></span><span>今日 <strong>' + esc(kmTxt) + '</strong></span></div>' +
+            '</div>' +
+          '</div>';
+      } else {
+        scBadgeEl.className = "badge badge-muted";
+        scBadgeEl.textContent = "等待 HA";
+        scAreaEl.innerHTML =
+          '<div class="scooter-card">' +
+            '<div class="scooter-img-wrap"><span class="scooter-img-fallback">🛵</span></div>' +
+            '<div class="scooter-info">' +
+              '<div style="font-size:13px;font-weight:600;">九号 V30C · 60V 22Ah</div>' +
+              '<div class="scooter-range-txt">暂未从 Home Assistant 读取到车辆状态</div>' +
+            '</div>' +
+          '</div>';
+      }
+    }
+
+    function openScooterModal() {
+      if (PROFILE !== "web" || !lastData || !lastData.scooter || lastData.scooter.status !== "ok") return;
+      var sc = lastData.scooter;
+      var lr = sc.last_ride || {};
+      var lrTxt = lr.distance_km != null
+        ? ((lr.date ? lr.date + " " : "") + (lr.time_range ? lr.time_range + " · " : "") + lr.distance_km + " km" + (lr.duration_min != null ? " / " + lr.duration_min + " 分钟" : "") + (lr.avg_speed_kmh != null ? " · 均速 " + lr.avg_speed_kmh + " km/h" : "") + (lr.max_speed_kmh != null ? " / 极速 " + lr.max_speed_kmh : ""))
+        : "--";
+      var rows = [
+        ["当前状态", (sc.status_text || "--") + (sc.updated_age ? "（" + sc.updated_age + "更新）" : "")],
+        ["电池规格", sc.battery_spec || "60V 22Ah 铅酸 (6-DZF-22)"],
+        ["实时电量 / 实测电压", (sc.battery_pct != null ? sc.battery_pct + "%" : "--") + " · " + (sc.voltage_v != null ? sc.voltage_v.toFixed(1) + " V" : "--")],
+        ["电池温度", sc.batt_temp_c != null ? sc.batt_temp_c.toFixed(1) + " °C" : "--"],
+        ["稳妥剩余续航", sc.safe_range_km != null ? ("约 " + sc.safe_range_km + " km（至 " + (sc.safe_reserve_pct || 25) + "% 补电线）") : "--"],
+        ["锁车 / 电门", (sc.locked === true ? "已锁车" : (sc.locked === false ? "未锁车" : "--")) + " / " + (sc.acc === "on" ? "通电骑行" : "关闭")],
+        ["今日骑行", (sc.today_mileage_km != null ? sc.today_mileage_km.toFixed(1) + " km" : "--") + (sc.today_ride_count != null ? " · " + sc.today_ride_count + " 趟" : "")],
+        ["昨日骑行", (sc.yesterday_mileage_km != null ? sc.yesterday_mileage_km.toFixed(1) + " km" : "--") + (sc.yesterday_ride_count != null ? " · " + sc.yesterday_ride_count + " 趟" : "")],
+        ["本月累计", (sc.month_mileage_km != null ? sc.month_mileage_km.toFixed(1) + " km" : "--") + (sc.month_ride_count != null ? " · " + sc.month_ride_count + " 趟" : "")],
+        ["最近一趟", lrTxt]
+      ];
+      var dashUrl = pickBestUrl({ url: sc.url, lan_url: sc.lan_url }) || sc.lan_url || "http://192.168.2.20:8100";
+      var acts = [{ label: "🛵 打开 Ninebot-V30C 轨迹与电池看板", href: dashUrl }];
+      showModal("九号 V30C · 实时车况与详情", rows, acts);
+      var rowsEl = document.getElementById("modalRows");
+      var hero = sc.has_image
+        ? '<div class="scooter-modal-hero"><img src="/api/scooter/image" alt="V30C" /><div><div class="scooter-modal-title">' + esc(sc.name || "九号 V30C") + '</div><div class="scooter-modal-sub">' + esc(sc.battery_spec || "60V 22Ah 铅酸") + ' · ' + esc(sc.status_text || "在线") + '</div></div></div>'
+        : "";
+      var adv = sc.advice ? '<div class="scooter-modal-advice">' + esc(sc.advice) + '</div>' : "";
+      rowsEl.innerHTML = hero + rowsEl.innerHTML + adv;
     }
 
     /* ==========================================================================
