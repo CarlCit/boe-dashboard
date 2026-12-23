@@ -116,6 +116,27 @@ def _init_history_db() -> None:
                     ON plug_power_samples (entity, ts)
                 """
             )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS plug_energy_daily (
+                    entity TEXT NOT NULL,
+                    day TEXT NOT NULL,
+                    kwh REAL NOT NULL DEFAULT 0.0,
+                    source TEXT NOT NULL DEFAULT 'live',
+                    updated_at INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (entity, day)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS plug_energy_meta (
+                    entity TEXT PRIMARY KEY,
+                    last_reading REAL,
+                    backfill_source TEXT NOT NULL DEFAULT ''
+                )
+                """
+            )
     except Exception as exc:
         logger.warning("初始化监控历史库失败: %s: %s", type(exc).__name__, exc)
 
@@ -164,6 +185,7 @@ def _purge_plug_power_after_db(entity_id: str, cutoff_ts: int) -> int | None:
 
 
 def _prune_old_power_samples(keep_days: int = 7) -> None:
+    # 注意：plug_energy_daily 与 plug_energy_meta 为永久按日归档表，绝不在此清理
     cutoff = int(time.time()) - keep_days * 86400
     try:
         with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
@@ -171,6 +193,148 @@ def _prune_old_power_samples(keep_days: int = 7) -> None:
             conn.execute("DELETE FROM plug_power_samples WHERE ts < ?", (cutoff,))
     except Exception:
         pass
+
+
+def _to_cn_dt(now_dt: datetime | None = None) -> datetime:
+    cur_dt = now_dt if now_dt is not None else datetime.now(TZ_CN)
+    if cur_dt.tzinfo is None:
+        return cur_dt.replace(tzinfo=TZ_CN)
+    return cur_dt.astimezone(TZ_CN)
+
+
+def _record_plug_energy_reading(
+    energy_entity: str,
+    reading_kwh: float,
+    now_dt: datetime | None = None,
+) -> bool:
+    """将插座硬件总读数按自然日增量归档至 SQLite 永久表 plug_energy_daily。
+
+    返回 True 表示今日用电量有新增变动（调用方已失效摘要缓存）。
+    """
+    ent = str(energy_entity or "").strip()
+    if not ent:
+        return False
+    try:
+        val = float(reading_kwh)
+    except (TypeError, ValueError):
+        return False
+    if val < 0:
+        return False
+    cur_dt = _to_cn_dt(now_dt)
+    today_str = cur_dt.strftime("%Y-%m-%d")
+    now_i = int(cur_dt.timestamp())
+    rounded_val = round(val, 4)
+    changed = False
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            row = conn.execute(
+                "SELECT last_reading FROM plug_energy_meta WHERE entity = ?",
+                (ent,),
+            ).fetchone()
+            if row is None or row[0] is None:
+                # 首次记录：只建立基线，绝不把出厂总累计记作当日用电
+                conn.execute(
+                    """
+                    INSERT INTO plug_energy_meta (entity, last_reading, backfill_source)
+                    VALUES (?, ?, '')
+                    ON CONFLICT(entity) DO UPDATE SET last_reading = excluded.last_reading
+                    """,
+                    (ent, rounded_val),
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO plug_energy_daily (entity, day, kwh, source, updated_at)
+                    VALUES (?, ?, 0.0, 'live', ?)
+                    """,
+                    (ent, today_str, now_i),
+                )
+                state.plug_energy_summary_cache.pop(ent, None)
+                return False
+
+            last_reading = float(row[0])
+            if val >= last_reading:
+                delta = val - last_reading
+                if delta == 0:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO plug_energy_daily (entity, day, kwh, source, updated_at)
+                        VALUES (?, ?, 0.0, 'live', ?)
+                        """,
+                        (ent, today_str, now_i),
+                    )
+                    return False
+                if delta > 500.0:
+                    logger.warning(
+                        "插座电量读数异常大幅跳变已忽略: %s %.4f -> %.4f (delta=%.4f)",
+                        ent,
+                        last_reading,
+                        val,
+                        delta,
+                    )
+                    conn.execute(
+                        "UPDATE plug_energy_meta SET last_reading = ? WHERE entity = ?",
+                        (rounded_val, ent),
+                    )
+                    return False
+                conn.execute(
+                    """
+                    INSERT INTO plug_energy_daily (entity, day, kwh, source, updated_at)
+                    VALUES (?, ?, ?, 'live', ?)
+                    ON CONFLICT(entity, day) DO UPDATE SET
+                        kwh = ROUND(plug_energy_daily.kwh + excluded.kwh, 4),
+                        source = 'live',
+                        updated_at = excluded.updated_at
+                    """,
+                    (ent, today_str, round(delta, 4), now_i),
+                )
+                conn.execute(
+                    "UPDATE plug_energy_meta SET last_reading = ? WHERE entity = ?",
+                    (rounded_val, ent),
+                )
+                changed = True
+            else:
+                drop = last_reading - val
+                if drop <= 0.5:
+                    # Zigbee 偶发浮点/乱序微小回退：忽略且不降低基线
+                    return False
+                if val <= 2.0:
+                    # 判定为插座硬件重置/重新配对清零
+                    add_kwh = max(0.0, val)
+                    conn.execute(
+                        """
+                        INSERT INTO plug_energy_daily (entity, day, kwh, source, updated_at)
+                        VALUES (?, ?, ?, 'live', ?)
+                        ON CONFLICT(entity, day) DO UPDATE SET
+                            kwh = ROUND(plug_energy_daily.kwh + excluded.kwh, 4),
+                            source = 'live',
+                            updated_at = excluded.updated_at
+                        """,
+                        (ent, today_str, round(add_kwh, 4), now_i),
+                    )
+                    conn.execute(
+                        "UPDATE plug_energy_meta SET last_reading = ? WHERE entity = ?",
+                        (rounded_val, ent),
+                    )
+                    changed = add_kwh > 0
+                else:
+                    logger.warning(
+                        "插座电量读数异常大幅回退已重置基线: %s %.4f -> %.4f",
+                        ent,
+                        last_reading,
+                        val,
+                    )
+                    conn.execute(
+                        "UPDATE plug_energy_meta SET last_reading = ? WHERE entity = ?",
+                        (rounded_val, ent),
+                    )
+                    return False
+    except Exception as exc:
+        logger.warning("归档插座用电增量失败: %s: %s", type(exc).__name__, exc)
+        return False
+
+    if changed:
+        state.plug_energy_summary_cache.pop(ent, None)
+    return changed
 
 
 def _hydrate_power_history() -> tuple[deque[tuple[int, int]], float]:
@@ -410,6 +574,11 @@ class DashboardState:
         self.plug_zero_since: dict[str, float] = {}
         self.plug_stale_purged: dict[str, int] = {}
         self.plug_backfilled: set[tuple[str, str]] = set()
+        self.plug_energy_backfilled: set[str] = set()
+        self.plug_energy_backfill_retry_after: dict[str, float] = {}
+        self.plug_energy_backfill_locks: dict[str, asyncio.Lock] = {}
+        self.plug_energy_summary_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self.plug_energy_startup_task_started: bool = False
         self.climate_unavail_since: dict[str, float] = {}
         self.wan_rx_history: deque[float] = deque(maxlen=120)
         self.wan_tx_history: deque[float] = deque(maxlen=120)
@@ -2390,6 +2559,18 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
         month_usage_kwh = _fmt_num_unit(month_u_raw, ".1f", " kWh")
         prev_month_usage_kwh = _fmt_num_unit(prev_month_u_raw, ".1f", " kWh")
         year_usage_kwh = _fmt_num_unit(year_u_raw, ".0f", " kWh")
+
+        def _parse_valid_float(st_obj: dict[str, Any] | None) -> float | None:
+            if not _valid(st_obj):
+                return None
+            try:
+                return float(st_obj["state"])
+            except (TypeError, ValueError):
+                return None
+
+        month_usage_num = _parse_valid_float(month_u_raw)
+        prev_month_usage_num = _parse_valid_float(prev_month_u_raw)
+        year_usage_num = _parse_valid_float(year_u_raw)
         pf_val = _fmt_num_unit(pf_raw, ".3f", "")
         freq_hz = _fmt_num_unit(freq_raw, ".2f", " Hz")
         apparent_va = _fmt_num_unit(apparent_raw, ".0f", " VA")
@@ -2837,12 +3018,15 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     p_name = str(p_cfg.get("name", "")).strip() or fallback_name
                     p_short = str(p_cfg.get("short_name", "")).strip() or p_name
                     plug_ent_id = str(p_cfg.get("entity", "")).strip()
+                    energy_ent_id = str(p_cfg.get("energy_entity", "")).strip()
                     if not plug_ent_id:
                         return {
                             "type": "plug",
                             "name": p_name,
                             "short_name": p_short,
                             "configured": False,
+                            "has_energy": False,
+                            "energy_stats": None,
                             "main": "--",
                             "power_short": "--",
                             "sub": "待接入",
@@ -2865,7 +3049,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                     p_raw, sw_raw, en_raw, ls_raw = await asyncio.gather(
                         get_state(plug_ent_id),
                         get_state(str(p_cfg.get("switch_entity", "")).strip()),
-                        get_state(str(p_cfg.get("energy_entity", "")).strip()),
+                        get_state(energy_ent_id),
                         get_state(ls_ent) if ls_ent else asyncio.sleep(0, result=None),
                     )
                     sw_state = str(sw_raw.get("state", "")).lower() if _valid(sw_raw) else ""
@@ -2961,6 +3145,14 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                             "name": p_name,
                             "short_name": p_short,
                             "configured": True,
+                            "has_energy": bool(energy_ent_id),
+                            "energy_stats": _get_plug_energy_summary_cached(
+                                energy_ent_id,
+                                unit_price,
+                                month_usage_num,
+                                prev_month_usage_num,
+                                year_usage_num,
+                            ) if energy_ent_id else None,
                             "main": "离线",
                             "power_short": "离线",
                             "sub": " · ".join(sub_parts_stale),
@@ -2984,6 +3176,8 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         state.plug_stale_purged.pop(plug_ent_id, None)
                     if p_num is not None and plug_ent_id:
                         _record_plug_power_point(plug_ent_id, p_num)
+                    if energy_ent_id and en_kwh_val is not None:
+                        _record_plug_energy_reading(energy_ent_id, en_kwh_val)
                     is_working = p_num is not None and p_num >= active_above
                     is_plug_warn = False
                     warn_short = ""
@@ -3044,6 +3238,14 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
                         "name": p_name,
                         "short_name": p_short,
                         "configured": True,
+                        "has_energy": bool(energy_ent_id),
+                        "energy_stats": _get_plug_energy_summary_cached(
+                            energy_ent_id,
+                            unit_price,
+                            month_usage_num,
+                            prev_month_usage_num,
+                            year_usage_num,
+                        ) if energy_ent_id else None,
                         "main": main_text,
                         "power_short": power_short,
                         "sub": " · ".join(sub_parts_plug) or "功率监测",
@@ -3352,6 +3554,7 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "sg_daily_kwh": sg_daily_kwh,
             "sg_daily_date": sg_daily_date,
             "unit_price": f"¥{unit_price:.3f}/度",
+            "unit_price_num": round(float(unit_price), 4),
             "ep_cost_reset": ep_cost_reset,
             "account_balance": balance_str,
             "balance_num": balance_num,
@@ -3360,6 +3563,9 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             "month_usage_kwh": month_usage_kwh,
             "prev_month_usage_kwh": prev_month_usage_kwh,
             "year_usage_kwh": year_usage_kwh,
+            "month_usage_num": month_usage_num,
+            "prev_month_usage_num": prev_month_usage_num,
+            "year_usage_num": year_usage_num,
             "month_short": month_short,
             "year_charge_short": year_charge_short,
             "pf": pf_val,
@@ -5737,6 +5943,12 @@ async def background_poller(client: httpx.AsyncClient) -> None:
             last_slow = now
 
         await asyncio.gather(*tasks, return_exceptions=True)
+        if (
+            not state.plug_energy_startup_task_started
+            and (state.cache.get("home_assistant") or {}).get("status") == "ok"
+        ):
+            state.plug_energy_startup_task_started = True
+            asyncio.create_task(_startup_backfill_all_plug_energy())
         state.updated_at = datetime.now(TZ_CN).isoformat(timespec="seconds")
         await asyncio.sleep(fast_sec)
 
@@ -7203,36 +7415,594 @@ async def get_power_history(range: str = "1h") -> dict[str, Any]:
     }
 
 
-def _find_plug_config(name: str = "") -> tuple[str, str]:
-    """在已配置的 Home Assistant 设备中查找 type=plug 或 type=plugs 子项，返回 (name, power_entity_id)"""
+def _iter_plug_configs() -> list[tuple[str, str, str]]:
+    """遍历已配置的 type=plug / type=plugs 子项，返回所有非空 power_entity 的 (name, power_entity, energy_entity)"""
     ha_cfg = state.config.get("home_assistant", {}) or {}
     devs = ha_cfg.get("devices") or []
-    plugs: list[tuple[str, str]] = []
-    target = str(name or "").strip()
+    out: list[tuple[str, str, str]] = []
     for dc in devs:
         if not isinstance(dc, dict):
             continue
         k = str(dc.get("type", "")).strip().lower()
         if k == "plug":
-            d_name = str(dc.get("name", "")).strip() or "Wi-Fi 插座"
             ent = str(dc.get("entity", "")).strip()
             if ent:
-                plugs.append((d_name, ent))
-                if target and d_name == target:
-                    return d_name, ent
+                d_name = str(dc.get("name", "")).strip() or "智能插座"
+                out.append((d_name, ent, str(dc.get("energy_entity", "")).strip()))
         elif k == "plugs":
             for i, sub in enumerate(dc.get("items") or []):
                 if not isinstance(sub, dict):
                     continue
-                d_name = str(sub.get("name", "")).strip() or f"插座 {i + 1}"
                 ent = str(sub.get("entity", "")).strip()
                 if ent:
-                    plugs.append((d_name, ent))
-                    if target and d_name == target:
-                        return d_name, ent
-    if not target and plugs:
-        return plugs[0]
-    return "", ""
+                    d_name = str(sub.get("name", "")).strip() or f"插座 {i + 1}"
+                    out.append((d_name, ent, str(sub.get("energy_entity", "")).strip()))
+    return out
+
+
+def _find_plug_full_config(name: str = "") -> tuple[str, str, str]:
+    """按名称查找插座配置，返回 (name, power_entity_id, energy_entity_id)"""
+    plugs = _iter_plug_configs()
+    target = str(name or "").strip()
+    if not target:
+        return plugs[0] if plugs else ("", "", "")
+    for item in plugs:
+        if item[0] == target:
+            return item
+    return "", "", ""
+
+
+def _list_plug_energy_configs() -> list[tuple[str, str, str]]:
+    """返回所有已配置非空 energy_entity 的插座"""
+    return [item for item in _iter_plug_configs() if item[2]]
+
+
+def _find_plug_config(name: str = "") -> tuple[str, str]:
+    """兼容旧调用：返回 (name, power_entity_id)"""
+    p_name, p_ent, _ = _find_plug_full_config(name)
+    return p_name, p_ent
+
+
+def _calc_energy_share(part_kwh: float | None, total_kwh: float | None) -> float | None:
+    if part_kwh is None or total_kwh is None or total_kwh <= 0.5 or part_kwh < 0:
+        return None
+    pct = round(part_kwh / total_kwh * 100.0, 1)
+    if pct > 100.0:
+        return None
+    return pct
+
+
+def _prev_month_ym(cur_dt: datetime) -> str:
+    if cur_dt.month == 1:
+        return f"{cur_dt.year - 1:04d}-12"
+    return f"{cur_dt.year:04d}-{cur_dt.month - 1:02d}"
+
+
+def _load_plug_energy_daily_rows(energy_entity: str) -> dict[str, float]:
+    day_rows: dict[str, float] = {}
+    if not energy_entity or not HISTORY_DB_PATH.is_file():
+        return day_rows
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            for r_day, r_kwh in conn.execute(
+                "SELECT day, kwh FROM plug_energy_daily WHERE entity = ? ORDER BY day ASC",
+                (energy_entity,),
+            ).fetchall():
+                day_rows[str(r_day)] = max(0.0, float(r_kwh or 0.0))
+    except Exception as exc:
+        logger.warning("读取插座用电日归档失败 (%s): %s: %s", energy_entity, type(exc).__name__, exc)
+    return day_rows
+
+
+def _aggregate_plug_energy_kwh(
+    day_rows: dict[str, float],
+    now_dt: datetime | None = None,
+) -> dict[str, Any]:
+    """基于已读取的 day_rows 聚合纯 kWh 数值（无数据库 I/O）"""
+    cur_dt = _to_cn_dt(now_dt)
+    today_str = cur_dt.strftime("%Y-%m-%d")
+    cur_ym = cur_dt.strftime("%Y-%m")
+    prev_ym = _prev_month_ym(cur_dt)
+    cur_year = cur_dt.strftime("%Y")
+
+    today_kwh = 0.0
+    month_kwh = 0.0
+    prev_month_sum = 0.0
+    has_prev_month = False
+    year_kwh = 0.0
+
+    for d_s, k_v in day_rows.items():
+        if d_s == today_str:
+            today_kwh += k_v
+        if d_s.startswith(cur_ym + "-"):
+            month_kwh += k_v
+        if d_s.startswith(prev_ym + "-"):
+            prev_month_sum += k_v
+            has_prev_month = True
+        if d_s.startswith(cur_year + "-"):
+            year_kwh += k_v
+
+    return {
+        "today_kwh": round(today_kwh, 2),
+        "month_kwh": round(month_kwh, 2),
+        "prev_month_kwh": round(prev_month_sum, 2) if has_prev_month else None,
+        "year_kwh": round(year_kwh, 2),
+        "tracked_days": len(day_rows),
+    }
+
+
+def _attach_energy_cost_and_share(
+    base_kwh: dict[str, Any],
+    unit_price: float,
+    month_total_kwh: float | None = None,
+    prev_month_total_kwh: float | None = None,
+    year_total_kwh: float | None = None,
+) -> dict[str, Any]:
+    """统一为纯 kWh 聚合字典附加估算电费与全屋占比"""
+    price = float(unit_price) if unit_price and unit_price > 0 else 0.60
+    pm = base_kwh.get("prev_month_kwh")
+    return {
+        "today_kwh": base_kwh["today_kwh"],
+        "today_cost": round(float(base_kwh["today_kwh"]) * price, 2),
+        "month_kwh": base_kwh["month_kwh"],
+        "month_cost": round(float(base_kwh["month_kwh"]) * price, 2),
+        "month_share_pct": _calc_energy_share(base_kwh["month_kwh"], month_total_kwh),
+        "prev_month_kwh": pm,
+        "prev_month_cost": round(float(pm) * price, 2) if pm is not None else None,
+        "prev_month_share_pct": _calc_energy_share(pm, prev_month_total_kwh),
+        "year_kwh": base_kwh["year_kwh"],
+        "year_cost": round(float(base_kwh["year_kwh"]) * price, 2),
+        "year_share_pct": _calc_energy_share(base_kwh["year_kwh"], year_total_kwh),
+        "unit_price": round(price, 4),
+        "tracked_days": base_kwh["tracked_days"],
+    }
+
+
+def _build_plug_energy_summary(
+    energy_entity: str,
+    unit_price: float,
+    month_total_kwh: float | None = None,
+    prev_month_total_kwh: float | None = None,
+    year_total_kwh: float | None = None,
+    now_dt: datetime | None = None,
+    day_rows: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """汇总今日 / 本月 / 上月 / 本年用电量、电费与全屋占比（支持复用已查询的 day_rows）"""
+    rows = day_rows if day_rows is not None else _load_plug_energy_daily_rows(energy_entity)
+    base_kwh = _aggregate_plug_energy_kwh(rows, now_dt=now_dt)
+    return _attach_energy_cost_and_share(
+        base_kwh,
+        unit_price,
+        month_total_kwh,
+        prev_month_total_kwh,
+        year_total_kwh,
+    )
+
+
+def _get_plug_energy_summary_cached(
+    energy_entity: str,
+    unit_price: float,
+    month_total_kwh: float | None = None,
+    prev_month_total_kwh: float | None = None,
+    year_total_kwh: float | None = None,
+) -> dict[str, Any]:
+    ent = str(energy_entity or "").strip()
+    now_t = time.time()
+    cached = state.plug_energy_summary_cache.get(ent) if ent else None
+    if cached and (now_t - cached[0]) < 60.0:
+        base_kwh = cached[1]
+    else:
+        base_kwh = _aggregate_plug_energy_kwh(_load_plug_energy_daily_rows(ent))
+        if ent:
+            state.plug_energy_summary_cache[ent] = (now_t, base_kwh)
+    return _attach_energy_cost_and_share(
+        base_kwh,
+        unit_price,
+        month_total_kwh,
+        prev_month_total_kwh,
+        year_total_kwh,
+    )
+
+
+def _parse_ha_stat_day(raw_start: Any) -> str | None:
+    """将 HA recorder 统计项的 start 字段（毫秒/秒时间戳或 ISO 字符串）转为 TZ_CN 自然日 YYYY-MM-DD"""
+    if raw_start is None:
+        return None
+    if isinstance(raw_start, (int, float)):
+        ts = float(raw_start)
+        if ts > 1e12:
+            ts /= 1000.0
+        try:
+            return datetime.fromtimestamp(ts, tz=TZ_CN).strftime("%Y-%m-%d")
+        except (OSError, OverflowError, ValueError):
+            return None
+    s = str(raw_start).strip()
+    if not s:
+        return None
+    ts_iso = _parse_iso_ts(s)
+    if ts_iso is not None:
+        return datetime.fromtimestamp(ts_iso, tz=TZ_CN).strftime("%Y-%m-%d")
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        return s[:10]
+    return None
+
+
+def _parse_ha_ws_statistics(rows: list[dict[str, Any]]) -> tuple[dict[str, float], float | None]:
+    """解析 HA recorder/statistics_during_period 返回的单实体日统计数组"""
+    if not rows:
+        return {}, None
+
+    parsed_rows: list[tuple[str, float, dict[str, Any]]] = []
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        day_s = _parse_ha_stat_day(item.get("start"))
+        if not day_s:
+            continue
+        sort_ts = 0.0
+        raw_st = item.get("start")
+        if isinstance(raw_st, (int, float)):
+            sort_ts = float(raw_st)
+        else:
+            iso_t = _parse_iso_ts(raw_st)
+            sort_ts = float(iso_t or 0.0)
+        parsed_rows.append((day_s, sort_ts, item))
+
+    parsed_rows.sort(key=lambda x: (x[0], x[1]))
+    daily: dict[str, float] = {}
+    prev_sum: float | None = None
+    prev_state: float | None = None
+    latest_state: float | None = None
+
+    for day_s, _, item in parsed_rows:
+        st_raw = item.get("state")
+        sum_raw = item.get("sum")
+        chg_raw = item.get("change")
+        cur_state: float | None = None
+        cur_sum: float | None = None
+        cur_chg: float | None = None
+        if st_raw not in (None, "", "unavailable", "unknown"):
+            try:
+                cur_state = float(st_raw)
+                latest_state = cur_state
+            except (TypeError, ValueError):
+                pass
+        if sum_raw not in (None, "", "unavailable", "unknown"):
+            try:
+                cur_sum = float(sum_raw)
+            except (TypeError, ValueError):
+                pass
+        if chg_raw not in (None, "", "unavailable", "unknown"):
+            try:
+                cur_chg = float(chg_raw)
+            except (TypeError, ValueError):
+                pass
+
+        day_kwh: float | None = None
+        if cur_chg is not None and 0.0 <= cur_chg <= 500.0:
+            day_kwh = cur_chg
+        elif cur_sum is not None:
+            if prev_sum is not None:
+                diff = cur_sum - prev_sum
+                if 0.0 <= diff <= 500.0:
+                    day_kwh = diff
+        elif cur_state is not None:
+            if prev_state is not None:
+                if cur_state >= prev_state:
+                    diff = cur_state - prev_state
+                    if 0.0 <= diff <= 500.0:
+                        day_kwh = diff
+                elif (prev_state - cur_state) > 0.5 and cur_state <= 2.0:
+                    day_kwh = max(0.0, cur_state)
+
+        if cur_sum is not None:
+            prev_sum = cur_sum
+        if cur_state is not None:
+            prev_state = cur_state
+
+        if day_kwh is not None:
+            daily[day_s] = round(daily.get(day_s, 0.0) + max(0.0, day_kwh), 4)
+
+    return daily, latest_state
+
+
+def _parse_ha_rest_energy_history(points: list[dict[str, Any]]) -> tuple[dict[str, float], float | None]:
+    """解析 HA /api/history/period 返回的单实体递增电量读数序列"""
+    readings: list[tuple[float, float]] = []
+    for pt in points:
+        if not isinstance(pt, dict):
+            continue
+        st_s = pt.get("state")
+        if st_s in (None, "", "unavailable", "unknown"):
+            continue
+        ts_raw = pt.get("last_updated") or pt.get("last_changed") or pt.get("lu") or pt.get("lc")
+        ts_v: float | None = None
+        if isinstance(ts_raw, (int, float)):
+            ts_v = float(ts_raw)
+        elif ts_raw is not None:
+            ts_v = _parse_iso_ts(ts_raw)
+        if ts_v is None:
+            continue
+        try:
+            val = float(st_s)
+        except (TypeError, ValueError):
+            continue
+        if val < 0:
+            continue
+        readings.append((ts_v, val))
+
+    readings.sort(key=lambda x: x[0])
+    if not readings:
+        return {}, None
+
+    daily: dict[str, float] = {}
+    prev_val = readings[0][1]
+    latest_state = readings[-1][1]
+    # 首个有效读数当天也标记为存在记录，避免 0 度用电天被误判为「暂无记录」
+    first_day = datetime.fromtimestamp(readings[0][0], tz=TZ_CN).strftime("%Y-%m-%d")
+    daily.setdefault(first_day, 0.0)
+    for ts_v, val in readings[1:]:
+        day_s = datetime.fromtimestamp(ts_v, tz=TZ_CN).strftime("%Y-%m-%d")
+        daily.setdefault(day_s, 0.0)
+        if val >= prev_val:
+            diff = val - prev_val
+            if 0.0 < diff <= 500.0:
+                daily[day_s] = round(daily[day_s] + diff, 4)
+            prev_val = val
+        else:
+            drop = prev_val - val
+            if drop <= 0.5:
+                continue
+            if val <= 2.0:
+                if val > 0:
+                    daily[day_s] = round(daily[day_s] + val, 4)
+            prev_val = val
+    return daily, latest_state
+
+
+async def _backfill_plug_energy_from_ha_ws(
+    energy_entity: str,
+    days: int = 400,
+) -> tuple[dict[str, float], float | None]:
+    """通过 Home Assistant WebSocket 拉取长期统计按日用电量（失败优雅降级）"""
+    ha_cfg = state.config.get("home_assistant", {}) or {}
+    base_url = str(ha_cfg.get("url", "")).strip().rstrip("/")
+    token = str(ha_cfg.get("token", "")).strip()
+    if not base_url or not token or not energy_entity:
+        return {}, None
+    try:
+        import websockets  # type: ignore[import-not-found]
+    except Exception:
+        logger.debug("当前环境未安装 websockets，跳过 HA 长期统计回填")
+        return {}, None
+
+    if base_url.startswith("https://"):
+        ws_url = "wss://" + base_url[len("https://"):] + "/api/websocket"
+    elif base_url.startswith("http://"):
+        ws_url = "ws://" + base_url[len("http://"):] + "/api/websocket"
+    else:
+        return {}, None
+
+    now_cn = datetime.now(TZ_CN)
+    start_cn = (now_cn - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+    ssl_ctx: Any = None
+    if ws_url.startswith("wss://"):
+        import ssl
+
+        ssl_ctx = ssl._create_unverified_context()
+
+    try:
+        async with websockets.connect(
+            ws_url,
+            ssl=ssl_ctx,
+            open_timeout=8.0,
+            close_timeout=4.0,
+            max_size=16 * 1024 * 1024,
+        ) as ws:
+            first_raw = await asyncio.wait_for(ws.recv(), timeout=8.0)
+            first_msg = json.loads(first_raw)
+            if first_msg.get("type") != "auth_required":
+                return {}, None
+            await ws.send(json.dumps({"type": "auth", "access_token": token}))
+            auth_raw = await asyncio.wait_for(ws.recv(), timeout=8.0)
+            auth_msg = json.loads(auth_raw)
+            if auth_msg.get("type") != "auth_ok":
+                logger.warning("HA WebSocket 鉴权失败: %s", auth_msg.get("message", auth_msg.get("type")))
+                return {}, None
+
+            await ws.send(
+                json.dumps(
+                    {
+                        "id": 1,
+                        "type": "recorder/statistics_during_period",
+                        "start_time": start_cn.isoformat(),
+                        "end_time": now_cn.isoformat(),
+                        "statistic_ids": [energy_entity],
+                        "period": "day",
+                        "types": ["change", "sum", "state"],
+                    }
+                )
+            )
+            resp_raw = await asyncio.wait_for(ws.recv(), timeout=15.0)
+            resp_msg = json.loads(resp_raw)
+            if not resp_msg.get("success"):
+                logger.warning("HA WebSocket 长期统计查询失败 (%s): %s", energy_entity, resp_msg.get("error"))
+                return {}, None
+            res_map = resp_msg.get("result") or {}
+            rows = res_map.get(energy_entity) or []
+            if not isinstance(rows, list):
+                return {}, None
+            return _parse_ha_ws_statistics(rows)
+    except Exception as exc:
+        logger.warning("HA WebSocket 回填插座电量失败 (%s): %s: %s", energy_entity, type(exc).__name__, exc)
+        return {}, None
+
+
+async def _backfill_plug_energy_from_ha_rest(
+    energy_entity: str,
+    days: int = 10,
+) -> tuple[dict[str, float], float | None]:
+    """降级方案：通过 HA HTTP REST /api/history/period 回填近 N 天插座电量"""
+    ha_cfg = state.config.get("home_assistant", {}) or {}
+    base_url = str(ha_cfg.get("url", "")).strip().rstrip("/")
+    token = str(ha_cfg.get("token", "")).strip()
+    if not base_url or not token or not energy_entity:
+        return {}, None
+    now_cn = datetime.now(TZ_CN)
+    start_cn = (now_cn - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+    hclient = state.http_client
+    close_after = False
+    if hclient is None:
+        hclient = httpx.AsyncClient(verify=False)
+        close_after = True
+    try:
+        rr = await hclient.get(
+            f"{base_url}/api/history/period/{start_cn.isoformat()}",
+            params={
+                "filter_entity_id": energy_entity,
+                "minimal_response": "1",
+                "no_attributes": "1",
+            },
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=8.0,
+        )
+        if rr.status_code != 200:
+            return {}, None
+        arr = rr.json() or []
+        if not arr or not isinstance(arr[0], list):
+            return {}, None
+        return _parse_ha_rest_energy_history(arr[0])
+    except Exception as exc:
+        logger.warning("HA REST 回填插座电量失败 (%s): %s: %s", energy_entity, type(exc).__name__, exc)
+        return {}, None
+    finally:
+        if close_after:
+            await hclient.aclose()
+
+
+def _merge_backfilled_plug_energy(
+    energy_entity: str,
+    daily_map: dict[str, float],
+    latest_state: float | None,
+    src: str,
+    now_dt: datetime | None = None,
+) -> int:
+    """将回填的按日电量安全合并进 plug_energy_daily 并校准 plug_energy_meta"""
+    ent = str(energy_entity or "").strip()
+    if not ent:
+        return 0
+    cur_dt = _to_cn_dt(now_dt)
+    today_str = cur_dt.strftime("%Y-%m-%d")
+    now_i = int(cur_dt.timestamp())
+    merged = 0
+    try:
+        with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+            existing_rows = {
+                str(r[0]): (float(r[1] or 0.0), str(r[2] or ""))
+                for r in conn.execute(
+                    "SELECT day, kwh, source FROM plug_energy_daily WHERE entity = ?",
+                    (ent,),
+                ).fetchall()
+            }
+            for day_s, bf_kwh in sorted(daily_map.items()):
+                kwh_val = round(max(0.0, float(bf_kwh)), 4)
+                ex = existing_rows.get(day_s)
+                if day_s < today_str:
+                    if ex is None or ex[1] != "live" or (ex[0] <= 0.0 and kwh_val > 0.0):
+                        conn.execute(
+                            """
+                            INSERT INTO plug_energy_daily (entity, day, kwh, source, updated_at)
+                            VALUES (?, ?, ?, ?, ?)
+                            ON CONFLICT(entity, day) DO UPDATE SET
+                                kwh = excluded.kwh,
+                                source = excluded.source,
+                                updated_at = excluded.updated_at
+                            """,
+                            (ent, day_s, kwh_val, src, now_i),
+                        )
+                        merged += 1
+                elif day_s == today_str:
+                    local_kwh = ex[0] if ex is not None else 0.0
+                    if ex is None or kwh_val > local_kwh:
+                        conn.execute(
+                            """
+                            INSERT INTO plug_energy_daily (entity, day, kwh, source, updated_at)
+                            VALUES (?, ?, ?, ?, ?)
+                            ON CONFLICT(entity, day) DO UPDATE SET
+                                kwh = excluded.kwh,
+                                source = CASE WHEN plug_energy_daily.source = 'live' THEN 'live' ELSE excluded.source END,
+                                updated_at = excluded.updated_at
+                            """,
+                            (ent, day_s, kwh_val, src, now_i),
+                        )
+                        merged += 1
+            meta_row = conn.execute(
+                "SELECT last_reading FROM plug_energy_meta WHERE entity = ?",
+                (ent,),
+            ).fetchone()
+            cur_base = float(meta_row[0]) if (meta_row is not None and meta_row[0] is not None) else None
+            new_base = cur_base
+            if latest_state is not None and (cur_base is None or latest_state > cur_base):
+                new_base = round(latest_state, 4)
+            conn.execute(
+                """
+                INSERT INTO plug_energy_meta (entity, last_reading, backfill_source)
+                VALUES (?, ?, ?)
+                ON CONFLICT(entity) DO UPDATE SET
+                    last_reading = COALESCE(excluded.last_reading, plug_energy_meta.last_reading),
+                    backfill_source = CASE WHEN excluded.backfill_source != '' THEN excluded.backfill_source ELSE plug_energy_meta.backfill_source END
+                """,
+                (ent, new_base, src),
+            )
+    except Exception as exc:
+        logger.warning("合并回填插座电量失败 (%s): %s: %s", ent, type(exc).__name__, exc)
+        return 0
+    state.plug_energy_summary_cache.pop(ent, None)
+    return merged
+
+
+async def _ensure_plug_energy_backfilled(energy_entity: str) -> None:
+    """确保指定插座电量实体已完成回填（per-entity 锁防并发竞态，失败 5 分钟冷却后重试）"""
+    ent = str(energy_entity or "").strip()
+    if not ent or ent in state.plug_energy_backfilled:
+        return
+    now_t = time.time()
+    if now_t < state.plug_energy_backfill_retry_after.get(ent, 0.0):
+        return
+
+    lock = state.plug_energy_backfill_locks.setdefault(ent, asyncio.Lock())
+    async with lock:
+        if ent in state.plug_energy_backfilled:
+            return
+        if time.time() < state.plug_energy_backfill_retry_after.get(ent, 0.0):
+            return
+        daily_map, latest_state = await _backfill_plug_energy_from_ha_ws(ent, days=400)
+        src = ""
+        if daily_map:
+            src = "ha_stat"
+        else:
+            daily_map, latest_state = await _backfill_plug_energy_from_ha_rest(ent, days=10)
+            if daily_map:
+                src = "ha_hist"
+
+        if daily_map or latest_state is not None:
+            merged = _merge_backfilled_plug_energy(ent, daily_map, latest_state, src)
+            state.plug_energy_backfilled.add(ent)
+            state.plug_energy_backfill_retry_after.pop(ent, None)
+            logger.info("插座电量回填完成: %s source=%s days=%d merged=%d", ent, src or "none", len(daily_map), merged)
+        else:
+            state.plug_energy_backfill_retry_after[ent] = time.time() + 300.0
+            logger.warning("插座电量回填未获取到数据，将于 5 分钟后重试: %s", ent)
+
+
+async def _startup_backfill_all_plug_energy() -> None:
+    """后台顺序回填所有已配置 energy_entity 的插座，绝不阻塞首屏启动与 10s 主循环"""
+    try:
+        configs = _list_plug_energy_configs()
+        for _, _, energy_ent in configs:
+            await _ensure_plug_energy_backfilled(energy_ent)
+    except Exception as exc:
+        logger.warning("启动回填插座电量任务异常: %s", exc)
 
 
 async def _backfill_plug_power_from_ha(
@@ -7571,6 +8341,135 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
         is_offline=is_offline,
         stale_age=stale_age,
     )
+
+
+@app.get("/api/plug_energy_history")
+async def get_plug_energy_history(
+    name: str = "",
+    range_key: str = Query("30d", alias="range"),
+) -> dict[str, Any]:
+    """查询指定小米 Zigbee 插座的按日 / 按月永久累计用电量与全屋占比（30d / 12m）"""
+    rng = str(range_key or "30d").strip().lower()
+    if rng not in ("30d", "12m"):
+        rng = "30d"
+
+    plug_name, _, energy_entity = _find_plug_full_config(name)
+    if not energy_entity:
+        return {
+            "supported": False,
+            "name": plug_name or name,
+            "range": rng,
+            "summary": None,
+            "range_summary": None,
+            "series": [],
+        }
+
+    if energy_entity not in state.plug_energy_backfilled:
+        await _ensure_plug_energy_backfilled(energy_entity)
+
+    ha_cache = state.cache.get("home_assistant") or {}
+    unit_price = _parse_float(ha_cache.get("unit_price_num")) or 0.60
+    month_total_kwh = _parse_float(ha_cache.get("month_usage_num"))
+    prev_month_total_kwh = _parse_float(ha_cache.get("prev_month_usage_num"))
+    year_total_kwh = _parse_float(ha_cache.get("year_usage_num"))
+
+    now_cn = datetime.now(TZ_CN)
+    today_date = now_cn.date()
+    day_rows: dict[str, float] = {}
+    backfill_source = ""
+    try:
+        if HISTORY_DB_PATH.is_file():
+            with sqlite3.connect(HISTORY_DB_PATH, timeout=5.0) as conn:
+                for r_day, r_kwh in conn.execute(
+                    "SELECT day, kwh FROM plug_energy_daily WHERE entity = ? ORDER BY day ASC",
+                    (energy_entity,),
+                ).fetchall():
+                    day_rows[str(r_day)] = max(0.0, float(r_kwh or 0.0))
+                mr = conn.execute(
+                    "SELECT backfill_source FROM plug_energy_meta WHERE entity = ?",
+                    (energy_entity,),
+                ).fetchone()
+                if mr and mr[0]:
+                    backfill_source = str(mr[0])
+    except Exception as exc:
+        logger.warning("读取插座用电历史失败 (%s): %s", energy_entity, exc)
+
+    summary = _build_plug_energy_summary(
+        energy_entity=energy_entity,
+        unit_price=unit_price,
+        month_total_kwh=month_total_kwh,
+        prev_month_total_kwh=prev_month_total_kwh,
+        year_total_kwh=year_total_kwh,
+        now_dt=now_cn,
+        day_rows=day_rows,
+    )
+
+    weekdays_cn = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    series: list[dict[str, Any]] = []
+    if rng == "30d":
+        for offset in range(29, -1, -1):
+            d_obj = today_date - timedelta(days=offset)
+            d_key = d_obj.strftime("%Y-%m-%d")
+            has_data = d_key in day_rows
+            kwh_v = round(day_rows[d_key], 2) if has_data else 0.0
+            series.append(
+                {
+                    "key": d_key,
+                    "label": d_obj.strftime("%m/%d"),
+                    "full_label": f"{d_key} ({weekdays_cn[d_obj.weekday()]})",
+                    "kwh": kwh_v,
+                    "cost": round(kwh_v * unit_price, 2),
+                    "has_data": has_data,
+                }
+            )
+    else:
+        month_totals: dict[str, tuple[float, int]] = {}
+        for d_key, k_v in day_rows.items():
+            ym = d_key[:7]
+            prev_s, prev_c = month_totals.get(ym, (0.0, 0))
+            month_totals[ym] = (prev_s + k_v, prev_c + 1)
+
+        base_idx = today_date.year * 12 + (today_date.month - 1)
+        for i in range(11, -1, -1):
+            idx_m = base_idx - i
+            y_v = idx_m // 12
+            m_v = (idx_m % 12) + 1
+            ym_key = f"{y_v:04d}-{m_v:02d}"
+            has_data = ym_key in month_totals
+            kwh_sum = round(month_totals[ym_key][0], 2) if has_data else 0.0
+            days_cnt = month_totals[ym_key][1] if has_data else 0
+            short_lbl = f"{str(y_v)[2:]}/{m_v}" if (m_v == 1 or i == 11) else f"{m_v}月"
+            series.append(
+                {
+                    "key": ym_key,
+                    "label": short_lbl,
+                    "full_label": f"{y_v}年{m_v}月",
+                    "kwh": kwh_sum,
+                    "cost": round(kwh_sum * unit_price, 2),
+                    "days": days_cnt,
+                    "has_data": has_data,
+                }
+            )
+
+    active_items = [it for it in series if it["has_data"]]
+    total_kwh = round(sum(it["kwh"] for it in active_items), 2)
+
+    return {
+        "supported": True,
+        "name": plug_name,
+        "range": rng,
+        "persisted": DATA_DIR_PERSISTED,
+        "data_dir": str(DATA_DIR),
+        "backfill_source": backfill_source,
+        "unit_price": round(unit_price, 4),
+        "summary": summary,
+        "range_summary": {
+            "total_kwh": total_kwh,
+            "total_cost": round(total_kwh * unit_price, 2),
+            "active_buckets": len(active_items),
+        },
+        "series": series,
+    }
 
 
 async def _post_unifi_report(

@@ -753,9 +753,14 @@
     .modal-card.wide { max-width: 680px; }
     .sh-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
     .sh-meta { font-size: 11.5px; color: var(--text-muted); margin-bottom: 4px; }
-    .sh-tabs { display: inline-flex; background: var(--bg-card-subtle); padding: 2px; border-radius: 999px; border: 1px solid var(--border-hairline); }
-    .sh-tab { border: none; background: transparent; color: var(--text-secondary); font-size: 11.5px; font-weight: 500; padding: 4px 11px; border-radius: 999px; cursor: pointer; }
+    .sh-tabs { display: inline-flex; align-items: center; background: var(--bg-card-subtle); padding: 2px; border-radius: 999px; border: 1px solid var(--border-hairline); }
+    .sh-tab { border: none; background: transparent; color: var(--text-secondary); font-size: 11.5px; font-weight: 500; padding: 4px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
     .sh-tab.active { background: var(--bg-card); color: var(--text-primary); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .sh-tab-sep { width: 1px; height: 14px; background: var(--border-hairline); margin: 0 3px; align-self: center; flex-shrink: 0; }
+    .eh-bar-rect { transition: opacity 0.12s ease; }
+    .eh-bar-rect:not(.eh-bar-empty).is-dim { opacity: 0.78; }
+    .eh-bar-rect:not(.eh-bar-empty).is-hover { opacity: 1; }
+    .eh-bar-empty { fill: var(--border-hairline); opacity: 0.55; }
     .sh-sum-grid { display: flex; margin-bottom: 10px; }
     .sh-sum-grid > * { flex: 1; min-width: 0; }
     .sh-sum-grid > * + * { margin-left: 8px; }
@@ -2474,6 +2479,35 @@
     var activePowerDecimal = false;
     var activePlugIdx = -1;
     var activePlugSubIdx = 0;
+    var activeEnergySeries = [];
+
+    function fmtEnergyKwh(v) {
+      if (v == null || isNaN(v)) return "--";
+      var n = Number(v);
+      if (n < 10) return n.toFixed(2) + " 度";
+      return n.toFixed(1) + " 度";
+    }
+
+    function fmtEnergyTick(v, maxVal) {
+      var n = Number(v) || 0;
+      if (maxVal < 3) return n.toFixed(1) + "度";
+      return Math.round(n) + "度";
+    }
+
+    function fmtCny(v) {
+      if (v == null || isNaN(v)) return "--";
+      var n = Number(v);
+      if (n >= 100) return "¥" + Math.round(n);
+      if (n >= 10) return "¥" + n.toFixed(1);
+      return "¥" + n.toFixed(2);
+    }
+
+    function fmtEnergyDetailText(kwh, cost, sharePct) {
+      var parts = [fmtEnergyKwh(kwh)];
+      if (cost != null && !isNaN(cost)) parts.push("约 " + fmtCny(cost));
+      if (sharePct != null && !isNaN(sharePct)) parts.push("占全屋 " + sharePct + "%");
+      return parts.join(" · ");
+    }
 
     function fmtPowerW(w, allowDecimal) {
       if (w == null || isNaN(w)) return "--";
@@ -2816,7 +2850,18 @@
           : (d.last_reported_str || d.last_reported_age);
         rows.push(["最近上报", repTxt]);
       }
-      if (d.energy_kwh != null) rows.push(["累计用电量", d.energy_kwh + " kWh"]);
+      if (d.has_energy && d.energy_stats) {
+        var es = d.energy_stats;
+        rows.push(["今日用电", fmtEnergyDetailText(es.today_kwh, es.today_cost, null)]);
+        rows.push(["本月累计", fmtEnergyDetailText(es.month_kwh, es.month_cost, es.month_share_pct)]);
+        if (es.prev_month_kwh != null) {
+          rows.push(["上月累计", fmtEnergyDetailText(es.prev_month_kwh, es.prev_month_cost, es.prev_month_share_pct)]);
+        } else {
+          rows.push(["上月累计", "暂无上月记录"]);
+        }
+        rows.push(["本年累计", fmtEnergyDetailText(es.year_kwh, es.year_cost, es.year_share_pct)]);
+      }
+      if (d.energy_kwh != null) rows.push(["硬件总读数", d.energy_kwh + " kWh"]);
       if (d.active_above != null) rows.push(["工作判定阈值", "≥ " + d.active_above + " W 视为运行中"]);
       if (d.warn_reason) rows.push(["异常告警", d.warn_reason]);
       if (d.sub) rows.push(["附加摘要", d.sub]);
@@ -2848,6 +2893,145 @@
       return '<div class="plug-switcher">' + btns + '</div>';
     }
 
+    function buildPlugRangeTabsHtml(rng, hasEnergy) {
+      var powerTabs = [
+        ["1h", "近 1 小时"],
+        ["24h", "近 24 小时"],
+        ["7d", "近 7 天"]
+      ].map(function (pair) {
+        var act = pair[0] === rng ? " active" : "";
+        return '<button class="sh-tab' + act + '" onclick="switchPowerRange(\'' + pair[0] + '\')">' + pair[1] + '</button>';
+      }).join("");
+      if (!hasEnergy) return powerTabs;
+      var energyTabs = [
+        ["30d", "近 30 天"],
+        ["12m", "近 12 月"]
+      ].map(function (pair) {
+        var act = pair[0] === rng ? " active" : "";
+        return '<button class="sh-tab' + act + '" onclick="switchPowerRange(\'' + pair[0] + '\')">' + pair[1] + '</button>';
+      }).join("");
+      return powerTabs + '<span class="sh-tab-sep"></span>' + energyTabs;
+    }
+
+    function setEhHover(idx) {
+      var el = document.getElementById("ehHoverReadout");
+      var bars = document.querySelectorAll("#modalRows .eh-bar-rect");
+      for (var bi = 0; bi < bars.length; bi++) {
+        if (bars[bi].classList.contains("eh-bar-empty")) continue;
+        if (idx != null && bi === idx) {
+          bars[bi].classList.add("is-hover");
+          bars[bi].classList.remove("is-dim");
+        } else {
+          bars[bi].classList.remove("is-hover");
+          bars[bi].classList.add("is-dim");
+        }
+      }
+      if (!el) return;
+      if (idx == null || !activeEnergySeries[idx]) {
+        el.textContent = "悬停柱条查看日期与用电量";
+        return;
+      }
+      var pt = activeEnergySeries[idx];
+      if (!pt.has_data) {
+        el.textContent = pt.full_label + " · 暂无记录";
+        return;
+      }
+      var extra = (activePowerModalRange === "12m" && pt.days != null) ? ("（统计 " + pt.days + " 天）") : "";
+      el.textContent = pt.full_label + " · " + fmtEnergyKwh(pt.kwh) + " · 约 " + fmtCny(pt.cost) + extra;
+    }
+
+    function buildEnergyBarSvg(series, rng) {
+      if (!series || !series.length) {
+        return '<div class="empty-hint" style="padding:36px 0;text-align:center;">暂无用电量记录，等待后台采集归档中…</div>';
+      }
+      var hasAny = false;
+      var maxV = 0;
+      var peakIdx = -1;
+      for (var i = 0; i < series.length; i++) {
+        if (series[i].has_data) {
+          hasAny = true;
+          var kv = Number(series[i].kwh) || 0;
+          if (kv >= maxV) {
+            maxV = kv;
+            peakIdx = i;
+          }
+        }
+      }
+      if (!hasAny) {
+        return '<div class="empty-hint" style="padding:36px 0;text-align:center;">该时段暂无用电量记录，升级后将自动持续归档</div>';
+      }
+
+      var W = 600, H = 168, pL = 50, pR = 12, pT = 20, pB = 10;
+      var plotW = W - pL - pR, plotH = H - pT - pB;
+      var baseY = pT + plotH;
+      var yHigh;
+      if (maxV <= 0.5) yHigh = 1;
+      else if (maxV <= 2) yHigh = Math.ceil((maxV * 1.25) * 2) / 2;
+      else if (maxV <= 10) yHigh = Math.ceil((maxV * 1.2) / 2) * 2;
+      else if (maxV <= 50) yHigh = Math.ceil((maxV * 1.18) / 5) * 5;
+      else if (maxV <= 200) yHigh = Math.ceil((maxV * 1.15) / 20) * 20;
+      else yHigh = Math.ceil((maxV * 1.15) / 50) * 50;
+
+      var gridHtml = "";
+      var ticks = [0, 0.5, 1];
+      for (var t = 0; t < ticks.length; t++) {
+        var tv = yHigh * ticks[t];
+        var ty = pT + plotH - (ticks[t] * plotH);
+        gridHtml += '<line x1="' + pL + '" y1="' + ty.toFixed(1) + '" x2="' + (W - pR) + '" y2="' + ty.toFixed(1) + '" stroke="var(--border-hairline)" stroke-dasharray="' + (t === 0 ? '' : '3,3') + '" stroke-width="1"/>';
+        gridHtml += '<text x="' + (pL - 6) + '" y="' + (ty + 3.5).toFixed(1) + '" text-anchor="end" fill="var(--text-muted)" font-size="10">' + fmtEnergyTick(tv, yHigh) + '</text>';
+      }
+
+      var n = series.length;
+      var slotW = plotW / n;
+      var barW = Math.max(4, Math.min(rng === "12m" ? 28 : 13, slotW * (rng === "12m" ? 0.56 : 0.68)));
+      var barsHtml = "";
+      var hitHtml = "";
+      var peakLabelHtml = "";
+
+      for (var j = 0; j < n; j++) {
+        var item = series[j];
+        var cx = pL + slotW * (j + 0.5);
+        var bx = cx - barW / 2;
+        if (item.has_data && Number(item.kwh) > 0) {
+          var ratio = Math.min(1, Math.max(0, Number(item.kwh) / yHigh));
+          var bh = Math.max(2.5, ratio * plotH);
+          var by = baseY - bh;
+          var rx = Math.min(3, barW / 2);
+          barsHtml += '<rect class="eh-bar-rect is-dim" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="' + rx.toFixed(1) + '" fill="var(--spark-power)"/>';
+          if (j === peakIdx) {
+            var pTxt = Number(item.kwh) < 10 ? Number(item.kwh).toFixed(2) : Number(item.kwh).toFixed(1);
+            var txtX = Math.max(pL + 14, Math.min(W - pR - 14, cx));
+            var txtY = Math.max(11, by - 5);
+            peakLabelHtml = '<text x="' + txtX.toFixed(1) + '" y="' + txtY.toFixed(1) + '" text-anchor="middle" fill="var(--spark-power)" font-size="10" font-weight="600">' + pTxt + ' 度</text>';
+          }
+        } else {
+          // 保持 DOM 索引与 series 一一对齐
+          var emptyH = item.has_data ? 2 : 1.5;
+          barsHtml += '<rect class="eh-bar-rect eh-bar-empty" x="' + bx.toFixed(1) + '" y="' + (baseY - emptyH).toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + emptyH.toFixed(1) + '" rx="1"/>';
+        }
+        hitHtml += '<rect x="' + (pL + slotW * j).toFixed(1) + '" y="' + pT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setEhHover(' + j + ')"/>';
+      }
+
+      var svg = '<svg class="ph-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet" onmouseleave="setEhHover(null)">' +
+        gridHtml + barsHtml + peakLabelHtml + hitHtml + '</svg>';
+
+      var xLbls = [];
+      if (rng === "12m") {
+        for (var m = 0; m < n; m++) {
+          xLbls.push(series[m].label);
+        }
+      } else {
+        var stepIdx = [0, 6, 12, 18, 24, n - 1];
+        for (var s = 0; s < stepIdx.length; s++) {
+          var idxL = stepIdx[s];
+          if (series[idxL]) xLbls.push(series[idxL].label);
+        }
+      }
+      var xLabelsHtml = '<div class="sh-x-labels" style="padding-left:' + (pL * 100 / W).toFixed(1) + '%;padding-right:' + (pR * 100 / W).toFixed(1) + '%;">' +
+        xLbls.map(function (l) { return '<span>' + esc(l) + '</span>'; }).join("") + '</div>';
+      return svg + xLabelsHtml;
+    }
+
     function renderPlugPowerModalBody(d, hist, items, subIdx) {
       activePowerSeries = hist.series || [];
       activePowerDecimal = true;
@@ -2857,14 +3041,7 @@
         ? ("已累计 " + (hist.accumulated_hours / 24).toFixed(1) + " 天")
         : ("已累计 " + (hist.accumulated_hours || 0) + " 小时");
 
-      var tabsHtml = [
-        ["1h", "近 1 小时"],
-        ["24h", "近 24 小时"],
-        ["7d", "近 7 天"]
-      ].map(function (pair) {
-        var act = pair[0] === rng ? " active" : "";
-        return '<button class="sh-tab' + act + '" onclick="switchPowerRange(\'' + pair[0] + '\')">' + pair[1] + '</button>';
-      }).join("");
+      var tabsHtml = buildPlugRangeTabsHtml(rng, !!d.has_energy);
 
       var isOffline = !!(d.offline || d.stale || d.main === "离线" || hist.offline);
       var staleAge = d.last_reported_age || hist.stale_age || "";
@@ -2972,14 +3149,130 @@
       loadPlugPowerHistory(idx, "1h", startSub);
     }
 
+    function renderPlugEnergyModalBody(d, hist, items, subIdx) {
+      activeEnergySeries = hist.series || [];
+      var rng = hist.range || "30d";
+      activePowerModalRange = rng;
+      var s = hist.summary || d.energy_stats || {};
+      var rs = hist.range_summary || {};
+
+      var tabsHtml = buildPlugRangeTabsHtml(rng, true);
+
+      var trackedTxt = s.tracked_days ? ("已归档 " + s.tracked_days + " 天") : "开始归档中";
+      var priceTxt = s.unit_price ? ("参考电价 ¥" + Number(s.unit_price).toFixed(3) + "/度") : "";
+      var metaParts = ["自然日归档", trackedTxt];
+      if (priceTxt) metaParts.push(priceTxt);
+
+      var mSub = [s.month_cost != null ? ("约 " + fmtCny(s.month_cost)) : "", s.month_share_pct != null ? ("占全屋 " + s.month_share_pct + "%") : ""].filter(Boolean).join(" · ") || "--";
+      var pmSub = s.prev_month_kwh != null
+        ? ([s.prev_month_cost != null ? ("约 " + fmtCny(s.prev_month_cost)) : "", s.prev_month_share_pct != null ? ("占全屋 " + s.prev_month_share_pct + "%") : ""].filter(Boolean).join(" · ") || "--")
+        : "暂无上月记录";
+      var ySub = [s.year_cost != null ? ("约 " + fmtCny(s.year_cost)) : "", s.year_share_pct != null ? ("占全屋 " + s.year_share_pct + "%") : ""].filter(Boolean).join(" · ") || "--";
+
+      var statHtml =
+        '<div class="ph-stat-strip">' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">今日用电</div><div class="ph-stat-v">' + esc(fmtEnergyKwh(s.today_kwh)) + '</div><div class="ph-stat-s">' + esc(s.today_cost != null ? ("约 " + fmtCny(s.today_cost)) : "--") + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">本月累计</div><div class="ph-stat-v" style="color:var(--spark-power);">' + esc(fmtEnergyKwh(s.month_kwh)) + '</div><div class="ph-stat-s">' + esc(mSub) + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">上月累计</div><div class="ph-stat-v">' + esc(s.prev_month_kwh != null ? fmtEnergyKwh(s.prev_month_kwh) : "--") + '</div><div class="ph-stat-s">' + esc(pmSub) + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">本年累计</div><div class="ph-stat-v">' + esc(fmtEnergyKwh(s.year_kwh)) + '</div><div class="ph-stat-s">' + esc(ySub) + '</div></div>' +
+        '</div>';
+
+      var legTitle = rng === "12m" ? "每月用电量 (kWh)" : "每日用电量 (kWh)";
+      var legSum = rs.active_buckets > 0
+        ? ("共 " + fmtEnergyKwh(rs.total_kwh) + " · 约 " + fmtCny(rs.total_cost))
+        : "";
+      var bodyHtml =
+        buildPlugSwitcherHtml(items, subIdx) +
+        '<div class="sh-bar"><div class="sh-meta">' + esc(metaParts.join(" · ")) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
+        statHtml +
+        '<div class="sh-chart-box">' +
+          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>' + esc(legTitle) + '</span>' + (legSum ? ('<span style="margin-left:8px;color:var(--text-muted);font-weight:400;">' + esc(legSum) + '</span>') : "") + '</span></span>' +
+          '<span class="sh-hover-readout" id="ehHoverReadout">悬停柱条查看日期与用电量</span></div>' +
+          buildEnergyBarSvg(activeEnergySeries, rng) +
+        '</div>' +
+        '<div class="ph-detail-hd">插座实时状态与参数明细</div>' +
+        buildPlugDetailRowsHtml(d);
+
+      document.getElementById("modalRows").innerHTML = bodyHtml;
+      var actEl = document.getElementById("modalActions");
+      actEl.style.display = "flex";
+      var bfNote = "";
+      if (hist.backfill_source === "ha_stat") bfNote = " · 已从 HA 长期统计回填";
+      else if (hist.backfill_source === "ha_hist") bfNote = " · 已从 HA 近期历史回填";
+      var persistNote = hist.persisted
+        ? ('已持久化至 ' + esc(hist.data_dir || "/data") + '（永久按日归档' + bfNote + '）')
+        : ('当前临时存储（挂载 /data 卷可永久留存' + bfNote + '）');
+      actEl.innerHTML = '<span class="sh-foot-note">' + persistNote + '</span>';
+    }
+
+    function loadPlugEnergyHistory(idx, range, subIdx) {
+      var reqRange = (range === "12m") ? "12m" : "30d";
+      var dev = (lastData && lastData.home_assistant && lastData.home_assistant.devices || [])[idx];
+      var items = resolvePlugItems(dev);
+      if (!items.length) return;
+      var reqSub = (subIdx != null && subIdx >= 0 && subIdx < items.length) ? subIdx : 0;
+      var d = items[reqSub];
+      if (!d.has_energy) {
+        loadPlugPowerHistory(idx, "1h", reqSub);
+        return;
+      }
+      activePowerModalMode = "plug";
+      activePlugIdx = idx;
+      activePlugSubIdx = reqSub;
+      activePowerModalRange = reqRange;
+      var rowsEl = document.getElementById("modalRows");
+      rowsEl.innerHTML = buildPlugSwitcherHtml(items, reqSub) +
+        '<div class="empty-hint" style="padding:20px 0;text-align:center;">正在加载 ' + esc(d.name || "插座") + ' 累计用电量历史…</div>' +
+        buildPlugDetailRowsHtml(d);
+      var url = "/api/plug_energy_history?name=" + encodeURIComponent(d.name || "") + "&range=" + encodeURIComponent(reqRange);
+      fetch(url, { cache: "no-store" })
+        .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        })
+        .then(function (hist) {
+          if (activePowerModalMode !== "plug" || activePlugIdx !== idx || activePlugSubIdx !== reqSub || activePowerModalRange !== reqRange) return;
+          if (!hist || hist.supported === false) {
+            loadPlugPowerHistory(idx, "1h", reqSub);
+            return;
+          }
+          var latestRoot = (lastData && lastData.home_assistant && lastData.home_assistant.devices || [])[idx] || dev;
+          var latestItems = resolvePlugItems(latestRoot);
+          var latestDev = latestItems[reqSub] || d;
+          renderPlugEnergyModalBody(latestDev, hist, latestItems.length ? latestItems : items, reqSub);
+        })
+        .catch(function (err) {
+          if (activePowerModalMode !== "plug" || activePlugIdx !== idx || activePlugSubIdx !== reqSub || activePowerModalRange !== reqRange) return;
+          rowsEl.innerHTML = buildPlugSwitcherHtml(items, reqSub) +
+            '<div class="empty-hint" style="padding:14px 0;text-align:center;">插座用电量历史加载失败：' + esc(err && err.message ? err.message : "网络异常") + '</div>' +
+            buildPlugDetailRowsHtml(d);
+        });
+    }
+
     function switchPlugItem(subIdx) {
       if (activePowerModalMode !== "plug") return;
-      loadPlugPowerHistory(activePlugIdx, activePowerModalRange || "1h", subIdx);
+      var dev = (lastData && lastData.home_assistant && lastData.home_assistant.devices || [])[activePlugIdx];
+      var items = resolvePlugItems(dev);
+      var targetDev = items[subIdx];
+      var curRange = activePowerModalRange || "1h";
+      if (curRange === "30d" || curRange === "12m") {
+        if (targetDev && targetDev.has_energy) {
+          loadPlugEnergyHistory(activePlugIdx, curRange, subIdx);
+        } else {
+          loadPlugPowerHistory(activePlugIdx, "1h", subIdx);
+        }
+        return;
+      }
+      loadPlugPowerHistory(activePlugIdx, curRange, subIdx);
     }
 
     function switchPowerRange(range) {
       if (activePowerModalMode === "plug") {
-        loadPlugPowerHistory(activePlugIdx, range, activePlugSubIdx);
+        if (range === "30d" || range === "12m") {
+          loadPlugEnergyHistory(activePlugIdx, range, activePlugSubIdx);
+        } else {
+          loadPlugPowerHistory(activePlugIdx, range, activePlugSubIdx);
+        }
       } else {
         loadPowerHistory(range);
       }
