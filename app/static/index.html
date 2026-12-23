@@ -122,7 +122,6 @@
       --bar-fill-cpu: #3f6e59;
       --bar-fill-mem: #556c85;
       --bar-fill-disk: #8d7458;
-      --bar-fill-year: #7a6a58;
       --spark-power: #a6693a;
       --spark-power-fill: rgba(166, 105, 58, 0.14);
       --spark-rx: #2f7a53;
@@ -153,7 +152,6 @@
       --bar-fill-cpu: #3f7a5e;
       --bar-fill-mem: #4b6580;
       --bar-fill-disk: #7a644c;
-      --bar-fill-year: #6b5e50;
       --spark-power: #b57b4a;
       --spark-power-fill: rgba(181, 123, 74, 0.16);
       --spark-rx: #43936a;
@@ -224,7 +222,6 @@
 
     .progress-track { width: 100%; height: 4.5px; border-radius: 999px; background: var(--bar-track); overflow: hidden; }
     .progress-fill { height: 100%; border-radius: 999px; transition: width 0.6s ease; }
-    .fill-year { background: var(--bar-fill-year); }
 
     .net-temp {
       font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums;
@@ -703,18 +700,6 @@
       display: flex; justify-content: space-between; align-items: center;
       font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums;
     }
-    .solar-card {
-      padding: 9px 11px; border-radius: 9px; background: var(--bg-card-subtle);
-      display: flex; flex-direction: column;
-    }
-    .solar-card > * + * { margin-top: 6px; }
-    .solar-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
-    .solar-term-pill { padding: 1.5px 6.5px; border-radius: 5px; background: var(--bg-pill); font-weight: 600; }
-    .solar-quote-box { display: flex; flex-direction: column; min-height: 0; }
-    html.profile-web .solar-quote-box { cursor: pointer; }
-    .solar-quote { font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 14px; line-height: 1.38; color: var(--text-primary); }
-    .solar-quote-author { font-size: 11px; color: var(--text-muted); text-align: right; margin-top: 2px; letter-spacing: 0.3px; }
-    .year-progress-meta { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); margin-bottom: 3px; }
     /* 右上角九号 V30C 电动车卡片 */
     .scooter-card {
       padding: 8px 10px; border-radius: 9px; background: var(--bg-card-subtle);
@@ -1213,10 +1198,6 @@
     html.profile-tv .mihomo-node { font-size: 19px; }
     html.profile-tv .mihomo-rates { font-size: 15px; }
     html.profile-tv .mihomo-foot { font-size: 12.5px; }
-    html.profile-tv .solar-top { font-size: 13.5px; }
-    html.profile-tv .solar-quote { font-size: 15.5px !important; line-height: 1.36; }
-    html.profile-tv .solar-quote-author { font-size: 12px; }
-    html.profile-tv .year-progress-meta { font-size: 12.5px; }
     html.profile-tv .scooter-img-wrap { width: 88px; height: 84px; }
     html.profile-tv .scooter-soc { font-size: 30px; }
     html.profile-tv .scooter-range-txt, html.profile-tv .scooter-meta-grid { font-size: 12.5px; }
@@ -1356,10 +1337,6 @@
     html.profile-tv.native-720p .mihomo-node { font-size: 15px; }
     html.profile-tv.native-720p .mihomo-rates { font-size: 12.5px; }
     html.profile-tv.native-720p .mihomo-foot { font-size: 12px; }
-    html.profile-tv.native-720p .solar-card { padding: 5px 7px; }
-    html.profile-tv.native-720p .solar-top { font-size: 12px; }
-    html.profile-tv.native-720p .solar-quote { font-size: 12.5px !important; line-height: 1.25; }
-    html.profile-tv.native-720p .year-progress-meta { font-size: 12px; }
     html.profile-tv.native-720p .scooter-card { padding: 5px 7px; gap: 7px; }
     html.profile-tv.native-720p .scooter-img-wrap { width: 62px; height: 58px; }
     html.profile-tv.native-720p .scooter-soc { font-size: 22px; }
@@ -1864,7 +1841,6 @@
     var slideCleanupTimers = { fgSlideA: null, fgSlideB: null };
     var mediaLoadToken = 0, photoPreloadImg = null;
     var frameUrgentActive = false, frameMediaPaused = false;
-    var quotePool = [], quoteIdx = -1, quoteTimer = null;
     var dkFilter = "all";
     var BOOT_MIN_MS = 850;
     var bootStartMs = window.__bootStartMs || Date.now();
@@ -4157,72 +4133,6 @@
     }
 
     /* ==========================================================================
-       西方经典哲学语录轮换引擎（刷新即随机起播 + 每 10 分钟自动轮换）
-       ========================================================================== */
-    function syncQuotePool(dn) {
-      var list = (dn && Array.isArray(dn.quotes) && dn.quotes.length) ? dn.quotes : null;
-      if (!list) return;
-      var sameLen = quotePool.length === list.length;
-      if (!sameLen) {
-        quotePool = list.slice();
-        // Fisher-Yates 洗牌，确保每次刷新网页随机起播，且连续 10 分钟轮换不重复
-        for (var i = quotePool.length - 1; i > 0; i--) {
-          var j = Math.floor(Math.random() * (i + 1));
-          var tmp = quotePool[i]; quotePool[i] = quotePool[j]; quotePool[j] = tmp;
-        }
-        quoteIdx = 0;
-      }
-      if (!quoteTimer && quotePool.length > 1) {
-        quoteTimer = setInterval(function () {
-          if (document.hidden && PROFILE === "web") return;
-          rotateQuote();
-        }, 600000);
-      }
-    }
-
-    function getCurrentQuote(dn) {
-      if (quotePool.length && quoteIdx >= 0 && quoteIdx < quotePool.length) {
-        return quotePool[quoteIdx];
-      }
-      return {
-        text: (dn && dn.quote) || "未经审视的人生不值得过。",
-        author: (dn && dn.quote_author) || "苏格拉底"
-      };
-    }
-
-    function applyQuoteToDom() {
-      var qEl = document.getElementById("solarQuoteText");
-      if (!qEl || !quotePool.length) return;
-      var q = quotePool[quoteIdx];
-      qEl.textContent = "“" + q.text + "”";
-      var box = qEl.parentNode;
-      if (box) {
-        var authEl = box.querySelector(".solar-quote-author");
-        if (q.author) {
-          if (!authEl) {
-            authEl = document.createElement("div");
-            authEl.className = "solar-quote-author";
-            box.appendChild(authEl);
-          }
-          authEl.textContent = "—— " + q.author;
-        } else if (authEl) {
-          authEl.parentNode.removeChild(authEl);
-        }
-      }
-    }
-
-    function rotateQuote() {
-      if (quotePool.length <= 1) return;
-      quoteIdx = (quoteIdx + 1) % quotePool.length;
-      applyQuoteToDom();
-    }
-
-    function nextQuoteManual() {
-      if (PROFILE !== "web") return;
-      rotateQuote();
-    }
-
-    /* ==========================================================================
        IMMICH 全量洗牌队列、视频流播放 & FRAME 端（横图全幅 + 竖图 65% 柔边放大居中）
        ========================================================================== */
     function shuffleIdList(arr) {
@@ -4944,7 +4854,7 @@
       if (!force && document.hidden) return;
       try {
         var payload = null;
-        var isLite = (PROFILE === "frame") || quotePool.length > 0;
+        var isLite = true;
         var url = buildDashboardUrl(isLite);
         if (window.__bootDashPromise && window.__bootDashUrl === url) {
           var p = window.__bootDashPromise;
