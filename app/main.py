@@ -363,165 +363,10 @@ def solar_to_lunar(d: date) -> tuple[int, int, int, bool, str]:
     return y, m, day, is_leap, f"{prefix}{_LUNAR_MONTHS[m]}月{dstr}"
 
 
-# 二十四节气近似公历日期与哲学风格物候短句（误差 <= 1 天，零外部依赖）
-SOLAR_TERMS: list[tuple[int, int, str, str]] = [
-    (1, 6, "小寒", "万物潜藏于寒，真正的生长总在寂静深处"),
-    (1, 20, "大寒", "极寒之处藏生机，凡所有相皆在流转之中"),
-    (2, 4, "立春", "旧序未尽而新意已动，时间从不曾真正静止"),
-    (2, 19, "雨水", "润物无声者最久长，柔弱往往胜过刚强"),
-    (3, 6, "惊蛰", "内有春雷者，不必等待外界的唤醒"),
-    (3, 21, "春分", "昼夜平分于天地，秩序来自对立的平衡"),
-    (4, 5, "清明", "清明不在山川而在心境，见天地亦见自己"),
-    (4, 20, "谷雨", "万物各得其时而长，急于求果者反失其根"),
-    (5, 6, "立夏", "盛大之前必有蓄势，所有丰盈皆始于微末"),
-    (5, 21, "小满", "满招损而小满胜全满，留白才是存在的余地"),
-    (6, 6, "芒种", "有所耕耘必有所舍，生命的意义在于亲手作答"),
-    (6, 21, "夏至", "盛极而折是天道，清醒者在繁华处预见秋风"),
-    (7, 7, "小暑", "外境愈炽而内心愈静，自在源自不被暑气所役"),
-    (7, 23, "大暑", "至热之中见定力，喧嚣世界里守住一方清凉"),
-    (8, 8, "立秋", "一叶落而知天下秋，变化总在无声处已成定局"),
-    (8, 23, "处暑", "退热之后天地澄明，减法比加法更接近本质"),
-    (9, 8, "白露", "露凝而草木知秋，微小的凉意往往先于真相抵达"),
-    (9, 23, "秋分", "平分秋色而后知收敛，丰收的尽头是归于本真"),
-    (10, 8, "寒露", "繁华落尽见真淳，外物渐简而思想渐深"),
-    (10, 23, "霜降", "经霜而后知松柏，唯有剥落浮华才见风骨"),
-    (11, 7, "立冬", "万物归藏以养精神，懂得暂停方能走得更远"),
-    (11, 22, "小雪", "天地渐入简素，在微寒中安顿自己的精神宇宙"),
-    (12, 7, "大雪", "万籁俱寂之时，世界退后，人得以直面本心"),
-    (12, 22, "冬至", "至暗之处一阳初生，最深的夜里永远孕育着黎明"),
-]
-
-
-# 西方经典哲学语录库（60 句精炼译文 + 署名；前端刷新随机起播、每 10 分钟自动轮换）
-WESTERN_PHILOSOPHY_QUOTES: list[tuple[str, str]] = [
-    ("未经审视的人生不值得过。", "苏格拉底"),
-    ("我唯一知道的，就是我一无所知。", "苏格拉底"),
-    ("人不能两次踏进同一条河流。", "赫拉克利特"),
-    ("性格决定命运。", "赫拉克利特"),
-    ("幸福是一种合乎德性的现实活动。", "亚里士多德"),
-    ("我们反复做的事造就了我们，卓越不是行为而是习惯。", "亚里士多德"),
-    ("认识你自己。", "德尔斐神谕"),
-    ("不要用失去来衡量拥有，而要珍惜此刻仍在手边的。", "伊壁鸠鲁"),
-    ("困扰我们的并非事物本身，而是我们对事物的看法。", "爱比克泰德"),
-    ("把精力留给你能掌控的事，对无法掌控的保持平静。", "爱比克泰德"),
-    ("你拥有支配内心而非外界的力量，明白这一点你便获得力量。", "马可·奥勒留"),
-    ("宇宙是变化，生活是观念。", "马可·奥勒留"),
-    ("灵魂的色泽，取决于你日常思想的底色。", "马可·奥勒留"),
-    ("最好的复仇，就是不要变成你厌恶的那种人。", "马可·奥勒留"),
-    ("我们并非时间太少，而是浪费了太多时间。", "塞涅卡"),
-    ("我们在想象中受的苦，远比现实中多得多。", "塞涅卡"),
-    ("当一个人不知道驶向哪个港口时，任何风都不是顺风。", "塞涅卡"),
-    ("幸运是准备与机遇相遇的那一刻。", "塞涅卡"),
-    ("我思，故我在。", "笛卡尔"),
-    ("读一本好书，就是和许多高尚的人谈话。", "笛卡尔"),
-    ("不要哭泣，不要愤怒，而要去理解。", "斯宾诺莎"),
-    ("所有高贵的事物，都既艰难又稀少。", "斯宾诺莎"),
-    ("人是一根会思考的芦苇。", "帕斯卡"),
-    ("人类一切的不幸，都源于无法独自安静地待在房间里。", "帕斯卡"),
-    ("世界上有两样东西最令我敬畏：头顶的星空和心中的道德律。", "康德"),
-    ("人是目的，而不只是手段。", "康德"),
-    ("敢于运用你自己的理性。", "康德"),
-    ("生命是一团欲望，满足便无聊，不满足便痛苦。", "叔本华"),
-    ("只有独处时，人才真正成为他自己。", "叔本华"),
-    ("财富就像海水，喝得越多，越觉得口渴。", "叔本华"),
-    ("一个人知道自己为何而活，就能忍受任何一种生活。", "尼采"),
-    ("凡杀不死我的，必使我更强大。", "尼采"),
-    ("当你凝视深渊时，深渊也在凝视你。", "尼采"),
-    ("成为你自己。", "尼采"),
-    ("人生只能向后理解，却必须向前生活。", "克尔凯郭尔"),
-    ("焦虑是自由的眩晕。", "克尔凯郭尔"),
-    ("凡是能够说的，都能够说清楚；不能说的，就应当保持沉默。", "维特根斯坦"),
-    ("我语言的边界，就是我世界的边界。", "维特根斯坦"),
-    ("人诗意地栖居在大地上。", "海德格尔"),
-    ("存在先于本质。", "萨特"),
-    ("人是被判处自由的。", "萨特"),
-    ("在隆冬，我终于知道，我身上有一个不可战胜的夏天。", "加缪"),
-    ("应当想象西西弗斯是幸福的。", "加缪"),
-    ("真正的慷慨，是把一切献给现在。", "加缪"),
-    ("我知道什么呢？", "蒙田"),
-    ("世界上最伟大的事，是懂得如何属于自己。", "蒙田"),
-    ("人生而自由，却无往不在枷锁之中。", "卢梭"),
-    ("完美是优秀的敌人。", "伏尔泰"),
-    ("我们应当耕耘自己的花园。", "伏尔泰"),
-    ("你享受浪费的时间，就不是浪费时间。", "罗素"),
-    ("参差多态，乃是幸福的本源。", "罗素"),
-    ("无知者充满自信，有智者满怀疑惑。", "罗素"),
-    ("平庸之恶，源于停止独立思考。", "汉娜·阿伦特"),
-    ("宽恕是打破不可逆转过往的唯一钥匙。", "汉娜·阿伦特"),
-    ("我步入丛林，因为我希望生活得有意义。", "梭罗"),
-    ("一个人能放下的东西越多，他就越富有。", "梭罗"),
-    ("真理是时间的女儿，而不是权威的女儿。", "弗朗西斯·培根"),
-    ("知识就是力量。", "弗朗西斯·培根"),
-    ("理性是激情的奴隶。", "大卫·休谟"),
-    ("习惯是人生的伟大指南。", "大卫·休谟"),
-]
-
-
-def build_daily_note(now: datetime, include_quotes: bool = True) -> dict[str, Any]:
-    """生成二十四节气物候卡 + 农历 + 年度进度 + 西方经典哲学语录池"""
-    today = now.date()
-    year = today.year
-    year_start = date(year, 1, 1)
-    next_year_start = date(year + 1, 1, 1)
-    total_days = (next_year_start - year_start).days
-    passed_days = (today - year_start).days + 1
-    year_progress = round(passed_days / total_days * 100, 1)
-    _, _, _, _, lunar_str = solar_to_lunar(today)
-
-    # 构造覆盖去年末、今年全套、明年初的节气时间轴
-    timeline: list[tuple[date, str, str]] = []
-    for y in (year - 1, year, year + 1):
-        for m, d, name, quote in SOLAR_TERMS:
-            timeline.append((date(y, m, d), name, quote))
-    timeline.sort(key=lambda x: x[0])
-
-    current_term = timeline[0]
-    next_term = timeline[-1]
-    for item in timeline:
-        if item[0] <= today:
-            current_term = item
-        else:
-            next_term = item
-            break
-
-    term_day = (today - current_term[0]).days + 1
-    days_to_next = (next_term[0] - today).days
-
-    quotes_pool: list[dict[str, str]] = [
-        {"text": t, "author": a} for t, a in WESTERN_PHILOSOPHY_QUOTES
-    ]
-    custom_quotes = (state.config.get("ui") or {}).get("quotes") or []
-    if isinstance(custom_quotes, list):
-        for cq in custom_quotes:
-            if isinstance(cq, dict) and str(cq.get("text", "")).strip():
-                quotes_pool.append(
-                    {
-                        "text": str(cq.get("text", "")).strip(),
-                        "author": str(cq.get("author", "")).strip(),
-                    }
-                )
-            elif isinstance(cq, str) and cq.strip():
-                quotes_pool.append({"text": cq.strip(), "author": ""})
-
-    # 按 10 分钟时间片取默认兜底句，供无随机状态客户端使用
-    slot_idx = (int(time.time()) // 600) % len(quotes_pool)
-    default_q = quotes_pool[slot_idx]
-
-    res: dict[str, Any] = {
-        "lunar": lunar_str,
-        "term": current_term[1],
-        "term_day": term_day,
-        "next_term": next_term[1],
-        "days_to_next": days_to_next,
-        "quote": default_q["text"],
-        "quote_author": default_q["author"],
-        "year": year,
-        "week_of_year": today.isocalendar().week,
-        "year_progress": year_progress,
-    }
-    if include_quotes:
-        res["quotes"] = quotes_pool
-    return res
+def build_daily_note(now: datetime) -> dict[str, Any]:
+    """仅返回前端顶栏与睡眠页使用的农历日期字符串"""
+    _, _, _, _, lunar_str = solar_to_lunar(now.date())
+    return {"lunar": lunar_str}
 
 
 def build_tomorrow_tip(temp_min: int | None, temp_max: int | None, precip_prob: int | None) -> str:
@@ -6526,7 +6371,7 @@ async def get_dashboard(
     payload = {
         "updated_at": state.updated_at,
         "ui": ui_merged,
-        "daily_note": build_daily_note(now, include_quotes=not lite),
+        "daily_note": build_daily_note(now),
         "quick_links": build_quick_links(state.config, state.cache.get("services") or {}),
         **state.cache,
     }
