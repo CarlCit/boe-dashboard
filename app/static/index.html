@@ -2650,6 +2650,7 @@
       for (var si = 0; si < pts.length; si++) {
         if (
           si > 0 &&
+          isOffline &&
           gapSec > 0 &&
           series[si].ts != null &&
           series[si - 1].ts != null &&
@@ -2663,18 +2664,37 @@
       }
       if (curSeg.length) segments.push(curSeg);
 
+      var endX = +(W - pR).toFixed(1);
       var areaHtml = "";
       var lineHtml = "";
       var singleDotHtml = "";
       for (var sg = 0; sg < segments.length; sg++) {
         var seg = segments[sg];
-        if (seg.length >= 2) {
-          var segLine = seg.map(function (p, idx2) { return (idx2 === 0 ? "M" : "L") + p[0] + "," + p[1]; }).join(" ");
-          var segArea = "M" + seg[0][0] + "," + baseY + " " + segLine.replace(/^M/, "L") + " L" + seg[seg.length - 1][0] + "," + baseY + " Z";
+        var isLastSeg = (sg === segments.length - 1);
+        var extendToNow = !isOffline && hasTimeAxis && isLastSeg && seg.length >= 1 && seg[seg.length - 1][0] < endX;
+        if (seg.length >= 2 || extendToNow) {
+          var stepParts = ["M" + seg[0][0] + "," + seg[0][1]];
+          for (var idx2 = 1; idx2 < seg.length; idx2++) {
+            stepParts.push("L" + seg[idx2][0] + "," + seg[idx2 - 1][1]);
+            stepParts.push("L" + seg[idx2][0] + "," + seg[idx2][1]);
+          }
+          var segEndX = seg[seg.length - 1][0];
+          var segEndY = seg[seg.length - 1][1];
+          if (extendToNow) {
+            stepParts.push("L" + endX + "," + segEndY);
+            segEndX = endX;
+          }
+          var segLine = stepParts.join(" ");
+          var segArea = "M" + seg[0][0] + "," + baseY + " " + segLine.replace(/^M/, "L") + " L" + segEndX + "," + baseY + " Z";
           areaHtml += '<path d="' + segArea + '" fill="var(--spark-power-fill)"/>';
           lineHtml += '<path d="' + segLine + '" fill="none" stroke="var(--spark-power)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
         } else if (seg.length === 1) {
           singleDotHtml += '<circle cx="' + seg[0][0] + '" cy="' + seg[0][1] + '" r="2.6" fill="var(--spark-power)"/>';
+        }
+      }
+      if (!isOffline && series.length <= 15) {
+        for (var di = 0; di < pts.length; di++) {
+          singleDotHtml += '<circle cx="' + pts[di][0] + '" cy="' + pts[di][1] + '" r="2.2" fill="var(--spark-power)"/>';
         }
       }
 
@@ -2685,7 +2705,7 @@
         : '<circle cx="' + peakC[0] + '" cy="' + peakC[1] + '" r="3.4" fill="var(--spark-power)"/>';
       var lastDotHtml = isOffline
         ? '<circle cx="' + lastC[0] + '" cy="' + lastC[1] + '" r="3.6" fill="var(--bg-card)" stroke="var(--text-muted)" stroke-width="1.8"/>'
-        : '<circle cx="' + lastC[0] + '" cy="' + lastC[1] + '" r="2.8" fill="var(--spark-power)"/>';
+        : '<circle cx="' + ((hasTimeAxis && lastC[0] < endX) ? endX : lastC[0]) + '" cy="' + lastC[1] + '" r="2.8" fill="var(--spark-power)"/>';
 
       var hitRects = '<rect x="' + pL + '" y="' + pT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" onmouseenter="setPhHover(null)"/>';
       if (hasTimeAxis) {
@@ -2787,7 +2807,7 @@
         '</div>';
 
       var bodyHtml =
-        '<div class="sh-bar"><div class="sh-meta">' + esc(["10 秒精度采样", accTxt].join(" · ")) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
+        '<div class="sh-bar"><div class="sh-meta">' + esc("Home Assistant 实时历史 · 突变 5s / 平稳 30s") + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
         statHtml +
         '<div class="sh-chart-box">' +
           '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>有功功率 (W)</span></span></span>' +
@@ -2800,10 +2820,8 @@
       document.getElementById("modalRows").innerHTML = bodyHtml;
       var actEl = document.getElementById("modalActions");
       actEl.style.display = "flex";
-      var persistNote = d.persisted
-        ? ('已持久化至 ' + esc(d.data_dir || "/data") + '（10 秒精度，保留 7 天）')
-        : '当前临时存储（挂载 /data 卷可跨重启保留 7 天）';
-      actEl.innerHTML = '<span class="sh-foot-note">' + persistNote + '</span>';
+      var persistNote = "数据源：Home Assistant recorder（保留 14 天 · 60s 内存缓存）";
+      actEl.innerHTML = '<span class="sh-foot-note">' + esc(persistNote) + '</span>';
     }
 
     function loadPowerHistory(range) {
@@ -3076,9 +3094,12 @@
         };
       }
 
+      var plugSampleDesc = (d.name === "影音")
+        ? "Home Assistant 30s 限频采样 · 近 14 天可查"
+        : "Home Assistant 按变化上报 · 近 14 天可查";
       var bodyHtml =
         buildPlugSwitcherHtml(items, subIdx) +
-        '<div class="sh-bar"><div class="sh-meta">' + esc(["10 秒精度采样", accTxt].join(" · ")) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
+        '<div class="sh-bar"><div class="sh-meta">' + esc(plugSampleDesc) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
         statHtml +
         '<div class="sh-chart-box">' +
           '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>' + esc((d.name || "插座") + "功率 (W)") + '</span></span></span>' +
@@ -3091,10 +3112,8 @@
       document.getElementById("modalRows").innerHTML = bodyHtml;
       var actEl = document.getElementById("modalActions");
       actEl.style.display = "flex";
-      var persistNote = hist.persisted
-        ? ('已持久化至 ' + esc(hist.data_dir || "/data") + '（10 秒精度，保留 7 天，首次自动回填 HA 历史）')
-        : '当前临时存储（挂载 /data 卷可跨重启保留 7 天）';
-      actEl.innerHTML = '<span class="sh-foot-note">' + persistNote + '</span>';
+      var persistNote = "数据源：Home Assistant recorder（保留 14 天 · 60s 内存缓存）";
+      actEl.innerHTML = '<span class="sh-foot-note">' + esc(persistNote) + '</span>';
     }
 
     function loadPlugPowerHistory(idx, range, subIdx) {
