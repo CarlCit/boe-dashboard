@@ -283,6 +283,15 @@
     .web-w-sep { opacity: 0.4; }
     .web-top-right { display: flex; align-items: center; flex-wrap: wrap; }
     .web-top-right > * + * { margin-left: 7px; }
+    .theme-toggle-btn {
+      display: inline-flex; align-items: center; padding: 2.5px 9px; border-radius: 999px;
+      border: 1px solid var(--border-hairline); background: var(--bg-card-subtle);
+      color: var(--text-secondary); font-size: 11.5px; font-weight: 500; line-height: 1.35;
+      cursor: pointer; white-space: nowrap; font-family: inherit;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .theme-toggle-btn:hover { background: var(--bg-pill); color: var(--text-primary); border-color: var(--text-muted); }
+    html.profile-tv .theme-toggle-btn { display: none !important; }
 
     .icon-btn {
       border: 1px solid var(--border-hairline); background: var(--bg-card-subtle); color: var(--text-secondary);
@@ -1653,6 +1662,7 @@
           </div>
         </div>
         <div class="web-top-right">
+          <button type="button" class="theme-toggle-btn" id="webThemeBtn" title="主题：自动（跟随日出日落）" aria-label="切换主题模式">◐ 自动</button>
           <span class="badge badge-muted" id="webSummaryBadge">连接中…</span>
         </div>
       </header>
@@ -1912,16 +1922,74 @@
       var p = String(s || fb).split(":");
       return (Number(p[0]) || 0) * 60 + (Number(p[1]) || 0);
     }
+    var THEME_PREF_KEY = "boe_theme_pref";
+    var themePref = "auto";
+    try {
+      var savedThemePref = localStorage.getItem(THEME_PREF_KEY);
+      if (savedThemePref === "auto" || savedThemePref === "day" || savedThemePref === "night") {
+        themePref = savedThemePref;
+      }
+    } catch (e) {}
+
+    function isValidHHMM(s) {
+      return typeof s === "string" && /^\d{1,2}:\d{2}$/.test(s.trim());
+    }
+
+    function getSunWindow() {
+      var w = (lastData && lastData.weather) ? lastData.weather : null;
+      var sunriseStr = (w && isValidHHMM(w.sunrise)) ? w.sunrise.trim() : "";
+      var sunsetStr = (w && isValidHHMM(w.sunset)) ? w.sunset.trim() : "";
+      var useSun = Boolean(sunriseStr && sunsetStr);
+      var dayStr = useSun ? sunriseStr : (uiConfig.day_start || "07:00");
+      var nightStr = useSun ? sunsetStr : (uiConfig.night_start || "20:00");
+      return {
+        useSun: useSun,
+        dayStr: dayStr,
+        nightStr: nightStr,
+        dMin: parseHHMM(dayStr, "07:00"),
+        nMin: parseHHMM(nightStr, "20:00")
+      };
+    }
+
+    function syncThemeBtnUI() {
+      var btn = document.getElementById("webThemeBtn");
+      if (!btn) return;
+      var win = getSunWindow();
+      if (themePref === "day") {
+        btn.textContent = "☀ 浅色";
+        btn.title = "主题：强制浅色（点击切换为深色）";
+      } else if (themePref === "night") {
+        btn.textContent = "☾ 深色";
+        btn.title = "主题：强制深色（点击恢复自动）";
+      } else {
+        btn.textContent = "◐ 自动";
+        btn.title = win.useSun
+          ? ("主题：自动（日出 " + win.dayStr + " 浅色 · 日落 " + win.nightStr + " 深色，点击切换为浅色）")
+          : ("主题：自动（回退 " + win.dayStr + " / " + win.nightStr + "，点击切换为浅色）");
+      }
+    }
+
+    function cycleThemePref() {
+      themePref = themePref === "auto" ? "day" : (themePref === "day" ? "night" : "auto");
+      try {
+        localStorage.setItem(THEME_PREF_KEY, themePref);
+      } catch (e) {}
+      syncThemeBtnUI();
+      updateClock();
+    }
+
     function resolveAutoMode(now) {
       if (PREVIEW_MODE) {
         return (PROFILE === "web" && PREVIEW_MODE === "sleep") ? "night" : PREVIEW_MODE;
       }
+      if (PROFILE === "web" && (themePref === "day" || themePref === "night")) {
+        return themePref;
+      }
       var cur = now.getHours() * 60 + now.getMinutes();
-      var dMin = parseHHMM(uiConfig.day_start, "07:00");
-      var nMin = parseHHMM(uiConfig.night_start, "20:00");
+      var win = getSunWindow();
       var sMin = parseHHMM(uiConfig.sleep_start, "23:00");
-      if (cur >= sMin || cur < dMin) return PROFILE === "web" ? "night" : "sleep";
-      if (cur >= nMin) return "night";
+      if (cur >= sMin || cur < win.dMin) return PROFILE === "web" ? "night" : "sleep";
+      if (cur >= win.nMin) return "night";
       return "day";
     }
     function setBootStatus(text, isWarn) {
@@ -4528,7 +4596,7 @@
         ["最近一趟", lrTxt]
       ];
       var dashUrl = pickBestUrl({ url: sc.url, lan_url: sc.lan_url }) || sc.lan_url || "http://192.168.2.20:8100";
-      var acts = [{ label: "🛵 打开 Ninebot-V30C 轨迹与电池看板", href: dashUrl }];
+      var acts = [{ label: "🛵 打开 Ninebot V30C 轨迹与电池看板", href: dashUrl }];
       showModal("九号 V30C · 实时车况与详情", rows, acts);
       var rowsEl = document.getElementById("modalRows");
       var hero = sc.has_image
@@ -5175,6 +5243,7 @@
     function renderAll(data) {
       lastData = data;
       if (data.ui) uiConfig = Object.assign({}, uiConfig, data.ui);
+      syncThemeBtnUI();
       checkLaundryChime(data);
       var w = data.weather || {}, tm = w.tomorrow || {};
 
@@ -5375,6 +5444,9 @@
       pollTimer = setInterval(function () { fetchData(false); }, pollIntervalSec * 1000);
     }
 
+    var themeBtnEl = document.getElementById("webThemeBtn");
+    if (themeBtnEl) themeBtnEl.addEventListener("click", cycleThemePref);
+    syncThemeBtnUI();
     updateClock();
     fetchData(true);
     setInterval(updateClock, 1000);
