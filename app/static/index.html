@@ -5253,6 +5253,9 @@
           if (r.ok) payload = await r.json();
         }
         if (payload) {
+          if (payload.refresh_interval_sec) {
+            schedulePollTimer(payload.refresh_interval_sec);
+          }
           var evSig = (payload.events || []).map(function (e) { return e.id + ":" + e.headline + ":" + (e.done_seq || 0); }).join(",");
           var sig = String(payload.updated_at || "") + "|" + evSig + "|" + SIMULATE;
           if (!force && sig && sig === lastRenderSig && lastData) return;
@@ -5344,10 +5347,19 @@
       applyViewportScale();
     }
 
+    var pollIntervalSec = 10, pollTimer = null;
+    function schedulePollTimer(sec) {
+      var nextSec = Math.max(10, Math.round(Number(sec) || 10));
+      if (pollTimer && nextSec === pollIntervalSec) return;
+      if (pollTimer) clearInterval(pollTimer);
+      pollIntervalSec = nextSec;
+      pollTimer = setInterval(function () { fetchData(false); }, pollIntervalSec * 1000);
+    }
+
     updateClock();
     fetchData(true);
     setInterval(updateClock, 1000);
-    setInterval(function () { fetchData(false); }, 10000);
+    schedulePollTimer(10);
     document.addEventListener("visibilitychange", function () {
       if (PROFILE === "frame") syncFrameMediaPause();
       if (!document.hidden) {

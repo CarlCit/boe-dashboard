@@ -20,9 +20,11 @@ alerts:
   balance_warn_cny: 5.0                    # 电费余额低于该值时提醒 (元)
 
 refresh:
-  fast_seconds: 10                         # Home Assistant & Beszel & UniFi & Docker 轮询间隔（秒）
-  services_seconds: 60                     # UptimeRobot 轮询间隔（秒，免费版限 10次/分）
-  slow_seconds: 300                        # Immich 相册清单 & 天气轮询间隔（秒）
+  fast_seconds: 10                         # Home Assistant & Docker & Mihomo 轮询间隔（秒，同步下发给前端）
+  unifi_seconds: 30                        # UniFi Controller 轮询间隔（秒，对齐 WAN 波形 30s 采样）
+  beszel_seconds: 60                       # Beszel Hub 轮询间隔（秒，对齐 Hub 默认 60s 采集周期）
+  services_seconds: 120                    # UptimeRobot 轮询间隔（秒，免费版探测周期 5m）
+  slow_seconds: 300                        # Immich 相册清单 & 天气 & Umami 轮询间隔（秒）
 
 weather:
   city: "武汉"

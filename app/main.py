@@ -672,6 +672,8 @@ class DashboardState:
         self.qweather_month: str = ""
         self.qweather_month_count: int = 0
         self.qweather_circuit_open: bool = False
+        self.openmeteo_last_ts: float = 0.0
+        self.openmeteo_loc_key: str = ""
         self.cache: dict[str, Any] = {
             "weather": {
                 "status": "pending",
@@ -4411,6 +4413,14 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
     if await _fetch_qweather(client, w_cfg, city, lat, lon):
         return
 
+    om_loc_key = f"{lat:.4f},{lon:.4f}"
+    if (
+        state.cache["weather"].get("source") == "open-meteo"
+        and state.openmeteo_loc_key == om_loc_key
+        and (time.time() - state.openmeteo_last_ts) < 900.0
+    ):
+        return
+
     try:
         r_meteo, r_aqi = await asyncio.gather(
             client.get(
@@ -4660,6 +4670,9 @@ async def fetch_weather_fallback(client: httpx.AsyncClient) -> None:
                     "tomorrow": tomorrow,
                 }
             )
+        if isinstance(r_meteo, httpx.Response) and r_meteo.status_code == 200:
+            state.openmeteo_last_ts = time.time()
+            state.openmeteo_loc_key = om_loc_key
     except Exception as exc:
         logger.warning("Open-Meteo 天气拉取失败: %s", exc)
 
@@ -5990,25 +6003,33 @@ async def fetch_mihomo(client: httpx.AsyncClient) -> None:
 async def background_poller(client: httpx.AsyncClient) -> None:
     refresh_cfg = state.config.get("refresh", {}) or {}
     fast_sec = max(10, int(refresh_cfg.get("fast_seconds", 10)))
-    svc_sec = max(30, int(refresh_cfg.get("services_seconds", 60)))
+    unifi_sec = max(fast_sec, int(refresh_cfg.get("unifi_seconds", 30)))
+    beszel_sec = max(fast_sec, int(refresh_cfg.get("beszel_seconds", 60)))
+    svc_sec = max(30, int(refresh_cfg.get("services_seconds", 120)))
     slow_sec = max(120, int(refresh_cfg.get("slow_seconds", 300)))
 
+    last_unifi = 0.0
+    last_beszel = 0.0
     last_svc = 0.0
     last_slow = 0.0
 
     while True:
-        now = time.time()
+        now = time.monotonic()
         tasks = [
             fetch_home_assistant(client),
-            fetch_beszel(client),
-            fetch_unifi(),
             fetch_docker_containers(client),
             fetch_mihomo(client),
         ]
-        if now - last_svc >= svc_sec:
+        if last_unifi == 0.0 or (now - last_unifi) >= unifi_sec:
+            tasks.append(fetch_unifi())
+            last_unifi = now
+        if last_beszel == 0.0 or (now - last_beszel) >= beszel_sec:
+            tasks.append(fetch_beszel(client))
+            last_beszel = now
+        if last_svc == 0.0 or (now - last_svc) >= svc_sec:
             tasks.append(fetch_services(client))
             last_svc = now
-        if now - last_slow >= slow_sec:
+        if last_slow == 0.0 or (now - last_slow) >= slow_sec:
             tasks.append(fetch_immich_photos(client))
             tasks.append(fetch_weather_fallback(client))
             tasks.append(fetch_umami_stats(client))
@@ -6022,7 +6043,8 @@ async def background_poller(client: httpx.AsyncClient) -> None:
             state.plug_energy_startup_task_started = True
             asyncio.create_task(_startup_backfill_all_plug_energy())
         state.updated_at = datetime.now(TZ_CN).isoformat(timespec="seconds")
-        await asyncio.sleep(fast_sec)
+        elapsed = time.monotonic() - now
+        await asyncio.sleep(max(1.0, fast_sec - elapsed))
 
 
 def _parse_float(val: Any) -> float | None:
@@ -6651,9 +6673,12 @@ async def get_dashboard(
         "sound_quiet_end": "07:00",
     }
     ui_merged = {**ui_defaults, **(state.config.get("ui") or {})}
+    refresh_cfg = state.config.get("refresh", {}) or {}
+    fast_sec = max(10, int(refresh_cfg.get("fast_seconds", 10)))
     prof = profile.strip().lower()
     payload = {
         "updated_at": state.updated_at,
+        "refresh_interval_sec": fast_sec,
         "ui": ui_merged,
         "daily_note": build_daily_note(now),
         "quick_links": build_quick_links(state.config, state.cache.get("services") or {}),
