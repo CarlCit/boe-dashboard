@@ -284,12 +284,13 @@
     .web-top-right { display: flex; align-items: center; flex-wrap: wrap; }
     .web-top-right > * + * { margin-left: 7px; }
     .theme-toggle-btn {
-      display: inline-flex; align-items: center; padding: 2.5px 9px; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 24px; height: 24px; padding: 0; border-radius: 50%;
       border: 1px solid var(--border-hairline); background: var(--bg-card-subtle);
-      color: var(--text-secondary); font-size: 11.5px; font-weight: 500; line-height: 1.35;
-      cursor: pointer; white-space: nowrap; font-family: inherit;
+      color: var(--text-secondary); cursor: pointer; flex-shrink: 0;
       transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
     }
+    .theme-toggle-btn svg { width: 13px; height: 13px; display: block; }
     .theme-toggle-btn:hover { background: var(--bg-pill); color: var(--text-primary); border-color: var(--text-muted); }
     html.profile-tv .theme-toggle-btn { display: none !important; }
 
@@ -1662,7 +1663,7 @@
           </div>
         </div>
         <div class="web-top-right">
-          <button type="button" class="theme-toggle-btn" id="webThemeBtn" title="主题：自动（跟随日出日落）" aria-label="切换主题模式">◐ 自动</button>
+          <button type="button" class="theme-toggle-btn" id="webThemeBtn" title="主题：自动（跟随日出日落）" aria-label="切换主题模式"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"></path></svg></button>
           <span class="badge badge-muted" id="webSummaryBadge">连接中…</span>
         </div>
       </header>
@@ -1951,18 +1952,22 @@
       };
     }
 
+    var THEME_ICONS = {
+      auto: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"></path></svg>',
+      day: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="2.5" x2="12" y2="5"></line><line x1="12" y1="19" x2="12" y2="21.5"></line><line x1="4.93" y1="4.93" x2="6.7" y2="6.7"></line><line x1="17.3" y1="17.3" x2="19.07" y2="19.07"></line><line x1="2.5" y1="12" x2="5" y2="12"></line><line x1="19" y1="12" x2="21.5" y2="12"></line><line x1="4.93" y1="19.07" x2="6.7" y2="17.3"></line><line x1="17.3" y1="6.7" x2="19.07" y2="4.93"></line></svg>',
+      night: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"></path></svg>'
+    };
+
     function syncThemeBtnUI() {
       var btn = document.getElementById("webThemeBtn");
       if (!btn) return;
       var win = getSunWindow();
+      btn.innerHTML = THEME_ICONS[themePref] || THEME_ICONS.auto;
       if (themePref === "day") {
-        btn.textContent = "☀ 浅色";
         btn.title = "主题：强制浅色（点击切换为深色）";
       } else if (themePref === "night") {
-        btn.textContent = "☾ 深色";
         btn.title = "主题：强制深色（点击恢复自动）";
       } else {
-        btn.textContent = "◐ 自动";
         btn.title = win.useSun
           ? ("主题：自动（日出 " + win.dayStr + " 浅色 · 日落 " + win.nightStr + " 深色，点击切换为浅色）")
           : ("主题：自动（回退 " + win.dayStr + " / " + win.nightStr + "，点击切换为浅色）");
