@@ -1473,7 +1473,11 @@ _ICLOUD_EXP_DATE_RE = re.compile(
     r"(?:cookie\s+expires?|expires?)\s*[:=]\s*(\d{4}-\d{2}-\d{2})", re.IGNORECASE
 )
 _ICLOUD_EXP_DAYS_RE = re.compile(
-    r"cookie\s+expires?\s+in\s+(\d+)\s+day", re.IGNORECASE
+    r"(?:cookie\s+expires?\s+in\s+(\d+)\s+day|days?\s+remaining\s+until\s+expiration\s*[:=]\s*(\d+))",
+    re.IGNORECASE,
+)
+_ICLOUD_WARN_LINE_RE = re.compile(
+    r"days?\s+until\s+.*cookie\s+expires?", re.IGNORECASE
 )
 _ICLOUD_EXPIRED_KEYWORDS = (
     "cookie has expired",
@@ -1482,19 +1486,41 @@ _ICLOUD_EXPIRED_KEYWORDS = (
     "waiting for valid cookie",
     "two-factor authentication required",
     "requires two-factor authentication",
-    "re-authenticate",
 )
+_ICLOUD_WARN_DAYS = 3
+_ICLOUD_LOG_TAIL = "3000"
+_ICLOUD_CACHE_TTL = 900.0
+
+
+def _build_icloud_info_from_expiry(exp_dt: date, today: date) -> dict[str, Any]:
+    days_left = (exp_dt - today).days
+    if days_left <= 0:
+        status, tag = "expired", "已失效"
+    elif days_left <= _ICLOUD_WARN_DAYS:
+        status, tag = "expiring", f"剩 {days_left} 天"
+    else:
+        status, tag = "ok", f"剩 {days_left} 天"
+    return {
+        "icloud_expiry": exp_dt.isoformat(),
+        "icloud_days_left": days_left,
+        "icloud_status": status,
+        "icloud_tag": tag,
+    }
 
 
 def _parse_icloudpd_log(text: str, prev_info: dict[str, Any]) -> dict[str, Any]:
     """从 boredazfcuk/icloudpd 日志尾部提取 Apple 2FA Cookie 到期日或失效态"""
     today = datetime.now(TZ_CN).date()
     info = dict(prev_info) if prev_info else {}
-    found_new = False
+    fallback_exp: date | None = None
+    fallback_days: int | None = None
 
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     for ln in reversed(lines):
         low = ln.lower()
+        # 跳过提前到期预警提示行（如 "WARNING Only 7 days until ... To re-authenticate now"），避免误判为已失效
+        if _ICLOUD_WARN_LINE_RE.search(ln):
+            continue
         if any(k in low for k in _ICLOUD_EXPIRED_KEYWORDS):
             return {
                 "icloud_status": "expired",
@@ -1503,42 +1529,32 @@ def _parse_icloudpd_log(text: str, prev_info: dict[str, Any]) -> dict[str, Any]:
                 "icloud_tag": "已失效",
             }
         m_date = _ICLOUD_EXP_DATE_RE.search(ln)
-        if m_date:
-            exp_str = m_date.group(1)
+        if m_date and "web cookie" not in low:
             try:
-                exp_dt = date.fromisoformat(exp_str)
-                days_left = (exp_dt - today).days
-                info = {
-                    "icloud_expiry": exp_str,
-                    "icloud_days_left": days_left,
-                    "icloud_status": "expired" if days_left <= 0 else ("expiring" if days_left <= 7 else "ok"),
-                    "icloud_tag": "已失效" if days_left <= 0 else f"剩 {days_left} 天",
-                }
-                found_new = True
-                break
+                exp_dt = date.fromisoformat(m_date.group(1))
+                if "multi-factor" in low or "2fa" in low or "two-factor" in low:
+                    return _build_icloud_info_from_expiry(exp_dt, today)
+                if fallback_exp is None:
+                    fallback_exp = exp_dt
+                continue
             except ValueError:
                 pass
         m_days = _ICLOUD_EXP_DAYS_RE.search(ln)
-        if m_days:
-            days_left = int(m_days.group(1))
-            exp_dt = today + timedelta(days=days_left)
-            info = {
-                "icloud_expiry": exp_dt.isoformat(),
-                "icloud_days_left": days_left,
-                "icloud_status": "expired" if days_left <= 0 else ("expiring" if days_left <= 7 else "ok"),
-                "icloud_tag": "已失效" if days_left <= 0 else f"剩 {days_left} 天",
-            }
-            found_new = True
-            break
+        if m_days and fallback_days is None:
+            raw_days = m_days.group(1) or m_days.group(2)
+            if raw_days is not None:
+                fallback_days = int(raw_days)
+
+    if fallback_exp is not None:
+        return _build_icloud_info_from_expiry(fallback_exp, today)
+    if fallback_days is not None:
+        return _build_icloud_info_from_expiry(today + timedelta(days=fallback_days), today)
 
     # 日志窗口被同步记录刷掉时，复用上次缓存的到期日并动态刷新剩余天数
-    if not found_new and info.get("icloud_expiry"):
+    if info.get("icloud_expiry"):
         try:
             exp_dt = date.fromisoformat(str(info["icloud_expiry"]))
-            days_left = (exp_dt - today).days
-            info["icloud_days_left"] = days_left
-            info["icloud_status"] = "expired" if days_left <= 0 else ("expiring" if days_left <= 7 else "ok")
-            info["icloud_tag"] = "已失效" if days_left <= 0 else f"剩 {days_left} 天"
+            return _build_icloud_info_from_expiry(exp_dt, today)
         except ValueError:
             pass
     return info
@@ -1547,13 +1563,13 @@ def _parse_icloudpd_log(text: str, prev_info: dict[str, Any]) -> dict[str, Any]:
 async def _fetch_icloudpd_expiry(dclient: httpx.AsyncClient, cid: str) -> dict[str, Any]:
     now_t = time.time()
     cached_ts, cached_info = state.icloudpd_cache
-    if cached_ts and (now_t - cached_ts) < 3600.0:
+    if cached_ts and (now_t - cached_ts) < _ICLOUD_CACHE_TTL:
         return cached_info
     try:
         lr = await dclient.get(
             f"/containers/{cid}/logs",
-            params={"stdout": "1", "stderr": "1", "tail": "600"},
-            timeout=3.0,
+            params={"stdout": "1", "stderr": "1", "tail": _ICLOUD_LOG_TAIL},
+            timeout=5.0,
         )
         if lr.status_code == 200:
             text = _strip_docker_log_stream(lr.content)
