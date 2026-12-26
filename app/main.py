@@ -3682,8 +3682,10 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
             state.nas_ha_metrics = qnap_metrics
             _apply_qnap_ha_to_servers()
 
-        # 复用已拉取的 HA states_map 自动提取九号 V30C 电动车实时数据（零额外 HTTP 请求）
-        scooter_data = _extract_scooter_ha_metrics(states_map, ha_cfg.get("scooter") or {})
+        # 复用已拉取的 HA states_map 自动提取九号 V30C 电动车实时数据（动态耗电系数 5 分钟缓存同步自九号看板）
+        sc_cfg = ha_cfg.get("scooter") or {}
+        await _refresh_scooter_dynamic_ref(sc_cfg)
+        scooter_data = _extract_scooter_ha_metrics(states_map, sc_cfg)
         if scooter_data:
             state.cache["scooter"] = scooter_data
 
@@ -3713,6 +3715,53 @@ async def fetch_home_assistant(client: httpx.AsyncClient) -> None:
 # 2.5 九号 V30C 电动车实时状态（复用 HA states_map，零额外请求）
 # =============================================================================
 _SCOOTER_IMG_CACHE: dict[str, Any] = {"ts": 0.0, "bytes": b"", "ctype": "image/png", "url": ""}
+_SCOOTER_REF_CACHE: dict[str, Any] = {
+    "attempt_ts": 0.0,
+    "ref_pct_per_km": None,
+    "safe_reserve_pct": None,
+    "source": "config",
+}
+_SCOOTER_REF_TTL_SEC = 300.0
+_SCOOTER_REF_RETRY_SEC = 60.0
+
+
+async def _refresh_scooter_dynamic_ref(sc_cfg: dict[str, Any] | None = None) -> None:
+    """从九号 V30C 看板 /api/live 同步动态冬季耗电系数与补电保护线（5分钟缓存，直连绕代理，失败保留旧值/回落配置）。"""
+    cfg = sc_cfg or {}
+    if cfg.get("enabled") is False:
+        return
+    now = time.monotonic()
+    has_val = _SCOOTER_REF_CACHE["ref_pct_per_km"] is not None
+    ttl = _SCOOTER_REF_TTL_SEC if has_val else _SCOOTER_REF_RETRY_SEC
+    if _SCOOTER_REF_CACHE["attempt_ts"] > 0 and (now - _SCOOTER_REF_CACHE["attempt_ts"]) < ttl:
+        return
+
+    base_url = str(cfg.get("lan_url") or cfg.get("dashboard_url") or cfg.get("url") or "http://192.168.2.20:8100").strip().rstrip("/")
+    if not (base_url.startswith("http://") or base_url.startswith("https://")):
+        return
+
+    _SCOOTER_REF_CACHE["attempt_ts"] = now
+    try:
+        async with httpx.AsyncClient(trust_env=False, timeout=2.5) as local_client:
+            resp = await local_client.get(f"{base_url}/api/live")
+            if resp.status_code != 200:
+                return
+            payload = resp.json()
+            if not isinstance(payload, dict):
+                return
+            raw_pkm = payload.get("ref_pct_per_km")
+            if raw_pkm is not None:
+                pkm = float(raw_pkm)
+                if 0.3 <= pkm <= 20.0:
+                    _SCOOTER_REF_CACHE["ref_pct_per_km"] = round(pkm, 2)
+                    _SCOOTER_REF_CACHE["source"] = "ninebot_api"
+            raw_res = payload.get("safe_reserve_pct")
+            if raw_res is not None:
+                res = int(round(float(raw_res)))
+                if 0 <= res <= 80:
+                    _SCOOTER_REF_CACHE["safe_reserve_pct"] = res
+    except Exception as exc:
+        logger.debug("同步九号看板动态耗电系数失败（保留缓存/回落配置）: %s", exc)
 
 
 def _extract_scooter_ha_metrics(
@@ -3773,8 +3822,11 @@ def _extract_scooter_ha_metrics(
     locked = (lock_raw == "locked") if lock_raw in ("locked", "unlocked") else None
     acc = str(acc_st.get("state") or "") if acc_st else ""
 
-    safe_reserve = int(cfg.get("safe_reserve_pct", 25))
-    winter_pkm = float(cfg.get("winter_pct_per_km", 2.15))
+    dyn_res = _SCOOTER_REF_CACHE.get("safe_reserve_pct")
+    dyn_pkm = _SCOOTER_REF_CACHE.get("ref_pct_per_km")
+    safe_reserve = int(dyn_res) if dyn_res is not None else int(cfg.get("safe_reserve_pct", 25))
+    winter_pkm = float(dyn_pkm) if dyn_pkm is not None else float(cfg.get("winter_pct_per_km", 2.15))
+    range_ref_source = str(_SCOOTER_REF_CACHE.get("source") or "config") if dyn_pkm is not None else "config"
     warn_pct = int(cfg.get("battery_warn_pct", 30))
     safe_range_km = (
         round(max(0.0, batt_pct - safe_reserve) / winter_pkm, 1)
@@ -3865,6 +3917,7 @@ def _extract_scooter_ha_metrics(
         "status_text": status_text,
         "status_level": status_level,
         "safe_range_km": safe_range_km,
+        "range_ref_source": range_ref_source,
         "endurance_km": _num(_get("sensor", "endurance"), 1),
         "safe_reserve_pct": safe_reserve,
         "winter_pct_per_km": winter_pkm,
