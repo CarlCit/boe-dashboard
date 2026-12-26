@@ -1933,6 +1933,40 @@
       return '<svg class="ext-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5h4v4M13.5 2.5L7 9M12 8.5v4a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h4"/></svg>';
     }
 
+    function copyIconSVG() {
+      return '<svg class="ext-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>';
+    }
+
+    function copyTextToClipboard(text, btnEl) {
+      function markCopied() {
+        if (!btnEl) return;
+        var span = btnEl.querySelector("span");
+        var orig = span ? span.textContent : "";
+        if (span) span.textContent = "已复制 ✓";
+        btnEl.disabled = true;
+        setTimeout(function () {
+          if (span) span.textContent = orig;
+          btnEl.disabled = false;
+        }, 1800);
+      }
+      function fallbackCopy() {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); markCopied(); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(markCopied).catch(fallbackCopy);
+      } else {
+        fallbackCopy();
+      }
+    }
+
     function parseHHMM(s, fb) {
       var p = String(s || fb).split(":");
       return (Number(p[0]) || 0) * 60 + (Number(p[1]) || 0);
@@ -2302,9 +2336,21 @@
       var actEl = document.getElementById("modalActions");
       if (Array.isArray(actions) && actions.length) {
         actEl.style.display = "flex";
-        actEl.innerHTML = actions.map(function (a) {
+        actEl.innerHTML = actions.map(function (a, i) {
+          if (a.copy) {
+            return '<button type="button" class="icon-btn" data-copy-idx="' + i + '" style="cursor:pointer;font-family:inherit;"><span>' + esc(a.label) + '</span>' + copyIconSVG() + '</button>';
+          }
           return '<a class="icon-btn" href="' + esc(a.href) + '" target="_blank" rel="noopener noreferrer"><span>' + esc(a.label) + '</span>' + extIconSVG() + '</a>';
         }).join("");
+        var copyBtns = actEl.querySelectorAll("[data-copy-idx]");
+        for (var ci = 0; ci < copyBtns.length; ci++) {
+          (function (btn) {
+            var item = actions[parseInt(btn.getAttribute("data-copy-idx"), 10)];
+            if (item && item.copy) {
+              btn.addEventListener("click", function () { copyTextToClipboard(item.copy, btn); });
+            }
+          })(copyBtns[ci]);
+        }
       } else {
         actEl.style.display = "none";
         actEl.innerHTML = "";
@@ -4082,8 +4128,13 @@
       var c = (lastData.containers.items || [])[idx];
       if (!c) return;
       var acts = [], u = pickBestUrl(c);
-      if (u) acts.push({ label: "打开 " + c.label + " 页面", href: u });
-      if (c.url && c.lan_url && c.url !== c.lan_url) acts.push({ label: isLanHost() ? "公网地址" : "内网地址", href: isLanHost() ? c.url : c.lan_url });
+      var isCopyMode = c.action === "copy" && u;
+      if (isCopyMode) {
+        acts.push({ label: c.action_label || ("复制 " + c.label + " 链接"), copy: u });
+      } else {
+        if (u) acts.push({ label: "打开 " + c.label + " 页面", href: u });
+        if (c.url && c.lan_url && c.url !== c.lan_url) acts.push({ label: isLanHost() ? "公网地址" : "内网地址", href: isLanHost() ? c.url : c.lan_url });
+      }
       var lvTxt = c.level === "ok"
         ? "正常运行"
         : (c.icloud_status === "expired"
@@ -4105,6 +4156,7 @@
         rows.push(["Apple 2FA 状态", icTxt]);
         if (c.icloud_expiry) rows.push(["验证到期日期", c.icloud_expiry]);
       }
+      if (isCopyMode) rows.push(["订阅链接", u]);
       if (c.port_hint) rows.push(["映射端口", c.port_hint]);
       rows.push(["Exit Code", c.exit_code != null ? String(c.exit_code) : "无"]);
       rows.push(["OOM Killed", c.oom_killed ? "是 (内存溢出)" : "否"]);

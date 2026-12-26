@@ -1774,6 +1774,9 @@ async def fetch_docker_containers(
                 lk_entry = _resolve_container_link(raw_name, c_label, c_links_cfg)
                 c_url = _sanitize_http_url(lk_entry.get("url"))
                 c_lan_url = _sanitize_http_url(lk_entry.get("lan_url"))
+                raw_action = str(lk_entry.get("action") or "").strip().lower()
+                c_action = raw_action if raw_action == "copy" else ""
+                c_action_label = str(lk_entry.get("action_label") or "").strip()
                 pub_ports = sorted(
                     {
                         int(p["PublicPort"])
@@ -1798,6 +1801,8 @@ async def fetch_docker_containers(
                         "label": c_label,
                         "url": c_url,
                         "lan_url": c_lan_url,
+                        "action": c_action,
+                        "action_label": c_action_label,
                         "port_hint": port_hint,
                         "state": (
                             "starting"
