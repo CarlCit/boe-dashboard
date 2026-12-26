@@ -4620,7 +4620,7 @@
         var tTxt = sc.batt_temp_c != null ? Math.round(sc.batt_temp_c) + "°C" : "--°C";
         var kmTxt = sc.today_mileage_km != null ? sc.today_mileage_km.toFixed(1) + " km" : "-- km";
         var endNum = (sc.endurance_km != null && !isNaN(Number(sc.endurance_km))) ? Number(sc.endurance_km) : null;
-        var endHtml = endNum != null ? '<div class="scooter-endurance">' + endNum.toFixed(1) + '<small>km</small></div>' : '';
+        var endHtml = endNum != null ? '<div class="scooter-endurance">' + Math.floor(endNum) + '<small>km</small></div>' : '';
         var srTxt = sc.safe_range_km != null ? "稳妥 ~" + sc.safe_range_km + " km" : "60V 22Ah";
         var clickAttr = PROFILE === "web" ? ' onclick="openScooterModal()" title="点击查看 V30C 详细车况并跳转轨迹看板"' : '';
         scAreaEl.innerHTML =
@@ -4664,7 +4664,7 @@
         ["电池规格", sc.battery_spec || "60V 22Ah 铅酸 (6-DZF-22)"],
         ["实时电量 / 实测电压", (sc.battery_pct != null ? sc.battery_pct + "%" : "--") + " · " + (sc.voltage_v != null ? sc.voltage_v.toFixed(1) + " V" : "--")],
         ["电池温度", sc.batt_temp_c != null ? sc.batt_temp_c.toFixed(1) + " °C" : "--"],
-        ["精准续航", (sc.endurance_km != null && !isNaN(Number(sc.endurance_km))) ? (Number(sc.endurance_km).toFixed(1) + " km") : "--"],
+        ["精准续航", (sc.endurance_km != null && !isNaN(Number(sc.endurance_km))) ? (Math.floor(Number(sc.endurance_km)) + " km") : "--"],
         ["稳妥剩余续航", sc.safe_range_km != null ? ("约 " + sc.safe_range_km + " km（至 " + (sc.safe_reserve_pct || 25) + "% 补电线）") : "--"],
         ["锁车 / 电门", (sc.locked === true ? "已锁车" : (sc.locked === false ? "未锁车" : "--")) + " / " + (sc.acc === "on" ? "通电骑行" : "关闭")],
         ["今日骑行", (sc.today_mileage_km != null ? sc.today_mileage_km.toFixed(1) + " km" : "--") + (sc.today_ride_count != null ? " · " + sc.today_ride_count + " 趟" : "")],
