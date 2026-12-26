@@ -727,10 +727,20 @@
     .scooter-img-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
     .scooter-img-fallback { font-size: 32px; line-height: 1; }
     .scooter-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 5px; }
-    .scooter-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
-    .scooter-soc { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-    .scooter-soc small { font-size: 12.5px; font-weight: 500; color: var(--text-secondary); margin-left: 1px; }
-    .scooter-range-txt { font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .scooter-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+    .scooter-metrics { display: inline-flex; align-items: baseline; white-space: nowrap; flex-shrink: 0; min-width: 0; }
+    .scooter-soc,
+    .scooter-endurance { font-size: 26px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .scooter-endurance { margin-left: 12px; }
+    .scooter-soc small,
+    .scooter-endurance small { font-size: 12.5px; font-weight: 500; color: var(--text-secondary); margin-left: 1px; }
+    .scooter-range-txt { font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 1440px) {
+      .scooter-endurance { margin-left: 8px; }
+      .scooter-img-wrap { width: 72px; height: 70px; }
+      .scooter-soc,
+      .scooter-endurance { font-size: 24px; }
+    }
     .scooter-track { position: relative; height: 6px; border-radius: 999px; background: var(--bg-pill); overflow: hidden; }
     .scooter-fill { height: 100%; border-radius: 999px; background: #1d7a5a; transition: width 0.35s ease; }
     .scooter-fill.charging { background: #16a34a; }
@@ -1214,7 +1224,9 @@
     html.profile-tv .mihomo-rates { font-size: 15px; }
     html.profile-tv .mihomo-foot { font-size: 12.5px; }
     html.profile-tv .scooter-img-wrap { width: 88px; height: 84px; }
-    html.profile-tv .scooter-soc { font-size: 30px; }
+    html.profile-tv .scooter-soc,
+    html.profile-tv .scooter-endurance { font-size: 30px; }
+    html.profile-tv .scooter-endurance { margin-left: 14px; }
     html.profile-tv .scooter-range-txt, html.profile-tv .scooter-meta-grid { font-size: 12.5px; }
 
     /* TV Row 2：7 台全屋设备远距放大 */
@@ -1354,7 +1366,9 @@
     html.profile-tv.native-720p .mihomo-foot { font-size: 12px; }
     html.profile-tv.native-720p .scooter-card { padding: 5px 7px; gap: 7px; }
     html.profile-tv.native-720p .scooter-img-wrap { width: 62px; height: 58px; }
-    html.profile-tv.native-720p .scooter-soc { font-size: 22px; }
+    html.profile-tv.native-720p .scooter-soc,
+    html.profile-tv.native-720p .scooter-endurance { font-size: 22px; }
+    html.profile-tv.native-720p .scooter-endurance { margin-left: 8px; }
     html.profile-tv.native-720p .scooter-range-txt, html.profile-tv.native-720p .scooter-meta-grid { font-size: 11px; }
     html.profile-tv.native-720p .web-ha-strip { gap: 4px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
     html.profile-tv.native-720p .ha-uni-card { padding: 4px 6px; border-radius: 7px; }
@@ -4553,6 +4567,8 @@
         var vTxt = sc.voltage_v != null ? sc.voltage_v.toFixed(1) + "V" : "--V";
         var tTxt = sc.batt_temp_c != null ? Math.round(sc.batt_temp_c) + "°C" : "--°C";
         var kmTxt = sc.today_mileage_km != null ? sc.today_mileage_km.toFixed(1) + " km" : "-- km";
+        var endNum = (sc.endurance_km != null && !isNaN(Number(sc.endurance_km))) ? Number(sc.endurance_km) : null;
+        var endHtml = endNum != null ? '<div class="scooter-endurance">' + endNum.toFixed(1) + '<small>km</small></div>' : '';
         var srTxt = sc.safe_range_km != null ? "稳妥 ~" + sc.safe_range_km + " km" : "60V 22Ah";
         var clickAttr = PROFILE === "web" ? ' onclick="openScooterModal()" title="点击查看 V30C 详细车况并跳转轨迹看板"' : '';
         scAreaEl.innerHTML =
@@ -4560,7 +4576,10 @@
             '<div class="scooter-img-wrap">' + imgHtml + '</div>' +
             '<div class="scooter-info">' +
               '<div class="scooter-top">' +
-                '<div class="scooter-soc">' + sc.battery_pct + '<small>%</small></div>' +
+                '<div class="scooter-metrics">' +
+                  '<div class="scooter-soc">' + sc.battery_pct + '<small>%</small></div>' +
+                  endHtml +
+                '</div>' +
                 '<div class="scooter-range-txt">' + esc(srTxt) + '</div>' +
               '</div>' +
               '<div class="scooter-track"><div class="scooter-fill ' + fillCls + '" style="width:' + Math.max(0, Math.min(100, sc.battery_pct)) + '%"></div></div>' +
@@ -4593,6 +4612,7 @@
         ["电池规格", sc.battery_spec || "60V 22Ah 铅酸 (6-DZF-22)"],
         ["实时电量 / 实测电压", (sc.battery_pct != null ? sc.battery_pct + "%" : "--") + " · " + (sc.voltage_v != null ? sc.voltage_v.toFixed(1) + " V" : "--")],
         ["电池温度", sc.batt_temp_c != null ? sc.batt_temp_c.toFixed(1) + " °C" : "--"],
+        ["精准续航", (sc.endurance_km != null && !isNaN(Number(sc.endurance_km))) ? (Number(sc.endurance_km).toFixed(1) + " km") : "--"],
         ["稳妥剩余续航", sc.safe_range_km != null ? ("约 " + sc.safe_range_km + " km（至 " + (sc.safe_reserve_pct || 25) + "% 补电线）") : "--"],
         ["锁车 / 电门", (sc.locked === true ? "已锁车" : (sc.locked === false ? "未锁车" : "--")) + " / " + (sc.acc === "on" ? "通电骑行" : "关闭")],
         ["今日骑行", (sc.today_mileage_km != null ? sc.today_mileage_km.toFixed(1) + " km" : "--") + (sc.today_ride_count != null ? " · " + sc.today_ride_count + " 趟" : "")],
