@@ -780,6 +780,13 @@
     .eh-bar-rect { transition: opacity 0.12s ease; }
     .eh-bar-rect:not(.eh-bar-empty).is-dim { opacity: 0.78; }
     .eh-bar-rect:not(.eh-bar-empty).is-hover { opacity: 1; }
+    .eh-bar-rect.eh-bar-progress {
+      fill: var(--spark-power-fill);
+      stroke: var(--spark-power);
+      stroke-width: 1.2;
+      stroke-dasharray: 3,2;
+    }
+    .eh-bar-rect.eh-bar-progress.is-hover { stroke-width: 1.8; }
     .eh-bar-empty { fill: var(--border-hairline); opacity: 0.55; }
     .sh-sum-grid { display: flex; margin-bottom: 10px; }
     .sh-sum-grid > * { flex: 1; min-width: 0; }
@@ -797,6 +804,7 @@
     .sh-leg-item { display: inline-flex; align-items: center; }
     .sh-leg-item > * + * { margin-left: 4px; }
     .sh-leg-line { width: 10px; height: 2.5px; border-radius: 2px; display: inline-block; }
+    .sh-leg-band { width: 10px; height: 8px; border-radius: 2px; display: inline-block; background: var(--spark-power-fill); border: 1px solid rgba(166, 105, 58, 0.42); }
     .sh-leg-line.cn { background: var(--bar-cn); }
     .sh-leg-line.os { background: var(--status-ok-soft); }
     .sh-leg-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--status-err); display: inline-block; }
@@ -2609,6 +2617,8 @@
     var activePowerModalRange = "1h";
     var activePowerSeries = [];
     var activePowerCoords = [];
+    var activePowerMaxCoords = [];
+    var activePowerDataMode = "raw";
     var activePowerDecimal = false;
     var activePlugIdx = -1;
     var activePlugSubIdx = 0;
@@ -2635,10 +2645,19 @@
       return "¥" + n.toFixed(2);
     }
 
-    function fmtEnergyDetailText(kwh, cost, sharePct) {
+    function fmtPlugShare(pct, days, isPartial) {
+      if (pct == null || isNaN(pct)) return "";
+      if (isPartial && days != null && days > 0) {
+        return "近 " + days + " 天占全屋 " + pct + "%";
+      }
+      return "占全屋 " + pct + "%";
+    }
+
+    function fmtEnergyDetailText(kwh, cost, sharePct, shareDays, sharePartial) {
       var parts = [fmtEnergyKwh(kwh)];
       if (cost != null && !isNaN(cost)) parts.push("约 " + fmtCny(cost));
-      if (sharePct != null && !isNaN(sharePct)) parts.push("占全屋 " + sharePct + "%");
+      var sh = fmtPlugShare(sharePct, shareDays, sharePartial);
+      if (sh) parts.push(sh);
       return parts.join(" · ");
     }
 
@@ -2657,16 +2676,26 @@
       var el = document.getElementById("phHoverReadout");
       var line = document.getElementById("phCursorLine");
       var dot = document.getElementById("phCursorDot");
+      var peakDot = document.getElementById("phCursorPeakDot");
       if (!el) return;
       if (idx == null || !activePowerSeries[idx]) {
         el.textContent = "悬停曲线查看时间与功率";
         if (line) line.style.display = "none";
         if (dot) dot.style.display = "none";
+        if (peakDot) peakDot.style.display = "none";
         return;
       }
       var pt = activePowerSeries[idx];
-      var extra = (pt.max_w != null && pt.max_w !== pt.w) ? (" · 桶峰 " + fmtPowerW(pt.max_w, activePowerDecimal)) : "";
-      el.textContent = pt.full_time + " · " + fmtPowerW(pt.w, activePowerDecimal) + extra;
+      if (activePowerDataMode === "stat") {
+        var minVal = pt.min_w != null ? pt.min_w : pt.w;
+        var maxVal = pt.max_w != null ? pt.max_w : pt.w;
+        el.textContent = pt.full_time + " · 均 " + fmtPowerW(pt.w, activePowerDecimal) +
+          " · 峰 " + fmtPowerW(maxVal, activePowerDecimal) +
+          " · 谷 " + fmtPowerW(minVal, activePowerDecimal);
+      } else {
+        var extra = (pt.max_w != null && pt.max_w !== pt.w) ? (" · 桶峰 " + fmtPowerW(pt.max_w, activePowerDecimal)) : "";
+        el.textContent = pt.full_time + " · " + fmtPowerW(pt.w, activePowerDecimal) + extra;
+      }
       var c = activePowerCoords[idx];
       if (c && line && dot) {
         line.setAttribute("x1", c[0]);
@@ -2675,6 +2704,16 @@
         dot.setAttribute("cx", c[0]);
         dot.setAttribute("cy", c[1]);
         dot.style.display = "block";
+      }
+      if (peakDot) {
+        var mc = activePowerMaxCoords[idx];
+        if (activePowerDataMode === "stat" && mc && pt.max_w != null && pt.max_w > pt.w) {
+          peakDot.setAttribute("cx", mc[0]);
+          peakDot.setAttribute("cy", mc[1]);
+          peakDot.style.display = "block";
+        } else {
+          peakDot.style.display = "none";
+        }
       }
     }
 
@@ -2703,12 +2742,21 @@
 
     function buildPowerTrendSvg(series, opts) {
       activePowerCoords = [];
+      activePowerMaxCoords = [];
       var isOffline = !!(opts && opts.offline);
+      var isDegraded = !!(opts && opts.degraded);
+      var isStat = !!(opts && opts.dataMode === "stat");
+      activePowerDataMode = isStat ? "stat" : "raw";
       var staleAge = (opts && opts.staleAge) ? String(opts.staleAge) : "";
       if (!series || !series.length) {
-        var emptyTxt = isOffline
-          ? ("该时段插座处于离线状态" + (staleAge ? ("（" + esc(staleAge) + "）") : "") + "，暂无功率采样点")
-          : "该时间段暂无功率采样点，等待后台累计中…";
+        var emptyTxt;
+        if (isDegraded) {
+          emptyTxt = "Home Assistant 历史查询暂时超时，请稍后重试";
+        } else if (isOffline) {
+          emptyTxt = "该时段插座处于离线状态" + (staleAge ? ("（" + esc(staleAge) + "）") : "") + "，暂无功率采样点";
+        } else {
+          emptyTxt = "该时间段暂无功率采样点，等待后台累计中…";
+        }
         return '<div class="empty-hint" style="padding:36px 0;text-align:center;">' + emptyTxt + '</div>';
       }
       var fineScale = !!(opts && opts.fineScale);
@@ -2718,11 +2766,21 @@
       var taEnd = hasTimeAxis ? Number(ta.endTs) : 0;
       var taSpan = hasTimeAxis ? Math.max(60, taEnd - taStart) : 1;
       var gapSec = (ta && ta.gapSec > 0) ? Number(ta.gapSec) : 0;
-      var W = 600, H = 168, pL = 48, pR = 12, pT = 14, pB = 12;
+      var W = 600, H = 168, pL = 48, pR = 12, pT = isStat ? 20 : 14, pB = 12;
       var plotW = W - pL - pR, plotH = H - pT - pB;
-      var vals = series.map(function (pt) { return Number(pt.w) || 0; });
-      var minV = Math.min.apply(null, vals);
-      var maxV = Math.max.apply(null, vals);
+
+      var minV, maxV;
+      if (isStat) {
+        var allMaxVals = series.map(function (pt) { return Number(pt.max_w != null ? pt.max_w : pt.w) || 0; });
+        var allMinVals = series.map(function (pt) { return Number(pt.min_w != null ? pt.min_w : pt.w) || 0; });
+        minV = Math.min.apply(null, allMinVals);
+        maxV = Math.max.apply(null, allMaxVals);
+      } else {
+        var vals = series.map(function (pt) { return Number(pt.w) || 0; });
+        minV = Math.min.apply(null, vals);
+        maxV = Math.max.apply(null, vals);
+      }
+
       var yLow, yHigh;
       if (fineScale) {
         yLow = 0;
@@ -2734,8 +2792,19 @@
           yHigh = Math.ceil((maxV * 1.18) / 5) * 5;
         } else if (maxV <= 200) {
           yHigh = Math.ceil((maxV * 1.15) / 20) * 20;
+        } else if (maxV <= 1000) {
+          yHigh = Math.ceil((maxV * 1.14) / 50) * 50;
         } else {
-          yHigh = Math.ceil((maxV * 1.12) / 50) * 50;
+          yHigh = Math.ceil((maxV * 1.12) / 100) * 100;
+        }
+      } else if (isStat) {
+        yLow = 0;
+        if (maxV <= 500) {
+          yHigh = Math.max(200, Math.ceil((maxV * 1.15) / 50) * 50);
+        } else if (maxV <= 2000) {
+          yHigh = Math.ceil((maxV * 1.12) / 100) * 100;
+        } else {
+          yHigh = Math.ceil((maxV * 1.12) / 500) * 500;
         }
       } else {
         yLow = Math.max(0, Math.floor((minV * 0.85) / 50) * 50);
@@ -2769,30 +2838,47 @@
       }
 
       var pts = [];
+      var maxPts = [];
+      var minPts = [];
       var peakIdx = 0;
+      var peakValForLabel = -1;
       for (var i = 0; i < series.length; i++) {
-        if ((Number(series[i].w) || 0) >= (Number(series[peakIdx].w) || 0)) peakIdx = i;
-        var cx = +xOf(i).toFixed(1), cy = +yOf(Number(series[i].w) || 0).toFixed(1);
+        var it = series[i];
+        var meanW = Number(it.w) || 0;
+        var mxW = Number(it.max_w != null ? it.max_w : meanW) || 0;
+        var mnW = Number(it.min_w != null ? it.min_w : meanW) || 0;
+        var cmpVal = isStat ? mxW : meanW;
+        if (cmpVal >= peakValForLabel) {
+          peakValForLabel = cmpVal;
+          peakIdx = i;
+        }
+        var cx = +xOf(i).toFixed(1);
+        var cy = +yOf(meanW).toFixed(1);
+        var cMaxY = +yOf(mxW).toFixed(1);
+        var cMinY = +yOf(mnW).toFixed(1);
         pts.push([cx, cy]);
+        maxPts.push([cx, cMaxY]);
+        minPts.push([cx, cMinY]);
         activePowerCoords.push([cx, cy]);
+        activePowerMaxCoords.push([cx, cMaxY]);
       }
 
       var baseY = +(pT + plotH).toFixed(1);
       var segments = [];
       var curSeg = [];
       for (var si = 0; si < pts.length; si++) {
-        if (
-          si > 0 &&
-          isOffline &&
-          gapSec > 0 &&
-          series[si].ts != null &&
-          series[si - 1].ts != null &&
-          (Number(series[si].ts) - Number(series[si - 1].ts)) > gapSec
-        ) {
+        var shouldBreak = false;
+        if (si > 0 && gapSec > 0 && series[si].ts != null && series[si - 1].ts != null) {
+          var dtGap = Number(series[si].ts) - Number(series[si - 1].ts);
+          if (isStat ? (dtGap > gapSec) : (isOffline && dtGap > gapSec)) {
+            shouldBreak = true;
+          }
+        }
+        if (shouldBreak) {
           if (curSeg.length) segments.push(curSeg);
-          curSeg = [pts[si]];
+          curSeg = [si];
         } else {
-          curSeg.push(pts[si]);
+          curSeg.push(si);
         }
       }
       if (curSeg.length) segments.push(curSeg);
@@ -2802,54 +2888,96 @@
       var lineHtml = "";
       var singleDotHtml = "";
       for (var sg = 0; sg < segments.length; sg++) {
-        var seg = segments[sg];
-        var isLastSeg = (sg === segments.length - 1);
-        var extendToNow = !isOffline && hasTimeAxis && isLastSeg && seg.length >= 1 && seg[seg.length - 1][0] < endX;
-        if (seg.length >= 2 || extendToNow) {
-          var stepParts = ["M" + seg[0][0] + "," + seg[0][1]];
-          for (var idx2 = 1; idx2 < seg.length; idx2++) {
-            stepParts.push("L" + seg[idx2][0] + "," + seg[idx2 - 1][1]);
-            stepParts.push("L" + seg[idx2][0] + "," + seg[idx2][1]);
+        var idxs = segments[sg];
+        if (isStat) {
+          if (idxs.length >= 2) {
+            var bandParts = [];
+            for (var bi = 0; bi < idxs.length; bi++) {
+              var pM = maxPts[idxs[bi]];
+              bandParts.push((bi === 0 ? "M" : "L") + pM[0] + "," + pM[1]);
+            }
+            for (var bj = idxs.length - 1; bj >= 0; bj--) {
+              var pN = minPts[idxs[bj]];
+              bandParts.push("L" + pN[0] + "," + pN[1]);
+            }
+            bandParts.push("Z");
+            areaHtml += '<path d="' + bandParts.join(" ") + '" fill="var(--spark-power-fill)" stroke="none"/>';
+
+            // 淡色上沿线帮助辨识尖峰轮廓
+            var maxEdgeParts = [];
+            var meanParts = [];
+            for (var li = 0; li < idxs.length; li++) {
+              var kIdx = idxs[li];
+              maxEdgeParts.push((li === 0 ? "M" : "L") + maxPts[kIdx][0] + "," + maxPts[kIdx][1]);
+              meanParts.push((li === 0 ? "M" : "L") + pts[kIdx][0] + "," + pts[kIdx][1]);
+            }
+            lineHtml += '<path d="' + maxEdgeParts.join(" ") + '" fill="none" stroke="var(--spark-power)" stroke-opacity="0.28" stroke-width="1"/>';
+            lineHtml += '<path d="' + meanParts.join(" ") + '" fill="none" stroke="var(--spark-power)" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>';
+          } else if (idxs.length === 1) {
+            var s0 = idxs[0];
+            if (Math.abs(minPts[s0][1] - maxPts[s0][1]) >= 1) {
+              lineHtml += '<line x1="' + pts[s0][0] + '" y1="' + maxPts[s0][1] + '" x2="' + pts[s0][0] + '" y2="' + minPts[s0][1] + '" stroke="var(--spark-power)" stroke-opacity="0.35" stroke-width="3" stroke-linecap="round"/>';
+            }
+            singleDotHtml += '<circle cx="' + pts[s0][0] + '" cy="' + pts[s0][1] + '" r="2.6" fill="var(--spark-power)"/>';
           }
-          var segEndX = seg[seg.length - 1][0];
-          var segEndY = seg[seg.length - 1][1];
-          if (extendToNow) {
-            stepParts.push("L" + endX + "," + segEndY);
-            segEndX = endX;
+        } else {
+          var isLastSeg = (sg === segments.length - 1);
+          var lastIdxInSeg = idxs[idxs.length - 1];
+          var extendToNow = !isOffline && hasTimeAxis && isLastSeg && idxs.length >= 1 && pts[lastIdxInSeg][0] < endX;
+          if (idxs.length >= 2 || extendToNow) {
+            var firstP = pts[idxs[0]];
+            var stepParts = ["M" + firstP[0] + "," + firstP[1]];
+            for (var idx2 = 1; idx2 < idxs.length; idx2++) {
+              var curP = pts[idxs[idx2]];
+              var prvP = pts[idxs[idx2 - 1]];
+              stepParts.push("L" + curP[0] + "," + prvP[1]);
+              stepParts.push("L" + curP[0] + "," + curP[1]);
+            }
+            var segEndX = pts[lastIdxInSeg][0];
+            var segEndY = pts[lastIdxInSeg][1];
+            if (extendToNow) {
+              stepParts.push("L" + endX + "," + segEndY);
+              segEndX = endX;
+            }
+            var segLine = stepParts.join(" ");
+            var segArea = "M" + firstP[0] + "," + baseY + " " + segLine.replace(/^M/, "L") + " L" + segEndX + "," + baseY + " Z";
+            areaHtml += '<path d="' + segArea + '" fill="var(--spark-power-fill)"/>';
+            lineHtml += '<path d="' + segLine + '" fill="none" stroke="var(--spark-power)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+          } else if (idxs.length === 1) {
+            var pOnly = pts[idxs[0]];
+            singleDotHtml += '<circle cx="' + pOnly[0] + '" cy="' + pOnly[1] + '" r="2.6" fill="var(--spark-power)"/>';
           }
-          var segLine = stepParts.join(" ");
-          var segArea = "M" + seg[0][0] + "," + baseY + " " + segLine.replace(/^M/, "L") + " L" + segEndX + "," + baseY + " Z";
-          areaHtml += '<path d="' + segArea + '" fill="var(--spark-power-fill)"/>';
-          lineHtml += '<path d="' + segLine + '" fill="none" stroke="var(--spark-power)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
-        } else if (seg.length === 1) {
-          singleDotHtml += '<circle cx="' + seg[0][0] + '" cy="' + seg[0][1] + '" r="2.6" fill="var(--spark-power)"/>';
         }
       }
-      if (!isOffline && series.length <= 15) {
+      if (!isOffline && !isStat && series.length <= 15) {
         for (var di = 0; di < pts.length; di++) {
           singleDotHtml += '<circle cx="' + pts[di][0] + '" cy="' + pts[di][1] + '" r="2.2" fill="var(--spark-power)"/>';
         }
       }
 
-      var peakC = pts[peakIdx];
+      var peakC = isStat ? maxPts[peakIdx] : pts[peakIdx];
       var lastC = pts[pts.length - 1];
-      var peakDotHtml = (isOffline && peakIdx === pts.length - 1)
+      var peakDotHtml = (isOffline && !isStat && peakIdx === pts.length - 1)
         ? ""
         : '<circle cx="' + peakC[0] + '" cy="' + peakC[1] + '" r="3.4" fill="var(--spark-power)"/>';
+      var peakLabelHtml = "";
+      if (isStat && peakValForLabel > 0) {
+        var pLblTxt = "峰 " + fmtPowerW(peakValForLabel, !!fineScale);
+        var pAnchor = peakC[0] < pL + 44 ? "start" : (peakC[0] > W - pR - 44 ? "end" : "middle");
+        var pTxtX = peakC[0] < pL + 44 ? Math.max(pL + 2, peakC[0]) : (peakC[0] > W - pR - 44 ? Math.min(W - pR - 2, peakC[0]) : peakC[0]);
+        var pTxtY = Math.max(11, peakC[1] - 6);
+        peakLabelHtml = '<text x="' + pTxtX.toFixed(1) + '" y="' + pTxtY.toFixed(1) + '" text-anchor="' + pAnchor + '" fill="var(--spark-power)" font-size="10" font-weight="600">' + esc(pLblTxt) + '</text>';
+      }
       var lastDotHtml = isOffline
         ? '<circle cx="' + lastC[0] + '" cy="' + lastC[1] + '" r="3.6" fill="var(--bg-card)" stroke="var(--text-muted)" stroke-width="1.8"/>'
-        : '<circle cx="' + ((hasTimeAxis && lastC[0] < endX) ? endX : lastC[0]) + '" cy="' + lastC[1] + '" r="2.8" fill="var(--spark-power)"/>';
+        : '<circle cx="' + ((!isStat && hasTimeAxis && lastC[0] < endX) ? endX : lastC[0]) + '" cy="' + lastC[1] + '" r="2.8" fill="var(--spark-power)"/>';
 
       var hitRects = '<rect x="' + pL + '" y="' + pT + '" width="' + plotW + '" height="' + plotH + '" fill="transparent" onmouseenter="setPhHover(null)"/>';
       if (hasTimeAxis) {
         for (var k = 0; k < series.length; k++) {
-          var prevX = k > 0 ? pts[k - 1][0] : pL;
-          var nextX = k < series.length - 1 ? pts[k + 1][0] : (W - pR);
-          var leftHalf = k > 0 ? Math.min(12, Math.max(1.5, (pts[k][0] - prevX) / 2)) : 10;
-          var rightHalf = k < series.length - 1 ? Math.min(12, Math.max(1.5, (nextX - pts[k][0]) / 2)) : 10;
-          var rx0 = Math.max(pL, pts[k][0] - leftHalf);
-          var rx1 = Math.min(W - pR, pts[k][0] + rightHalf);
-          var rw = Math.max(2, rx1 - rx0);
+          var rx0 = (k === 0) ? pL : (pts[k - 1][0] + pts[k][0]) / 2;
+          var rx1 = (k === series.length - 1) ? (W - pR) : (pts[k][0] + pts[k + 1][0]) / 2;
+          var rw = Math.max(1, rx1 - rx0);
           hitRects += '<rect x="' + rx0.toFixed(1) + '" y="' + pT + '" width="' + rw.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setPhHover(' + k + ')"/>';
         }
       } else {
@@ -2866,8 +2994,10 @@
         lineHtml +
         singleDotHtml +
         peakDotHtml +
+        peakLabelHtml +
         lastDotHtml +
         '<line id="phCursorLine" x1="0" y1="' + pT + '" x2="0" y2="' + baseY + '" stroke="var(--spark-power)" stroke-opacity="0.55" stroke-dasharray="3,3" stroke-width="1.2" style="display:none;pointer-events:none;"/>' +
+        '<circle id="phCursorPeakDot" cx="0" cy="0" r="3" fill="var(--spark-power)" stroke="var(--bg-card)" stroke-width="1.2" style="display:none;pointer-events:none;"/>' +
         '<circle id="phCursorDot" cx="0" cy="0" r="4.2" fill="var(--bg-card)" stroke="var(--spark-power)" stroke-width="2" style="display:none;pointer-events:none;"/>' +
         hitRects + '</svg>';
 
@@ -2925,27 +3055,44 @@
       activePowerSeries = d.series || [];
       var sum = d.summary || {};
       var rng = d.range || "1h";
-      var accTxt = d.accumulated_hours >= 24
-        ? ("已累计 " + (d.accumulated_hours / 24).toFixed(1) + " 天")
-        : ("已累计 " + (d.accumulated_hours || 0) + " 小时");
-
+      var isStat = (d.data_mode === "stat");
       var tabsHtml = buildPlugRangeTabsHtml(rng, true);
+      var sampleSub = isStat
+        ? ((sum.samples || 0) + " 个" + (sum.bucket_unit || "统计桶"))
+        : ((sum.samples || 0) + " 次上报");
 
       var statHtml =
         '<div class="ph-stat-strip">' +
-          '<div class="ph-stat-box"><div class="ph-stat-k">实时功率</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.current_w != null ? sum.current_w : ha.power_w)) + '</div><div class="ph-stat-s">' + esc((sum.samples || 0) + " 次采样") + '</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">实时功率</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.current_w != null ? sum.current_w : ha.power_w)) + '</div><div class="ph-stat-s">' + esc(sampleSub) + '</div></div>' +
           '<div class="ph-stat-box"><div class="ph-stat-k">区间峰值</div><div class="ph-stat-v" style="color:var(--spark-power);">' + esc(fmtPowerW(sum.peak_w)) + '</div><div class="ph-stat-s">' + esc(sum.peak_time || "--") + '</div></div>' +
-          '<div class="ph-stat-box"><div class="ph-stat-k">区间均值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.avg_w)) + '</div><div class="ph-stat-s">平滑平均负载</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">区间均值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.avg_w)) + '</div><div class="ph-stat-s">时间加权平均</div></div>' +
           '<div class="ph-stat-box"><div class="ph-stat-k">区间谷值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.min_w)) + '</div><div class="ph-stat-s">待机底噪功率</div></div>' +
         '</div>';
 
+      var chartOpts = {
+        dataMode: d.data_mode || "raw",
+        degraded: !!d.degraded
+      };
+      if (d.range_start_ts != null && d.range_end_ts != null) {
+        chartOpts.timeAxis = {
+          startTs: d.range_start_ts,
+          endTs: d.range_end_ts,
+          gapSec: d.gap_sec || 300,
+          range: rng
+        };
+      }
+      var legBandHtml = isStat
+        ? '<span class="sh-leg-item"><span class="sh-leg-band"></span><span>峰谷波动带</span></span>'
+        : '';
+      var metaDesc = d.source_desc || "Home Assistant 实时历史 · 时间加权均值";
+
       var bodyHtml =
-        '<div class="sh-bar"><div class="sh-meta">' + esc("Home Assistant 实时历史 · 突变 5s / 平稳 30s") + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
+        '<div class="sh-bar"><div class="sh-meta">' + esc(metaDesc) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
         statHtml +
         '<div class="sh-chart-box">' +
-          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>有功功率 (W)</span></span></span>' +
+          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>有功功率 (W)</span></span>' + legBandHtml + '</span>' +
           '<span class="sh-hover-readout" id="phHoverReadout">悬停曲线查看时间与功率</span></div>' +
-          buildPowerTrendSvg(activePowerSeries) +
+          buildPowerTrendSvg(activePowerSeries, chartOpts) +
         '</div>' +
         '<div class="ph-detail-hd">国网账单与电气参数明细</div>' +
         buildPowerDetailRowsHtml(ha);
@@ -2953,7 +3100,7 @@
       document.getElementById("modalRows").innerHTML = bodyHtml;
       var actEl = document.getElementById("modalActions");
       actEl.style.display = "flex";
-      var persistNote = "数据源：Home Assistant recorder（保留 14 天 · 60s 内存缓存）";
+      var persistNote = "数据源：Home Assistant（1h 实时历史 · 24h/7d 长期统计 · 60s 缓存）";
       actEl.innerHTML = '<span class="sh-foot-note">' + esc(persistNote) + '</span>';
     }
 
@@ -2996,14 +3143,14 @@
       }
       if (d.has_energy && d.energy_stats) {
         var es = d.energy_stats;
-        rows.push(["今日用电", fmtEnergyDetailText(es.today_kwh, es.today_cost, null)]);
-        rows.push(["本月累计", fmtEnergyDetailText(es.month_kwh, es.month_cost, es.month_share_pct)]);
+        rows.push(["今日用电", fmtEnergyDetailText(es.today_kwh, es.today_cost, null, 0, false)]);
+        rows.push(["本月累计", fmtEnergyDetailText(es.month_kwh, es.month_cost, es.month_share_pct, es.month_share_days, es.month_share_partial)]);
         if (es.prev_month_kwh != null) {
-          rows.push(["上月累计", fmtEnergyDetailText(es.prev_month_kwh, es.prev_month_cost, es.prev_month_share_pct)]);
+          rows.push(["上月累计", fmtEnergyDetailText(es.prev_month_kwh, es.prev_month_cost, es.prev_month_share_pct, es.prev_month_share_days, es.prev_month_share_partial)]);
         } else {
           rows.push(["上月累计", "暂无上月记录"]);
         }
-        rows.push(["本年累计", fmtEnergyDetailText(es.year_kwh, es.year_cost, es.year_share_pct)]);
+        rows.push(["本年累计", fmtEnergyDetailText(es.year_kwh, es.year_cost, es.year_share_pct, es.year_share_days, es.year_share_partial)]);
       }
       if (d.energy_kwh != null) rows.push(["硬件总读数", d.energy_kwh + " kWh"]);
       if (d.active_above != null) rows.push(["工作判定阈值", "≥ " + d.active_above + " W 视为运行中"]);
@@ -3084,6 +3231,10 @@
       var extra = "";
       if (pt.source === "state_grid") {
         extra = "（国网账单）";
+      } else if (pt.in_progress) {
+        extra = (activePowerModalRange === "12m" && pt.days != null && pt.days > 0)
+          ? ("（进行中 · 统计 " + pt.days + " 天）")
+          : "（进行中）";
       } else if (activePowerModalRange === "12m" && pt.days != null && pt.days > 0) {
         extra = activePowerModalMode === "home"
           ? ("（智能电表 · 统计 " + pt.days + " 天）")
@@ -3092,7 +3243,7 @@
       el.textContent = pt.full_label + " · " + fmtEnergyKwh(pt.kwh) + " · " + costTxt + extra;
     }
 
-    function buildEnergyBarSvg(series, rng) {
+    function buildEnergyBarSvg(series, rng, avgKwh) {
       if (!series || !series.length) {
         return '<div class="empty-hint" style="padding:36px 0;text-align:center;">暂无用电量记录，等待后台采集归档中…</div>';
       }
@@ -3139,6 +3290,7 @@
       var barsHtml = "";
       var hitHtml = "";
       var peakLabelHtml = "";
+      var peakY = baseY;
 
       for (var j = 0; j < n; j++) {
         var item = series[j];
@@ -3149,8 +3301,11 @@
           var bh = Math.max(2.5, ratio * plotH);
           var by = baseY - bh;
           var rx = Math.min(3, barW / 2);
-          barsHtml += '<rect class="eh-bar-rect is-dim" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="' + rx.toFixed(1) + '" fill="var(--spark-power)"/>';
+          var progCls = item.in_progress ? " eh-bar-progress" : "";
+          var fillAttr = item.in_progress ? "" : ' fill="var(--spark-power)"';
+          barsHtml += '<rect class="eh-bar-rect is-dim' + progCls + '" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="' + rx.toFixed(1) + '"' + fillAttr + '/>';
           if (j === peakIdx) {
+            peakY = by;
             var pTxt = Number(item.kwh) < 10 ? Number(item.kwh).toFixed(2) : Number(item.kwh).toFixed(1);
             var txtX = Math.max(pL + 14, Math.min(W - pR - 14, cx));
             var txtY = Math.max(11, by - 5);
@@ -3164,8 +3319,21 @@
         hitHtml += '<rect x="' + (pL + slotW * j).toFixed(1) + '" y="' + pT + '" width="' + slotW.toFixed(1) + '" height="' + plotH + '" fill="transparent" onmouseenter="setEhHover(' + j + ')"/>';
       }
 
+      var avgLineHtml = "";
+      if (avgKwh != null && !isNaN(avgKwh) && Number(avgKwh) > 0) {
+        var avgVal = Number(avgKwh);
+        var avgY = pT + plotH - Math.min(1, avgVal / yHigh) * plotH;
+        var avgLbl = (rng === "12m" ? "月均 " : "日均 ") + fmtEnergyKwh(avgVal);
+        var lblY = (Math.abs(avgY - peakY) < 14) ? (avgY + 12) : (avgY - 4);
+        if (lblY > baseY - 4) lblY = avgY - 4;
+        if (lblY < 11) lblY = avgY + 12;
+        avgLineHtml =
+          '<line x1="' + pL + '" y1="' + avgY.toFixed(1) + '" x2="' + (W - pR) + '" y2="' + avgY.toFixed(1) + '" stroke="var(--text-muted)" stroke-opacity="0.55" stroke-dasharray="4,3" stroke-width="1"/>' +
+          '<text x="' + (W - pR - 2) + '" y="' + lblY.toFixed(1) + '" text-anchor="end" fill="var(--text-muted)" font-size="9.5">' + esc(avgLbl) + '</text>';
+      }
+
       var svg = '<svg class="ph-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet" onmouseleave="setEhHover(null)">' +
-        gridHtml + barsHtml + peakLabelHtml + hitHtml + '</svg>';
+        gridHtml + barsHtml + avgLineHtml + peakLabelHtml + hitHtml + '</svg>';
 
       var xLbls = [];
       if (rng === "12m") {
@@ -3195,6 +3363,7 @@
 
       var tabsHtml = buildPlugRangeTabsHtml(rng, !!d.has_energy);
 
+      var isStat = (hist.data_mode === "stat");
       var isOffline = !!(d.offline || d.stale || d.main === "离线" || hist.offline);
       var staleAge = d.last_reported_age || hist.stale_age || "";
       var curVal = isOffline ? null : (sum.current_w != null ? sum.current_w : d.power_w);
@@ -3204,19 +3373,23 @@
         : "";
       var curSub = isOffline
         ? (staleAge || "未上报")
-        : ((sum.samples || 0) + " 次采样");
+        : (isStat
+          ? ((sum.samples || 0) + " 个" + (sum.bucket_unit || "统计桶"))
+          : ((sum.samples || 0) + " 次上报"));
       var statHtml =
         '<div class="ph-stat-strip">' +
           '<div class="ph-stat-box"><div class="ph-stat-k">实时功率</div><div class="ph-stat-v"' + curStyle + '>' + esc(curDisplay) + '</div><div class="ph-stat-s">' + esc(curSub) + '</div></div>' +
           '<div class="ph-stat-box"><div class="ph-stat-k">区间峰值</div><div class="ph-stat-v" style="color:var(--spark-power);">' + esc(fmtPowerW(sum.peak_w, true)) + '</div><div class="ph-stat-s">' + esc(sum.peak_time || "--") + '</div></div>' +
-          '<div class="ph-stat-box"><div class="ph-stat-k">区间均值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.avg_w, true)) + '</div><div class="ph-stat-s">平滑平均功率</div></div>' +
+          '<div class="ph-stat-box"><div class="ph-stat-k">区间均值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.avg_w, true)) + '</div><div class="ph-stat-s">时间加权平均</div></div>' +
           '<div class="ph-stat-box"><div class="ph-stat-k">区间谷值</div><div class="ph-stat-v">' + esc(fmtPowerW(sum.min_w, true)) + '</div><div class="ph-stat-s">最低待机功率</div></div>' +
         '</div>';
 
       var chartOpts = {
         fineScale: true,
         offline: isOffline,
-        staleAge: staleAge
+        staleAge: staleAge,
+        dataMode: hist.data_mode || "raw",
+        degraded: !!hist.degraded
       };
       if (hist.range_start_ts != null && hist.range_end_ts != null) {
         chartOpts.timeAxis = {
@@ -3227,15 +3400,18 @@
         };
       }
 
-      var plugSampleDesc = (d.name === "影音")
-        ? "Home Assistant 30s 限频采样 · 近 14 天可查"
-        : "Home Assistant 按变化上报 · 近 14 天可查";
+      var plugSampleDesc = hist.source_desc || ((d.name === "影音")
+        ? "Home Assistant 30s 限频采样 · 时间加权均值"
+        : "Home Assistant 按变化上报 · 时间加权均值");
+      var legBandHtml = isStat
+        ? '<span class="sh-leg-item"><span class="sh-leg-band"></span><span>峰谷波动带</span></span>'
+        : '';
       var bodyHtml =
         buildPlugSwitcherHtml(items, subIdx) +
         '<div class="sh-bar"><div class="sh-meta">' + esc(plugSampleDesc) + '</div><div class="sh-tabs">' + tabsHtml + '</div></div>' +
         statHtml +
         '<div class="sh-chart-box">' +
-          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>' + esc((d.name || "插座") + "功率 (W)") + '</span></span></span>' +
+          '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>' + esc((d.name || "插座") + "功率 (W)") + '</span></span>' + legBandHtml + '</span>' +
           '<span class="sh-hover-readout" id="phHoverReadout">悬停曲线查看时间与功率</span></div>' +
           buildPowerTrendSvg(activePowerSeries, chartOpts) +
         '</div>' +
@@ -3245,7 +3421,7 @@
       document.getElementById("modalRows").innerHTML = bodyHtml;
       var actEl = document.getElementById("modalActions");
       actEl.style.display = "flex";
-      var persistNote = "数据源：Home Assistant recorder（保留 14 天 · 60s 内存缓存）";
+      var persistNote = "数据源：Home Assistant（1h 实时历史 · 24h/7d 长期统计 · 60s 缓存）";
       actEl.innerHTML = '<span class="sh-foot-note">' + esc(persistNote) + '</span>';
     }
 
@@ -3316,11 +3492,11 @@
       var metaParts = ["自然日归档", trackedTxt];
       if (priceTxt) metaParts.push(priceTxt);
 
-      var mSub = [s.month_cost != null ? ("约 " + fmtCny(s.month_cost)) : "", s.month_share_pct != null ? ("占全屋 " + s.month_share_pct + "%") : ""].filter(Boolean).join(" · ") || "--";
+      var mSub = [s.month_cost != null ? ("约 " + fmtCny(s.month_cost)) : "", fmtPlugShare(s.month_share_pct, s.month_share_days, s.month_share_partial)].filter(Boolean).join(" · ") || "--";
       var pmSub = s.prev_month_kwh != null
-        ? ([s.prev_month_cost != null ? ("约 " + fmtCny(s.prev_month_cost)) : "", s.prev_month_share_pct != null ? ("占全屋 " + s.prev_month_share_pct + "%") : ""].filter(Boolean).join(" · ") || "--")
+        ? ([s.prev_month_cost != null ? ("约 " + fmtCny(s.prev_month_cost)) : "", fmtPlugShare(s.prev_month_share_pct, s.prev_month_share_days, s.prev_month_share_partial)].filter(Boolean).join(" · ") || "--")
         : "暂无上月记录";
-      var ySub = [s.year_cost != null ? ("约 " + fmtCny(s.year_cost)) : "", s.year_share_pct != null ? ("占全屋 " + s.year_share_pct + "%") : ""].filter(Boolean).join(" · ") || "--";
+      var ySub = [s.year_cost != null ? ("约 " + fmtCny(s.year_cost)) : "", fmtPlugShare(s.year_share_pct, s.year_share_days, s.year_share_partial)].filter(Boolean).join(" · ") || "--";
 
       var statHtml =
         '<div class="ph-stat-strip">' +
@@ -3331,8 +3507,11 @@
         '</div>';
 
       var legTitle = rng === "12m" ? "每月用电量 (kWh)" : "每日用电量 (kWh)";
+      var avgTxt = (rs.avg_kwh != null && rs.active_buckets > 0)
+        ? (" · " + (rng === "12m" ? "月均 " : "日均 ") + fmtEnergyKwh(rs.avg_kwh))
+        : "";
       var legSum = rs.active_buckets > 0
-        ? ("共 " + fmtEnergyKwh(rs.total_kwh) + " · 约 " + fmtCny(rs.total_cost))
+        ? ((rng === "12m" ? "近 12 月共 " : "近 30 天共 ") + fmtEnergyKwh(rs.total_kwh) + avgTxt + " · 约 " + fmtCny(rs.total_cost))
         : "";
       var bodyHtml =
         buildPlugSwitcherHtml(items, subIdx) +
@@ -3341,7 +3520,7 @@
         '<div class="sh-chart-box">' +
           '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>' + esc(legTitle) + '</span>' + (legSum ? ('<span style="margin-left:8px;color:var(--text-muted);font-weight:400;">' + esc(legSum) + '</span>') : "") + '</span></span>' +
           '<span class="sh-hover-readout" id="ehHoverReadout">悬停柱条查看日期与用电量</span></div>' +
-          buildEnergyBarSvg(activeEnergySeries, rng) +
+          buildEnergyBarSvg(activeEnergySeries, rng, rs.avg_kwh) +
         '</div>' +
         '<div class="ph-detail-hd">插座实时状态与参数明细</div>' +
         buildPlugDetailRowsHtml(d);
@@ -3443,9 +3622,15 @@
       }
       var ySub = "--";
       if (s.year_kwh != null) {
-        var yCost = s.year_cost != null ? ((s.year_cost_is_real ? "" : "约 ") + fmtCny(s.year_cost)) : "";
-        var ySrc = s.year_source === "state_grid" ? "国网累计" : "智能电表";
-        ySub = [yCost, ySrc].filter(Boolean).join(" · ");
+        if (s.year_source === "hybrid") {
+          ySub = s.year_settled_cost != null
+            ? ("已结算 " + fmtCny(s.year_settled_cost) + " + 本月约 " + fmtCny(s.month_cost))
+            : ("约 " + fmtCny(s.year_cost) + " · 含本月");
+        } else {
+          var yCost = s.year_cost != null ? ((s.year_cost_is_real ? "" : "约 ") + fmtCny(s.year_cost)) : "";
+          var ySrc = s.year_source === "state_grid" ? "国网累计" : "智能电表";
+          ySub = [yCost, ySrc].filter(Boolean).join(" · ");
+        }
       }
 
       var statHtml =
@@ -3458,8 +3643,11 @@
 
       var legTitle = rng === "12m" ? "每月用电量 (kWh)" : "每日用电量 (kWh)";
       var hasAnyReal = activeEnergySeries.some(function (it) { return it && it.cost_is_real; });
+      var avgTxt = (rs.avg_kwh != null && rs.active_buckets > 0)
+        ? (" · " + (rng === "12m" ? "月均 " : "日均 ") + fmtEnergyKwh(rs.avg_kwh))
+        : "";
       var legSum = rs.active_buckets > 0
-        ? ("共 " + fmtEnergyKwh(rs.total_kwh) + " · " + (hasAnyReal ? "合计 " : "约 ") + fmtCny(rs.total_cost))
+        ? ((rng === "12m" ? "近 12 月共 " : "近 30 天共 ") + fmtEnergyKwh(rs.total_kwh) + avgTxt + " · " + (hasAnyReal ? "合计 " : "约 ") + fmtCny(rs.total_cost))
         : "";
 
       var bodyHtml =
@@ -3468,7 +3656,7 @@
         '<div class="sh-chart-box">' +
           '<div class="sh-chart-hd"><span class="sh-legend"><span class="sh-leg-item"><span class="sh-leg-line" style="background:var(--spark-power);"></span><span>' + esc(legTitle) + '</span>' + (legSum ? ('<span style="margin-left:8px;color:var(--text-muted);font-weight:400;">' + esc(legSum) + '</span>') : "") + '</span></span>' +
           '<span class="sh-hover-readout" id="ehHoverReadout">悬停柱条查看日期与用电量</span></div>' +
-          buildEnergyBarSvg(activeEnergySeries, rng) +
+          buildEnergyBarSvg(activeEnergySeries, rng, rs.avg_kwh) +
         '</div>' +
         '<div class="ph-detail-hd">国网账单与电气参数明细</div>' +
         buildPowerDetailRowsHtml(ha);
