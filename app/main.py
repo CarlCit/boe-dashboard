@@ -391,12 +391,10 @@ def _record_plug_energy_reading(
 
     if changed:
         state.plug_energy_summary_cache.pop(ent, None)
+        total_ep_ent = str((state.config.get("home_assistant") or {}).get("total_ep_entity", "")).strip()
+        if ent == total_ep_ent:
+            state.home_energy_daily_cache = (0.0, {})
     return changed
-
-
-def _hydrate_power_history() -> tuple[deque[tuple[int, int]], float]:
-    """已移除本地 power_samples 双写表；启动后由 HA /api/history/period 自动预热近 1 小时内存曲线"""
-    return deque(maxlen=420), 0.0
 
 
 def _record_probe_samples(rows: list[tuple[str, str, int, int, int, str]]) -> None:
@@ -605,15 +603,13 @@ class DashboardState:
         self.updated_at: str = ""
         self.service_history: dict[str, deque[int]] = {}
         _init_history_db()
-        hydrated_power, hydrated_power_ts = _hydrate_power_history()
-        self.power_history: deque[tuple[int, int]] = hydrated_power
-        self.power_hist_ts: float = hydrated_power_ts
+        self.power_history: deque[tuple[int, int]] = deque(maxlen=420)
+        self.power_hist_ts: float = 0.0
         self.power_backfilled: bool = False
         self.plug_power_history: dict[str, deque[tuple[int, float]]] = {}
         self.plug_power_hist_ts: dict[str, float] = {}
         self.plug_zero_since: dict[str, float] = {}
         self.plug_stale_purged: dict[str, int] = {}
-        self.plug_backfilled: set[tuple[str, str]] = set()
         self.ha_power_history_cache: dict[str, tuple[float, list[tuple[int, int]]]] = {}
         self.ha_plug_history_cache: dict[tuple[str, str], tuple[float, list[tuple[int, float]]]] = {}
         self.ha_power_stat_cache: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
@@ -939,6 +935,19 @@ def _parse_ha_rest_history_with_anchor(
     return in_pts
 
 
+_POWER_RANGE_SEC_MAP: dict[str, int] = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
+_POWER_BUCKET_SEC_MAP: dict[str, int] = {"1h": 15, "24h": 300, "7d": 1800}
+_POWER_GAP_SEC_MAP: dict[str, int] = {"1h": 300, "24h": 1200, "7d": 7200}
+
+
+def _fmt_power_num(val: float, allow_decimal: bool) -> int | float:
+    """统一格式化功率数值：全屋取整数，插座保留 1 位小数（>=100W 取整）"""
+    if not allow_decimal:
+        return int(round(val))
+    r = round(float(val), 1)
+    return float(int(round(r))) if r >= 100 else r
+
+
 def _bucket_raw_power_time_weighted(
     raw_rows: list[tuple[int, float]],
     since_ts: int,
@@ -960,19 +969,19 @@ def _bucket_raw_power_time_weighted(
     prev_val: float | None = None
     ptr = 0
     for b_ts in sorted_b:
+        b_start = max(since_ts, b_ts)
         b_end = min(end_ts, b_ts + bucket_sec)
-        # 推进 ptr 到 b_ts 之前
-        while ptr < len(pts) and pts[ptr][0] < b_ts:
+        while ptr < len(pts) and pts[ptr][0] < b_start:
             prev_val = pts[ptr][1]
             ptr += 1
         seg = b_map[b_ts]
         tw_pts: list[tuple[int, float]] = []
         ext_vals: list[float] = [w for _, w in seg]
-        if prev_val is not None and seg[0][0] > b_ts:
-            tw_pts.append((b_ts, prev_val))
+        if prev_val is not None and seg[0][0] > b_start:
+            tw_pts.append((b_start, prev_val))
             ext_vals.append(prev_val)
         tw_pts.extend(seg)
-        avg_v = _calc_time_weighted_avg(tw_pts, b_ts, max(b_ts + 1, b_end))
+        avg_v = _calc_time_weighted_avg(tw_pts, b_start, max(b_start + 1, b_end))
         if avg_v is None:
             avg_v = sum(w for _, w in seg) / len(seg)
         out.append(
@@ -987,29 +996,25 @@ def _bucket_raw_power_time_weighted(
     return out
 
 
-async def _fetch_ha_power_statistics(
-    entity_id: str,
-    rng: str,
-) -> list[dict[str, Any]] | None:
-    """通过 HA WebSocket 拉取功率实体长期统计（24h -> 5minute, 7d -> hour），仅成功非空时写入 60s 缓存"""
-    ent = str(entity_id or "").strip()
-    if not ent or rng not in ("24h", "7d"):
-        return None
-    cache_key = (ent, rng)
-    now_mono = time.monotonic()
-    cached = state.ha_power_stat_cache.get(cache_key)
-    if cached and (now_mono - cached[0]) < 60.0:
-        return cached[1]
-
+async def _ha_ws_statistics_during_period(
+    statistic_ids: list[str],
+    start_dt: datetime,
+    end_dt: datetime,
+    period: str,
+    types: list[str],
+    recv_timeout: float = 12.0,
+) -> dict[str, list[dict[str, Any]]] | None:
+    """共用 HA WebSocket recorder/statistics_during_period 查询通道"""
+    ids = [str(s or "").strip() for s in statistic_ids if str(s or "").strip()]
     ha_cfg = state.config.get("home_assistant", {}) or {}
     base_url = str(ha_cfg.get("url", "")).strip().rstrip("/")
     token = str(ha_cfg.get("token", "")).strip()
-    if not base_url or not token:
+    if not base_url or not token or not ids:
         return None
     try:
         import websockets  # type: ignore[import-not-found]
     except Exception:
-        logger.debug("当前环境未安装 websockets，跳过 HA 功率长期统计查询")
+        logger.debug("当前环境未安装 websockets，跳过 HA 长期统计查询")
         return None
 
     if base_url.startswith("https://"):
@@ -1019,10 +1024,6 @@ async def _fetch_ha_power_statistics(
     else:
         return None
 
-    period = "5minute" if rng == "24h" else "hour"
-    hours = 24 if rng == "24h" else 168
-    now_cn = datetime.now(TZ_CN)
-    start_cn = now_cn - timedelta(hours=hours)
     ssl_ctx: Any = None
     if ws_url.startswith("wss://"):
         import ssl
@@ -1052,72 +1053,356 @@ async def _fetch_ha_power_statistics(
                     {
                         "id": 1,
                         "type": "recorder/statistics_during_period",
-                        "start_time": start_cn.isoformat(),
-                        "end_time": now_cn.isoformat(),
-                        "statistic_ids": [ent],
+                        "start_time": start_dt.isoformat(),
+                        "end_time": end_dt.isoformat(),
+                        "statistic_ids": ids,
                         "period": period,
-                        "types": ["mean", "min", "max"],
+                        "types": types,
                     }
                 )
             )
-            resp_raw = await asyncio.wait_for(ws.recv(), timeout=12.0)
+            resp_raw = await asyncio.wait_for(ws.recv(), timeout=recv_timeout)
             resp_msg = json.loads(resp_raw)
             if not resp_msg.get("success"):
-                logger.warning("HA 功率长期统计查询失败 (%s, %s): %s", ent, rng, resp_msg.get("error"))
+                logger.warning("HA WebSocket 长期统计查询失败 (%s, %s): %s", ids, period, resp_msg.get("error"))
                 return None
-            res_map = resp_msg.get("result") or {}
-            rows = res_map.get(ent) or []
-            if not isinstance(rows, list) or not rows:
-                return None
+            res_map = resp_msg.get("result")
+            return res_map if isinstance(res_map, dict) else {}
+    except Exception as exc:
+        logger.warning("HA WebSocket 查询长期统计失败 (%s, %s): %s: %s", ids, period, type(exc).__name__, exc)
+        return None
 
-            parsed: list[dict[str, Any]] = []
-            for item in rows:
-                if not isinstance(item, dict):
-                    continue
-                raw_st = item.get("start")
-                ts_i: int | None = None
-                if isinstance(raw_st, (int, float)):
-                    ts_f = float(raw_st)
-                    if ts_f > 1e12:
-                        ts_f /= 1000.0
-                    ts_i = int(ts_f)
-                elif raw_st is not None:
-                    iso_t = _parse_iso_ts(raw_st)
-                    if iso_t is not None:
-                        ts_i = int(iso_t)
-                if ts_i is None:
-                    continue
-                mean_raw = item.get("mean")
-                min_raw = item.get("min")
-                max_raw = item.get("max")
-                if mean_raw is None:
-                    continue
-                try:
-                    mean_v = max(0.0, float(mean_raw))
-                    min_v = max(0.0, float(min_raw)) if min_raw is not None else mean_v
-                    max_v = max(0.0, float(max_raw)) if max_raw is not None else mean_v
-                except (TypeError, ValueError):
-                    continue
-                if min_v > mean_v:
-                    min_v = mean_v
-                if max_v < mean_v:
-                    max_v = mean_v
-                parsed.append(
+
+async def _fetch_ha_power_statistics(
+    entity_id: str,
+    rng: str,
+) -> list[dict[str, Any]] | None:
+    """通过 HA WebSocket 拉取功率实体长期统计（24h -> 5minute, 7d -> hour），仅成功非空时写入 60s 缓存"""
+    ent = str(entity_id or "").strip()
+    if not ent or rng not in ("24h", "7d"):
+        return None
+    cache_key = (ent, rng)
+    now_mono = time.monotonic()
+    cached = state.ha_power_stat_cache.get(cache_key)
+    if cached and (now_mono - cached[0]) < 60.0:
+        return cached[1]
+
+    period = "5minute" if rng == "24h" else "hour"
+    hours = 24 if rng == "24h" else 168
+    now_cn = datetime.now(TZ_CN)
+    res_map = await _ha_ws_statistics_during_period(
+        statistic_ids=[ent],
+        start_dt=now_cn - timedelta(hours=hours),
+        end_dt=now_cn,
+        period=period,
+        types=["mean", "min", "max"],
+        recv_timeout=12.0,
+    )
+    if not res_map:
+        return None
+    rows = res_map.get(ent) or []
+    if not isinstance(rows, list) or not rows:
+        return None
+
+    parsed: list[dict[str, Any]] = []
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        raw_st = item.get("start")
+        ts_i: int | None = None
+        if isinstance(raw_st, (int, float)):
+            ts_f = float(raw_st)
+            if ts_f > 1e12:
+                ts_f /= 1000.0
+            ts_i = int(ts_f)
+        elif raw_st is not None:
+            iso_t = _parse_iso_ts(raw_st)
+            if iso_t is not None:
+                ts_i = int(iso_t)
+        if ts_i is None:
+            continue
+        mean_raw = item.get("mean")
+        min_raw = item.get("min")
+        max_raw = item.get("max")
+        if mean_raw is None:
+            continue
+        try:
+            mean_v = max(0.0, float(mean_raw))
+            min_v = max(0.0, float(min_raw)) if min_raw is not None else mean_v
+            max_v = max(0.0, float(max_raw)) if max_raw is not None else mean_v
+        except (TypeError, ValueError):
+            continue
+        if min_v > mean_v:
+            min_v = mean_v
+        if max_v < mean_v:
+            max_v = mean_v
+        parsed.append({"ts": ts_i, "mean": mean_v, "min": min_v, "max": max_v})
+    if not parsed:
+        return None
+    parsed.sort(key=lambda x: x["ts"])
+    state.ha_power_stat_cache[cache_key] = (time.monotonic(), parsed)
+    return parsed
+
+
+async def _fetch_ha_rest_power_history(
+    entity_id: str,
+    range_sec: int,
+    as_int: bool = False,
+    max_ts: int | None = None,
+) -> list[tuple[int, float]]:
+    """统一通过 HA REST /api/history/period 拉取功率原始序列（带 end_time + minimal_response=1 + 锚点保留）"""
+    ha_cfg = state.config.get("home_assistant", {}) or {}
+    base_url = str(ha_cfg.get("url", "")).rstrip("/")
+    token = str(ha_cfg.get("token", "")).strip()
+    if not base_url or not token or not entity_id:
+        return []
+
+    now_i = int(time.time())
+    if max_ts is not None and max_ts < now_i - range_sec:
+        return []
+    since_ts = now_i - range_sec
+    upper_ts = min(now_i + 60, max_ts) if max_ts is not None else (now_i + 60)
+    start_iso = datetime.fromtimestamp(since_ts, tz=TZ_CN).isoformat(timespec="seconds")
+    end_iso = datetime.fromtimestamp(now_i, tz=TZ_CN).isoformat(timespec="seconds")
+    rest_timeout = 8.0 if range_sec <= 3600 else 15.0
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    client = state.http_client
+    close_after = False
+    if client is None:
+        client = httpx.AsyncClient(timeout=rest_timeout)
+        close_after = True
+
+    out_pairs: list[tuple[int, float]] = []
+    try:
+        resp = await client.get(
+            f"{base_url}/api/history/period/{start_iso}",
+            params={
+                "filter_entity_id": entity_id,
+                "end_time": end_iso,
+                "minimal_response": "1",
+                "no_attributes": "1",
+            },
+            headers=headers,
+            timeout=rest_timeout,
+        )
+        if resp.status_code == 200:
+            arr = resp.json() or []
+            if arr and isinstance(arr[0], list):
+                out_pairs = _parse_ha_rest_history_with_anchor(
+                    arr[0],
+                    since_ts=since_ts,
+                    upper_ts=upper_ts,
+                    as_int=as_int,
+                )
+    except Exception as exc:
+        logger.warning("读取 HA REST 功率历史失败 (%s, %ds): %s", entity_id, range_sec, exc)
+    finally:
+        if close_after:
+            await client.aclose()
+    return out_pairs
+
+
+def _build_power_stat_payload(
+    rng: str,
+    stat_rows: list[dict[str, Any]],
+    cur_w: float | None,
+    now_i: int,
+    allow_decimal: bool = False,
+    plug_name: str | None = None,
+    is_offline: bool = False,
+    stale_age: str = "",
+) -> dict[str, Any]:
+    """统一构造全屋 / 插座 24h & 7d 长期统计响应（含时间加权 mean 与真实 min/max 包络）"""
+    range_sec = _POWER_RANGE_SEC_MAP.get(rng, 86400)
+    gap_sec = _POWER_GAP_SEC_MAP.get(rng, 1200)
+
+    def _resolve_current_w() -> int | float | None:
+        if is_offline:
+            return None
+        if cur_w is not None:
+            return _fmt_power_num(cur_w, allow_decimal)
+        if stat_rows and (now_i - stat_rows[-1]["ts"]) <= 7200:
+            return _fmt_power_num(stat_rows[-1]["mean"], allow_decimal)
+        return None
+
+    if stat_rows:
+        peak_b = max(stat_rows, key=lambda x: x["max"])
+        min_b = min(stat_rows, key=lambda x: x["min"])
+        avg_w = _fmt_power_num(sum(x["mean"] for x in stat_rows) / len(stat_rows), allow_decimal)
+        peak_dt = datetime.fromtimestamp(peak_b["ts"], tz=TZ_CN)
+        summary: dict[str, Any] = {
+            "current_w": _resolve_current_w(),
+            "peak_w": _fmt_power_num(peak_b["max"], allow_decimal),
+            "peak_time": peak_dt.strftime("%m-%d %H:%M"),
+            "avg_w": avg_w,
+            "min_w": _fmt_power_num(min_b["min"], allow_decimal),
+            "samples": len(stat_rows),
+            "bucket_unit": "5 分钟桶" if rng == "24h" else "小时桶",
+        }
+    else:
+        summary = {
+            "current_w": _resolve_current_w(),
+            "peak_w": None,
+            "peak_time": "",
+            "avg_w": None,
+            "min_w": None,
+            "samples": 0,
+        }
+
+    series: list[dict[str, Any]] = []
+    for b in stat_rows:
+        dt = datetime.fromtimestamp(b["ts"], tz=TZ_CN)
+        series.append(
+            {
+                "ts": b["ts"],
+                "label": dt.strftime("%H:%M") if rng == "24h" else dt.strftime("%m/%d"),
+                "full_time": dt.strftime("%m-%d %H:%M"),
+                "w": _fmt_power_num(b["mean"], allow_decimal),
+                "min_w": _fmt_power_num(b["min"], allow_decimal),
+                "max_w": _fmt_power_num(b["max"], allow_decimal),
+            }
+        )
+
+    desc = (
+        "HA 5 分钟长期统计 · 时间加权均值"
+        if rng == "24h"
+        else "HA 1 小时长期统计 · 时间加权均值"
+    )
+    payload: dict[str, Any] = {
+        "range": rng,
+        "range_start_ts": now_i - range_sec,
+        "range_end_ts": now_i,
+        "gap_sec": gap_sec,
+        "data_mode": "stat",
+        "degraded": not bool(stat_rows),
+        "source_desc": desc if stat_rows else "HA 历史拉取暂时超时，请稍后重试",
+        "summary": summary,
+        "series": series,
+    }
+    if plug_name is not None:
+        payload["name"] = plug_name
+        payload["offline"] = is_offline
+        payload["stale_age"] = stale_age
+    return payload
+
+
+def _build_power_raw_payload(
+    rng: str,
+    raw_rows: list[tuple[int, float]],
+    cur_w: float | None,
+    now_i: int | None = None,
+    allow_decimal: bool = False,
+    plug_name: str | None = None,
+    is_offline: bool = False,
+    stale_age: str = "",
+    degraded: bool = False,
+    source_desc: str = "",
+    data_mode: str = "",
+    max_valid_ts: int | None = None,
+) -> dict[str, Any]:
+    """统一构造全屋 / 插座 1h 原始曲线或 REST 降级 24h & 7d 时间加权聚合响应"""
+    now_t = int(time.time()) if now_i is None else int(now_i)
+    range_sec = _POWER_RANGE_SEC_MAP.get(rng, 3600)
+    bucket_sec = _POWER_BUCKET_SEC_MAP.get(rng, 15)
+    gap_sec = _POWER_GAP_SEC_MAP.get(rng, 300)
+    since_ts = now_t - range_sec
+    eff_end_ts = min(now_t, max_valid_ts) if (is_offline and max_valid_ts) else now_t
+
+    def _resolve_current_w() -> int | float | None:
+        if is_offline:
+            return None
+        if cur_w is not None:
+            return _fmt_power_num(cur_w, allow_decimal)
+        if raw_rows and (now_t - raw_rows[-1][0]) <= 120:
+            return _fmt_power_num(raw_rows[-1][1], allow_decimal)
+        return None
+
+    if raw_rows:
+        peak_row = max(raw_rows, key=lambda x: x[1])
+        min_row = min(raw_rows, key=lambda x: x[1])
+        tw_avg = _calc_time_weighted_avg(raw_rows, since_ts, eff_end_ts)
+        avg_w = _fmt_power_num(
+            tw_avg if tw_avg is not None else (sum(w for _, w in raw_rows) / len(raw_rows)),
+            allow_decimal,
+        )
+        peak_dt = datetime.fromtimestamp(peak_row[0], tz=TZ_CN)
+        summary: dict[str, Any] = {
+            "current_w": _resolve_current_w(),
+            "peak_w": _fmt_power_num(peak_row[1], allow_decimal),
+            "peak_time": peak_dt.strftime("%H:%M:%S" if rng == "1h" else "%m-%d %H:%M"),
+            "avg_w": avg_w,
+            "min_w": _fmt_power_num(min_row[1], allow_decimal),
+            "samples": len(raw_rows),
+        }
+    else:
+        summary = {
+            "current_w": _resolve_current_w(),
+            "peak_w": None,
+            "peak_time": "",
+            "avg_w": None,
+            "min_w": None,
+            "samples": 0,
+        }
+
+    series: list[dict[str, Any]] = []
+    if raw_rows:
+        if rng == "1h" and len(raw_rows) <= 240:
+            for ts_v, w_v in raw_rows:
+                dt = datetime.fromtimestamp(ts_v, tz=TZ_CN)
+                fv = _fmt_power_num(w_v, allow_decimal)
+                series.append(
                     {
-                        "ts": ts_i,
-                        "mean": mean_v,
-                        "min": min_v,
-                        "max": max_v,
+                        "ts": ts_v,
+                        "label": dt.strftime("%H:%M"),
+                        "full_time": dt.strftime("%H:%M:%S"),
+                        "w": fv,
+                        "min_w": fv,
+                        "max_w": fv,
                     }
                 )
-            if not parsed:
-                return None
-            parsed.sort(key=lambda x: x["ts"])
-            state.ha_power_stat_cache[cache_key] = (time.monotonic(), parsed)
-            return parsed
-    except Exception as exc:
-        logger.warning("HA WebSocket 查询功率长期统计失败 (%s, %s): %s: %s", ent, rng, type(exc).__name__, exc)
-        return None
+        else:
+            b_rows = _bucket_raw_power_time_weighted(raw_rows, since_ts, eff_end_ts, bucket_sec)
+            for b in b_rows:
+                dt = datetime.fromtimestamp(b["ts"], tz=TZ_CN)
+                if rng == "1h":
+                    lbl, ft = dt.strftime("%H:%M"), dt.strftime("%H:%M:%S")
+                elif rng == "24h":
+                    lbl, ft = dt.strftime("%H:%M"), dt.strftime("%m-%d %H:%M")
+                else:
+                    lbl, ft = dt.strftime("%m/%d"), dt.strftime("%m-%d %H:%M")
+                series.append(
+                    {
+                        "ts": b["ts"],
+                        "label": lbl,
+                        "full_time": ft,
+                        "w": _fmt_power_num(b["mean"], allow_decimal),
+                        "min_w": _fmt_power_num(b["min"], allow_decimal),
+                        "max_w": _fmt_power_num(b["max"], allow_decimal),
+                    }
+                )
+
+    out_mode = data_mode or ("stat" if rng in ("24h", "7d") else "raw")
+    out_desc = source_desc or (
+        "HA 历史拉取暂时超时，请稍后重试"
+        if degraded
+        else ("HA 实时原始历史 · 时间加权均值" if rng == "1h" else "HA 原始历史降级聚合 · 时间加权均值")
+    )
+    payload: dict[str, Any] = {
+        "range": rng,
+        "range_start_ts": since_ts,
+        "range_end_ts": now_t,
+        "gap_sec": gap_sec,
+        "data_mode": out_mode,
+        "degraded": degraded,
+        "source_desc": out_desc,
+        "summary": summary,
+        "series": series,
+    }
+    if plug_name is not None:
+        payload["name"] = plug_name
+        payload["offline"] = is_offline
+        payload["stale_age"] = stale_age
+    return payload
 
 
 def _record_power_point(val: int) -> list[int]:
@@ -7767,246 +8052,53 @@ async def get_power_history(range: str = "1h") -> dict[str, Any]:
     if rng not in ("1h", "24h", "7d"):
         rng = "1h"
 
-    range_sec_map = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
-    bucket_sec_map = {"1h": 15, "24h": 300, "7d": 1800}
-    gap_sec_map = {"1h": 300, "24h": 1200, "7d": 7200}
     now_i = int(time.time())
-    range_sec = range_sec_map[rng]
+    range_sec = _POWER_RANGE_SEC_MAP[rng]
     since_ts = now_i - range_sec
-    bucket_sec = bucket_sec_map[rng]
-    gap_sec = gap_sec_map[rng]
-
     ha_cfg = state.config.get("home_assistant", {}) or {}
     power_ent = str(ha_cfg.get("power_entity", "")).strip()
-    ha = state.cache.get("home_assistant") or {}
-    cur_w_raw = _parse_float(ha.get("power_w"))
-    cur_w_int = int(round(cur_w_raw)) if cur_w_raw is not None else None
+    cur_w = _parse_float((state.cache.get("home_assistant") or {}).get("power_w"))
 
-    def _build_power_resp(
-        summary_obj: dict[str, Any],
-        series_list: list[dict[str, Any]],
-        earliest_ts: int,
-        data_mode: str,
-        degraded: bool,
-        source_desc: str,
-    ) -> dict[str, Any]:
-        span_hours = round(max(0.0, (now_i - earliest_ts) / 3600.0), 1) if earliest_ts else 0.0
-        return {
-            "range": rng,
-            "range_start_ts": since_ts,
-            "range_end_ts": now_i,
-            "gap_sec": gap_sec,
-            "data_mode": data_mode,
-            "degraded": degraded,
-            "source_desc": source_desc,
-            "persisted": DATA_DIR_PERSISTED,
-            "data_dir": str(DATA_DIR),
-            "accumulated_hours": span_hours,
-            "summary": summary_obj,
-            "series": series_list,
-        }
-
-    # 1) 24h / 7d 优先使用 HA WebSocket 长期统计（5minute / hour，原生时间加权 mean/min/max）
+    # 1) 24h / 7d 优先走 HA WebSocket 长期统计（原生时间加权 mean/min/max）
     if rng in ("24h", "7d") and power_ent:
         stat_rows = await _fetch_ha_power_statistics(power_ent, rng)
         if stat_rows:
-            stat_rows_in = [b for b in stat_rows if b["ts"] >= since_ts - (300 if rng == "24h" else 3600)]
-            if not stat_rows_in:
-                stat_rows_in = stat_rows
-            peak_b = max(stat_rows_in, key=lambda x: x["max"])
-            min_b = min(stat_rows_in, key=lambda x: x["min"])
-            avg_w = int(round(sum(x["mean"] for x in stat_rows_in) / len(stat_rows_in)))
-            peak_dt = datetime.fromtimestamp(peak_b["ts"], tz=TZ_CN)
-            series_stat: list[dict[str, Any]] = []
-            for b in stat_rows_in:
-                dt = datetime.fromtimestamp(b["ts"], tz=TZ_CN)
-                series_stat.append(
-                    {
-                        "ts": b["ts"],
-                        "label": dt.strftime("%H:%M") if rng == "24h" else dt.strftime("%m/%d"),
-                        "full_time": dt.strftime("%m-%d %H:%M"),
-                        "w": int(round(b["mean"])),
-                        "min_w": int(round(b["min"])),
-                        "max_w": int(round(b["max"])),
-                    }
-                )
-            summary_stat = {
-                "current_w": cur_w_int if cur_w_int is not None else int(round(stat_rows_in[-1]["mean"])),
-                "peak_w": int(round(peak_b["max"])),
-                "peak_time": peak_dt.strftime("%m-%d %H:%M"),
-                "avg_w": avg_w,
-                "min_w": int(round(min_b["min"])),
-                "samples": len(stat_rows_in),
-                "bucket_unit": "5 分钟桶" if rng == "24h" else "小时桶",
-            }
-            desc_stat = (
-                "HA 5 分钟长期统计 · 时间加权均值"
-                if rng == "24h"
-                else "HA 1 小时长期统计 · 时间加权均值"
-            )
-            return _build_power_resp(
-                summary_obj=summary_stat,
-                series_list=series_stat,
-                earliest_ts=stat_rows_in[0]["ts"],
-                data_mode="stat",
-                degraded=False,
-                source_desc=desc_stat,
+            stat_in = [b for b in stat_rows if b["ts"] >= since_ts - (300 if rng == "24h" else 3600)]
+            if not stat_in:
+                stat_in = stat_rows
+            return _build_power_stat_payload(
+                rng=rng,
+                stat_rows=stat_in,
+                cur_w=cur_w,
+                now_i=now_i,
+                allow_decimal=False,
             )
 
-    # 2) 1h 实时模式 或 WS 统计不可用时降级走 REST（带 end_time + minimal_response=1 + no_attributes=1）
+    # 2) 1h 实时模式 或 WS 统计不可用时降级走 REST（绝不缓存空结果）
     raw_rows: list[tuple[int, float]] = []
-    earliest_ts = 0
-    now_mono = time.monotonic()
     cached_entry = state.ha_power_history_cache.get(rng)
-    if cached_entry and (now_mono - cached_entry[0]) < 60.0 and cached_entry[1]:
+    if cached_entry and (time.monotonic() - cached_entry[0]) < 60.0 and cached_entry[1]:
         raw_rows = [(t, float(w)) for t, w in cached_entry[1] if t >= since_ts]
-        if raw_rows:
-            earliest_ts = raw_rows[0][0]
     elif power_ent:
-        base_url = str(ha_cfg.get("url", "")).rstrip("/")
-        token = str(ha_cfg.get("token", "")).strip()
-        if base_url and token:
-            start_iso = datetime.fromtimestamp(since_ts, tz=TZ_CN).isoformat(timespec="seconds")
-            end_iso = datetime.fromtimestamp(now_i, tz=TZ_CN).isoformat(timespec="seconds")
-            rest_timeout = 8.0 if rng == "1h" else 15.0
-            client = state.http_client
-            close_after = False
-            if client is None:
-                client = httpx.AsyncClient(timeout=rest_timeout)
-                close_after = True
-            try:
-                resp = await client.get(
-                    f"{base_url}/api/history/period/{start_iso}",
-                    params={
-                        "filter_entity_id": power_ent,
-                        "end_time": end_iso,
-                        "minimal_response": "1",
-                        "no_attributes": "1",
-                    },
-                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                    timeout=rest_timeout,
-                )
-                if resp.status_code == 200:
-                    arr = resp.json() or []
-                    if arr and isinstance(arr[0], list):
-                        parsed_rows = _parse_ha_rest_history_with_anchor(
-                            arr[0],
-                            since_ts=since_ts,
-                            upper_ts=now_i + 60,
-                            as_int=True,
-                        )
-                        if parsed_rows:
-                            # 仅缓存成功且非空的结果
-                            state.ha_power_history_cache[rng] = (
-                                time.monotonic(),
-                                [(t, int(round(w))) for t, w in parsed_rows],
-                            )
-                            raw_rows = [(t, w) for t, w in parsed_rows if t >= since_ts]
-                            if raw_rows:
-                                earliest_ts = raw_rows[0][0]
-            except Exception as exc:
-                logger.warning("读取 HA 功率历史失败(%s): %s", rng, exc)
-            finally:
-                if close_after:
-                    await client.aclose()
+        parsed_rows = await _fetch_ha_rest_power_history(power_ent, range_sec, as_int=True)
+        if parsed_rows:
+            state.ha_power_history_cache[rng] = (
+                time.monotonic(),
+                [(t, int(round(w))) for t, w in parsed_rows],
+            )
+            raw_rows = [(t, w) for t, w in parsed_rows if t >= since_ts]
 
     # 仅 1h 允许回退内存近 1 小时缓存；24h / 7d 绝不用 1h 内存冒充
     if not raw_rows and rng == "1h" and state.power_history:
         raw_rows = [(t, float(w)) for t, w in state.power_history if t >= since_ts]
-        if raw_rows and not earliest_ts:
-            earliest_ts = raw_rows[0][0]
 
-    if not raw_rows:
-        degraded_flag = rng in ("24h", "7d")
-        desc_empty = (
-            "HA 历史拉取暂时超时，请稍后重试"
-            if degraded_flag
-            else "HA 实时原始历史 · 暂无采样点"
-        )
-        return _build_power_resp(
-            summary_obj={
-                "current_w": cur_w_int,
-                "peak_w": None,
-                "peak_time": "",
-                "avg_w": None,
-                "min_w": None,
-                "samples": 0,
-            },
-            series_list=[],
-            earliest_ts=0,
-            data_mode="stat" if degraded_flag else "raw",
-            degraded=degraded_flag,
-            source_desc=desc_empty,
-        )
-
-    peak_row = max(raw_rows, key=lambda x: x[1])
-    min_row = min(raw_rows, key=lambda x: x[1])
-    tw_avg = _calc_time_weighted_avg(raw_rows, since_ts, now_i)
-    avg_w_raw = int(round(tw_avg)) if tw_avg is not None else int(round(sum(w for _, w in raw_rows) / len(raw_rows)))
-    peak_dt = datetime.fromtimestamp(peak_row[0], tz=TZ_CN)
-    summary_raw = {
-        "current_w": cur_w_int if cur_w_int is not None else int(round(raw_rows[-1][1])),
-        "peak_w": int(round(peak_row[1])),
-        "peak_time": peak_dt.strftime("%H:%M:%S" if rng == "1h" else "%m-%d %H:%M"),
-        "avg_w": avg_w_raw,
-        "min_w": int(round(min_row[1])),
-        "samples": len(raw_rows),
-    }
-
-    series_raw: list[dict[str, Any]] = []
-    if rng == "1h" and len(raw_rows) <= 240:
-        for ts_v, w_v in raw_rows:
-            dt = datetime.fromtimestamp(ts_v, tz=TZ_CN)
-            wi = int(round(w_v))
-            series_raw.append(
-                {
-                    "ts": ts_v,
-                    "label": dt.strftime("%H:%M"),
-                    "full_time": dt.strftime("%H:%M:%S"),
-                    "w": wi,
-                    "min_w": wi,
-                    "max_w": wi,
-                }
-            )
-        out_mode = "raw"
-        out_desc = "HA 实时原始历史 · 时间加权均值"
-    else:
-        b_rows = _bucket_raw_power_time_weighted(raw_rows, since_ts, now_i, bucket_sec)
-        for b in b_rows:
-            dt = datetime.fromtimestamp(b["ts"], tz=TZ_CN)
-            if rng == "1h":
-                lbl = dt.strftime("%H:%M")
-                ft = dt.strftime("%H:%M:%S")
-            elif rng == "24h":
-                lbl = dt.strftime("%H:%M")
-                ft = dt.strftime("%m-%d %H:%M")
-            else:
-                lbl = dt.strftime("%m/%d")
-                ft = dt.strftime("%m-%d %H:%M")
-            series_raw.append(
-                {
-                    "ts": b["ts"],
-                    "label": lbl,
-                    "full_time": ft,
-                    "w": int(round(b["mean"])),
-                    "min_w": int(round(b["min"])),
-                    "max_w": int(round(b["max"])),
-                }
-            )
-        out_mode = "stat" if rng in ("24h", "7d") else "raw"
-        out_desc = (
-            "HA 实时原始历史 · 时间加权均值"
-            if rng == "1h"
-            else "HA 原始历史降级聚合 · 时间加权均值"
-        )
-
-    return _build_power_resp(
-        summary_obj=summary_raw,
-        series_list=series_raw,
-        earliest_ts=earliest_ts,
-        data_mode=out_mode,
-        degraded=False,
-        source_desc=out_desc,
+    return _build_power_raw_payload(
+        rng=rng,
+        raw_rows=raw_rows,
+        cur_w=cur_w,
+        now_i=now_i,
+        allow_decimal=False,
+        degraded=(not raw_rows) and (rng in ("24h", "7d")),
     )
 
 
@@ -8050,12 +8142,6 @@ def _find_plug_full_config(name: str = "") -> tuple[str, str, str]:
 def _list_plug_energy_configs() -> list[tuple[str, str, str]]:
     """返回所有已配置非空 energy_entity 的插座"""
     return [item for item in _iter_plug_configs() if item[2]]
-
-
-def _find_plug_config(name: str = "") -> tuple[str, str]:
-    """兼容旧调用：返回 (name, power_entity_id)"""
-    p_name, p_ent, _ = _find_plug_full_config(name)
-    return p_name, p_ent
 
 
 def _calc_energy_share(part_kwh: float | None, total_kwh: float | None) -> float | None:
@@ -8457,78 +8543,25 @@ async def _backfill_plug_energy_from_ha_ws(
     energy_entity: str,
     days: int = 400,
 ) -> tuple[dict[str, float], float | None]:
-    """通过 Home Assistant WebSocket 拉取长期统计按日用电量（失败优雅降级）"""
-    ha_cfg = state.config.get("home_assistant", {}) or {}
-    base_url = str(ha_cfg.get("url", "")).strip().rstrip("/")
-    token = str(ha_cfg.get("token", "")).strip()
-    if not base_url or not token or not energy_entity:
+    """通过共用 HA WebSocket 通道拉取长期统计按日用电量（失败优雅降级）"""
+    if not energy_entity:
         return {}, None
-    try:
-        import websockets  # type: ignore[import-not-found]
-    except Exception:
-        logger.debug("当前环境未安装 websockets，跳过 HA 长期统计回填")
-        return {}, None
-
-    if base_url.startswith("https://"):
-        ws_url = "wss://" + base_url[len("https://"):] + "/api/websocket"
-    elif base_url.startswith("http://"):
-        ws_url = "ws://" + base_url[len("http://"):] + "/api/websocket"
-    else:
-        return {}, None
-
     now_cn = datetime.now(TZ_CN)
     start_cn = (now_cn - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
-    ssl_ctx: Any = None
-    if ws_url.startswith("wss://"):
-        import ssl
-
-        ssl_ctx = ssl._create_unverified_context()
-
-    try:
-        async with websockets.connect(
-            ws_url,
-            ssl=ssl_ctx,
-            open_timeout=8.0,
-            close_timeout=4.0,
-            max_size=16 * 1024 * 1024,
-        ) as ws:
-            first_raw = await asyncio.wait_for(ws.recv(), timeout=8.0)
-            first_msg = json.loads(first_raw)
-            if first_msg.get("type") != "auth_required":
-                return {}, None
-            await ws.send(json.dumps({"type": "auth", "access_token": token}))
-            auth_raw = await asyncio.wait_for(ws.recv(), timeout=8.0)
-            auth_msg = json.loads(auth_raw)
-            if auth_msg.get("type") != "auth_ok":
-                logger.warning("HA WebSocket 鉴权失败: %s", auth_msg.get("message", auth_msg.get("type")))
-                return {}, None
-
-            await ws.send(
-                json.dumps(
-                    {
-                        "id": 1,
-                        "type": "recorder/statistics_during_period",
-                        "start_time": start_cn.isoformat(),
-                        "end_time": now_cn.isoformat(),
-                        "statistic_ids": [energy_entity],
-                        "period": "day",
-                        "types": ["change", "sum", "state"],
-                    }
-                )
-            )
-            resp_raw = await asyncio.wait_for(ws.recv(), timeout=15.0)
-            resp_msg = json.loads(resp_raw)
-            if not resp_msg.get("success"):
-                logger.warning("HA WebSocket 长期统计查询失败 (%s): %s", energy_entity, resp_msg.get("error"))
-                return {}, None
-            res_map = resp_msg.get("result") or {}
-            rows = res_map.get(energy_entity) or []
-            if not isinstance(rows, list):
-                return {}, None
-            return _parse_ha_ws_statistics(rows)
-    except Exception as exc:
-        logger.warning("HA WebSocket 回填插座电量失败 (%s): %s: %s", energy_entity, type(exc).__name__, exc)
+    res_map = await _ha_ws_statistics_during_period(
+        statistic_ids=[energy_entity],
+        start_dt=start_cn,
+        end_dt=now_cn,
+        period="day",
+        types=["change", "sum", "state"],
+        recv_timeout=15.0,
+    )
+    if not res_map:
         return {}, None
+    rows = res_map.get(energy_entity) or []
+    if not isinstance(rows, list):
+        return {}, None
+    return _parse_ha_ws_statistics(rows)
 
 
 async def _backfill_plug_energy_from_ha_rest(
@@ -8651,6 +8684,10 @@ def _merge_backfilled_plug_energy(
         logger.warning("合并回填插座电量失败 (%s): %s: %s", ent, type(exc).__name__, exc)
         return 0
     state.plug_energy_summary_cache.pop(ent, None)
+    if merged > 0:
+        total_ep_ent = str((state.config.get("home_assistant") or {}).get("total_ep_entity", "")).strip()
+        if ent == total_ep_ent:
+            state.home_energy_daily_cache = (0.0, {})
     return merged
 
 
@@ -8701,303 +8738,6 @@ async def _startup_backfill_all_plug_energy() -> None:
         logger.warning("启动回填电量历史任务异常: %s", exc)
 
 
-async def _backfill_plug_power_from_ha(
-    entity_id: str,
-    range_sec: int,
-    max_ts: int | None = None,
-) -> list[tuple[int, float]]:
-    """从 Home Assistant recorder 拉取指定时间窗内的插座原始功率历史（带 end_time + minimal_response=1 + 锚点保留）"""
-    ha_cfg = state.config.get("home_assistant", {}) or {}
-    base_url = str(ha_cfg.get("url", "")).rstrip("/")
-    token = str(ha_cfg.get("token", "")).strip()
-    if not base_url or not token or not entity_id:
-        return []
-
-    now_i = int(time.time())
-    if max_ts is not None and max_ts < now_i - range_sec:
-        return []
-    since_ts = now_i - range_sec
-    upper_ts = min(now_i + 60, max_ts) if max_ts is not None else (now_i + 60)
-    start_iso = datetime.fromtimestamp(since_ts, tz=TZ_CN).isoformat(timespec="seconds")
-    end_iso = datetime.fromtimestamp(now_i, tz=TZ_CN).isoformat(timespec="seconds")
-    rest_timeout = 8.0 if range_sec <= 3600 else 15.0
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Content-Type": "application/json",
-    }
-    client = state.http_client
-    close_after = False
-    if client is None:
-        client = httpx.AsyncClient(timeout=rest_timeout)
-        close_after = True
-
-    out_pairs: list[tuple[int, float]] = []
-    try:
-        resp = await client.get(
-            f"{base_url}/api/history/period/{start_iso}",
-            params={
-                "filter_entity_id": entity_id,
-                "end_time": end_iso,
-                "minimal_response": "1",
-                "no_attributes": "1",
-            },
-            headers=headers,
-            timeout=rest_timeout,
-        )
-        if resp.status_code == 200:
-            arr = resp.json() or []
-            if arr and isinstance(arr[0], list):
-                out_pairs = _parse_ha_rest_history_with_anchor(
-                    arr[0],
-                    since_ts=since_ts,
-                    upper_ts=upper_ts,
-                    as_int=False,
-                )
-        if out_pairs:
-            mem_cutoff = now_i - 4500
-            recent = [(t, w) for t, w in out_pairs if t >= mem_cutoff]
-            if recent:
-                existing = state.plug_power_history.get(entity_id) or deque(maxlen=420)
-                merged: dict[int, float] = {t: w for t, w in existing}
-                for t, w in recent:
-                    merged.setdefault(t, w)
-                ordered = sorted(merged.items(), key=lambda x: x[0])[-420:]
-                state.plug_power_history[entity_id] = deque(ordered, maxlen=420)
-                if ordered:
-                    state.plug_power_hist_ts[entity_id] = max(
-                        state.plug_power_hist_ts.get(entity_id, 0.0),
-                        float(ordered[-1][0]),
-                    )
-    except Exception as exc:
-        logger.debug("回填插座 %s 近 %ds HA 功率历史失败: %s", entity_id, range_sec, exc)
-    finally:
-        if close_after:
-            await client.aclose()
-    return out_pairs
-
-
-_PLUG_RANGE_SEC_MAP: dict[str, int] = {"1h": 3600, "24h": 86400, "7d": 7 * 86400}
-
-
-def _build_plug_power_stat_payload(
-    plug_name: str,
-    rng: str,
-    stat_rows: list[dict[str, Any]],
-    cur_w: float | None,
-    now_i: int,
-    is_offline: bool = False,
-    stale_age: str = "",
-) -> dict[str, Any]:
-    """根据 HA WS 长期统计桶构造插座 24h / 7d 功率响应（含时间加权 mean 与真实 min/max 包络）"""
-    range_sec = _PLUG_RANGE_SEC_MAP.get(rng, 86400)
-    gap_sec = 1200 if rng == "24h" else 7200
-
-    def _fmt_w(val: float) -> float:
-        r = round(float(val), 1)
-        return float(int(round(r))) if r >= 100 else r
-
-    def _resolve_current_w() -> float | None:
-        if is_offline:
-            return None
-        if cur_w is not None:
-            return _fmt_w(cur_w)
-        if stat_rows and (now_i - stat_rows[-1]["ts"]) <= 7200:
-            return _fmt_w(stat_rows[-1]["mean"])
-        return None
-
-    if stat_rows:
-        peak_b = max(stat_rows, key=lambda x: x["max"])
-        min_b = min(stat_rows, key=lambda x: x["min"])
-        avg_w = _fmt_w(sum(x["mean"] for x in stat_rows) / len(stat_rows))
-        peak_dt = datetime.fromtimestamp(peak_b["ts"], tz=TZ_CN)
-        summary = {
-            "current_w": _resolve_current_w(),
-            "peak_w": _fmt_w(peak_b["max"]),
-            "peak_time": peak_dt.strftime("%m-%d %H:%M"),
-            "avg_w": avg_w,
-            "min_w": _fmt_w(min_b["min"]),
-            "samples": len(stat_rows),
-            "bucket_unit": "5 分钟桶" if rng == "24h" else "小时桶",
-        }
-        earliest_ts = stat_rows[0]["ts"]
-    else:
-        summary = {
-            "current_w": _resolve_current_w(),
-            "peak_w": None,
-            "peak_time": "",
-            "avg_w": None,
-            "min_w": None,
-            "samples": 0,
-        }
-        earliest_ts = 0
-
-    series: list[dict[str, Any]] = []
-    for b in stat_rows:
-        dt = datetime.fromtimestamp(b["ts"], tz=TZ_CN)
-        series.append(
-            {
-                "ts": b["ts"],
-                "label": dt.strftime("%H:%M") if rng == "24h" else dt.strftime("%m/%d"),
-                "full_time": dt.strftime("%m-%d %H:%M"),
-                "w": _fmt_w(b["mean"]),
-                "min_w": _fmt_w(b["min"]),
-                "max_w": _fmt_w(b["max"]),
-            }
-        )
-
-    span_hours = round(max(0.0, (now_i - earliest_ts) / 3600.0), 1) if earliest_ts else 0.0
-    desc = (
-        "HA 5 分钟长期统计 · 时间加权均值"
-        if rng == "24h"
-        else "HA 1 小时长期统计 · 时间加权均值"
-    )
-    return {
-        "name": plug_name,
-        "range": rng,
-        "offline": is_offline,
-        "stale_age": stale_age,
-        "range_start_ts": now_i - range_sec,
-        "range_end_ts": now_i,
-        "gap_sec": gap_sec,
-        "data_mode": "stat",
-        "degraded": not bool(stat_rows),
-        "source_desc": desc if stat_rows else "HA 历史拉取暂时超时，请稍后重试",
-        "persisted": DATA_DIR_PERSISTED,
-        "data_dir": str(DATA_DIR),
-        "accumulated_hours": span_hours,
-        "summary": summary,
-        "series": series,
-    }
-
-
-def _build_plug_power_history_payload(
-    plug_name: str,
-    rng: str,
-    raw_rows: list[tuple[int, float]],
-    earliest_ts: int,
-    cur_w: float | None,
-    now_i: int | None = None,
-    is_offline: bool = False,
-    stale_age: str = "",
-    degraded: bool = False,
-    source_desc: str = "",
-    data_mode: str = "",
-    max_valid_ts: int | None = None,
-) -> dict[str, Any]:
-    """根据插座原始采样点聚合摘要与时间加权分桶序列（1h / REST 降级 24h & 7d）"""
-    now_t = int(time.time()) if now_i is None else int(now_i)
-    bucket_sec_map = {"1h": 15, "24h": 300, "7d": 1800}
-    gap_sec_map = {"1h": 300, "24h": 1200, "7d": 7200}
-    range_sec = _PLUG_RANGE_SEC_MAP.get(rng, 3600)
-    since_ts = now_t - range_sec
-    bucket_sec = bucket_sec_map.get(rng, 15)
-    gap_sec = gap_sec_map.get(rng, 300)
-    eff_end_ts = min(now_t, max_valid_ts) if (is_offline and max_valid_ts) else now_t
-
-    def _fmt_w(val: float) -> float:
-        r = round(float(val), 1)
-        return float(int(round(r))) if r >= 100 else r
-
-    def _resolve_current_w() -> float | None:
-        if is_offline:
-            return None
-        if cur_w is not None:
-            return _fmt_w(cur_w)
-        if raw_rows and (now_t - raw_rows[-1][0]) <= 120:
-            return _fmt_w(raw_rows[-1][1])
-        return None
-
-    if raw_rows:
-        peak_row = max(raw_rows, key=lambda x: x[1])
-        min_row = min(raw_rows, key=lambda x: x[1])
-        tw_avg = _calc_time_weighted_avg(raw_rows, since_ts, eff_end_ts)
-        avg_w = _fmt_w(tw_avg if tw_avg is not None else (sum(w for _, w in raw_rows) / len(raw_rows)))
-        peak_dt = datetime.fromtimestamp(peak_row[0], tz=TZ_CN)
-        peak_time_str = peak_dt.strftime("%H:%M:%S" if rng == "1h" else "%m-%d %H:%M")
-        summary = {
-            "current_w": _resolve_current_w(),
-            "peak_w": _fmt_w(peak_row[1]),
-            "peak_time": peak_time_str,
-            "avg_w": avg_w,
-            "min_w": _fmt_w(min_row[1]),
-            "samples": len(raw_rows),
-        }
-    else:
-        summary = {
-            "current_w": _resolve_current_w(),
-            "peak_w": None,
-            "peak_time": "",
-            "avg_w": None,
-            "min_w": None,
-            "samples": 0,
-        }
-
-    series: list[dict[str, Any]] = []
-    if raw_rows:
-        if rng == "1h" and len(raw_rows) <= 240:
-            for ts_v, w_v in raw_rows:
-                dt = datetime.fromtimestamp(ts_v, tz=TZ_CN)
-                fv = _fmt_w(w_v)
-                series.append(
-                    {
-                        "ts": ts_v,
-                        "label": dt.strftime("%H:%M"),
-                        "full_time": dt.strftime("%H:%M:%S"),
-                        "w": fv,
-                        "min_w": fv,
-                        "max_w": fv,
-                    }
-                )
-        else:
-            b_rows = _bucket_raw_power_time_weighted(raw_rows, since_ts, eff_end_ts, bucket_sec)
-            for b in b_rows:
-                dt = datetime.fromtimestamp(b["ts"], tz=TZ_CN)
-                if rng == "1h":
-                    lbl = dt.strftime("%H:%M")
-                    ft = dt.strftime("%H:%M:%S")
-                elif rng == "24h":
-                    lbl = dt.strftime("%H:%M")
-                    ft = dt.strftime("%m-%d %H:%M")
-                else:
-                    lbl = dt.strftime("%m/%d")
-                    ft = dt.strftime("%m-%d %H:%M")
-                series.append(
-                    {
-                        "ts": b["ts"],
-                        "label": lbl,
-                        "full_time": ft,
-                        "w": _fmt_w(b["mean"]),
-                        "min_w": _fmt_w(b["min"]),
-                        "max_w": _fmt_w(b["max"]),
-                    }
-                )
-
-    out_mode = data_mode or ("stat" if rng in ("24h", "7d") else "raw")
-    out_desc = source_desc or (
-        "HA 历史拉取暂时超时，请稍后重试"
-        if degraded
-        else ("HA 实时原始历史 · 时间加权均值" if rng == "1h" else "HA 原始历史降级聚合 · 时间加权均值")
-    )
-    span_hours = round(max(0.0, (now_t - earliest_ts) / 3600.0), 1) if earliest_ts else 0.0
-    return {
-        "name": plug_name,
-        "range": rng,
-        "offline": is_offline,
-        "stale_age": stale_age,
-        "range_start_ts": since_ts,
-        "range_end_ts": now_t,
-        "gap_sec": gap_sec,
-        "data_mode": out_mode,
-        "degraded": degraded,
-        "source_desc": out_desc,
-        "persisted": DATA_DIR_PERSISTED,
-        "data_dir": str(DATA_DIR),
-        "accumulated_hours": span_hours,
-        "summary": summary,
-        "series": series,
-    }
-
-
 @app.get("/api/plug_power_history")
 async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str, Any]:
     """查询指定智能/Wi-Fi 插座的历史功率（1h 实时原始曲线 / 24h & 7d HA 长期统计时间加权均值与峰谷包络）"""
@@ -9005,11 +8745,17 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
     if rng not in ("1h", "24h", "7d"):
         rng = "1h"
 
-    plug_name, entity_id = _find_plug_config(name)
+    plug_name, entity_id, _ = _find_plug_full_config(name)
     if not entity_id:
-        return _build_plug_power_history_payload(name or "Wi-Fi 插座", rng, [], 0, None)
+        return _build_power_raw_payload(
+            rng=rng,
+            raw_rows=[],
+            cur_w=None,
+            allow_decimal=True,
+            plug_name=name or "Wi-Fi 插座",
+        )
 
-    range_sec = _PLUG_RANGE_SEC_MAP[rng]
+    range_sec = _POWER_RANGE_SEC_MAP[rng]
     now_i = int(time.time())
     since_ts = now_i - range_sec
 
@@ -9055,42 +8801,57 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
             if not stat_in:
                 stat_in = stat_rows
             if stat_in:
-                return _build_plug_power_stat_payload(
-                    plug_name=plug_name,
+                return _build_power_stat_payload(
                     rng=rng,
                     stat_rows=stat_in,
                     cur_w=cur_w,
                     now_i=now_i,
+                    allow_decimal=True,
+                    plug_name=plug_name,
                     is_offline=is_offline,
                     stale_age=stale_age,
                 )
 
     # 2) 1h 实时原始历史 或 WS 统计失败时降级走 REST（绝不缓存空结果）
     raw_rows: list[tuple[int, float]] = []
-    earliest_ts = 0
     cache_key = (entity_id, rng)
-    now_mono = time.monotonic()
     cached_plug = state.ha_plug_history_cache.get(cache_key)
-    if cached_plug and (now_mono - cached_plug[0]) < 60.0 and cached_plug[1]:
+    if cached_plug and (time.monotonic() - cached_plug[0]) < 60.0 and cached_plug[1]:
         raw_rows = [
             (t, w)
             for t, w in cached_plug[1]
             if t >= since_ts and (max_valid_ts is None or t <= max_valid_ts)
         ]
-        if raw_rows:
-            earliest_ts = raw_rows[0][0]
     elif can_query_ha:
-        bf_pairs = await _backfill_plug_power_from_ha(entity_id, range_sec, max_ts=max_valid_ts)
+        bf_pairs = await _fetch_ha_rest_power_history(
+            entity_id,
+            range_sec,
+            as_int=False,
+            max_ts=max_valid_ts,
+        )
         bf_pairs_sorted = sorted(bf_pairs, key=lambda x: x[0])
         if bf_pairs_sorted:
             state.ha_plug_history_cache[cache_key] = (time.monotonic(), bf_pairs_sorted)
+            # 同步刷新近 1 小时内存缓存供 1h 断网瞬时兜底
+            mem_cutoff = now_i - 4500
+            recent = [(t, w) for t, w in bf_pairs_sorted if t >= mem_cutoff]
+            if recent:
+                existing = state.plug_power_history.get(entity_id) or deque(maxlen=420)
+                merged: dict[int, float] = {t: w for t, w in existing}
+                for t, w in recent:
+                    merged.setdefault(t, w)
+                ordered = sorted(merged.items(), key=lambda x: x[0])[-420:]
+                state.plug_power_history[entity_id] = deque(ordered, maxlen=420)
+                if ordered:
+                    state.plug_power_hist_ts[entity_id] = max(
+                        state.plug_power_hist_ts.get(entity_id, 0.0),
+                        float(ordered[-1][0]),
+                    )
         raw_rows = [
             (t, w)
             for t, w in bf_pairs_sorted
             if t >= since_ts and (max_valid_ts is None or t <= max_valid_ts)
         ]
-        if raw_rows:
-            earliest_ts = raw_rows[0][0]
 
     # 仅 1h 允许回退内存近 1 小时缓存；24h / 7d 绝不用 1h 内存冒充
     mem_q = state.plug_power_history.get(entity_id)
@@ -9100,20 +8861,17 @@ async def get_plug_power_history(name: str = "", range: str = "1h") -> dict[str,
             for t, w in mem_q
             if t >= since_ts and (max_valid_ts is None or t <= max_valid_ts)
         ]
-        if raw_rows and not earliest_ts:
-            earliest_ts = raw_rows[0][0]
 
-    is_degraded = (not raw_rows) and rng in ("24h", "7d") and can_query_ha
-    return _build_plug_power_history_payload(
-        plug_name=plug_name,
+    return _build_power_raw_payload(
         rng=rng,
         raw_rows=raw_rows,
-        earliest_ts=earliest_ts,
         cur_w=cur_w,
         now_i=now_i,
+        allow_decimal=True,
+        plug_name=plug_name,
         is_offline=is_offline,
         stale_age=stale_age,
-        degraded=is_degraded,
+        degraded=(not raw_rows) and (rng in ("24h", "7d")) and can_query_ha,
         max_valid_ts=max_valid_ts,
     )
 
@@ -9401,7 +9159,12 @@ async def get_power_energy_history(
         year_settled_kwh = round(year_usage_num, 2)
         year_settled_cost = round(year_charge_num, 2) if year_charge_num is not None else None
         year_settled_months = len(settled_yms_this_year)
-        if cur_ym not in sg_bills and month_kwh > 0:
+        settled_sum_this_year = sum(sg_bills[ym][0] for ym in settled_yms_this_year)
+        year_matches_settled = (
+            settled_sum_this_year <= 0
+            or abs(year_usage_num - settled_sum_this_year) <= max(5.0, month_kwh * 0.3)
+        )
+        if cur_ym not in sg_bills and month_kwh > 0 and year_matches_settled:
             year_kwh = round(year_usage_num + month_kwh, 2)
             settled_c_val = year_charge_num if year_charge_num is not None else (year_usage_num * unit_price)
             year_cost = round(settled_c_val + month_cost, 2)
